@@ -1,0 +1,158 @@
+openapi: 3.1.0
+info:
+  title: AniSync External Watchlist API
+  version: 1.0.0
+  description: >
+    Read-only внешний API для получения списков аниме, фильмов и сериалов пользователя
+    с фильтрацией по статусу и периоду выхода (день, неделя, месяц или произвольный диапазон).
+servers:
+  - url: /api/v1/external
+security:
+  - BearerApiKey: []
+  - HeaderApiKey: []
+paths:
+  /anime:
+    get:
+      summary: Список аниме пользователя
+      description: Требует scope `read:anime`. По умолчанию возвращает статусы `watching` и `planned`.
+      parameters:
+        - $ref: '#/components/parameters/Period'
+        - $ref: '#/components/parameters/Date'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Timezone'
+        - name: status
+          in: query
+          description: Статусы через запятую (по умолчанию `watching,planned`). Допустимо `watching,planned,rewatching,completed,on_hold,dropped` (alias `plan` → `planned`).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Успешный ответ со списком аниме
+        '400':
+          description: Некорректные параметры запроса
+        '401':
+          description: Отсутствует или недействительный API-ключ
+        '403':
+          description: У ключа нет scope `read:anime`
+        '429':
+          description: Превышен лимит запросов (60/мин)
+  /releases:
+    get:
+      summary: Список фильмов и сериалов пользователя
+      description: Требует scope `read:releases`. По умолчанию возвращает статусы `watching` и `plan`.
+      parameters:
+        - $ref: '#/components/parameters/Period'
+        - $ref: '#/components/parameters/Date'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Timezone'
+        - name: status
+          in: query
+          description: Статусы через запятую (по умолчанию `watching,plan`). Допустимо `watching,plan,watched` (aliases `planned` → `plan`, `completed` → `watched`).
+          schema:
+            type: string
+        - name: type
+          in: query
+          description: Тип контента (`all`, `movie`, `show`). По умолчанию `all`.
+          schema:
+            type: string
+            enum: [all, movie, show]
+      responses:
+        '200':
+          description: Успешный ответ со списком фильмов и сериалов
+        '400':
+          description: Некорректные параметры запроса
+        '401':
+          description: Отсутствует или недействительный API-ключ
+        '403':
+          description: У ключа нет scope `read:releases`
+        '429':
+          description: Превышен лимит запросов (60/мин)
+  /watchlist:
+    get:
+      summary: Объединённый список (аниме + фильмы/сериалы)
+      description: Возвращает разделы, разрешённые scopes ключа (`anime` и/или `releases`).
+      parameters:
+        - $ref: '#/components/parameters/Period'
+        - $ref: '#/components/parameters/Date'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Timezone'
+        - name: status
+          in: query
+          description: Общий фильтр статусов для обоих разделов.
+          schema:
+            type: string
+        - name: animeStatus
+          in: query
+          description: Переопределение статусов только для аниме.
+          schema:
+            type: string
+        - name: releaseStatus
+          in: query
+          description: Переопределение статусов только для фильмов и сериалов.
+          schema:
+            type: string
+        - name: type
+          in: query
+          description: Тип для раздела releases (`all`, `movie`, `show`).
+          schema:
+            type: string
+            enum: [all, movie, show]
+      responses:
+        '200':
+          description: Успешный ответ с разделами `anime` и `releases`
+        '400':
+          description: Некорректные параметры запроса
+        '401':
+          description: Отсутствует или недействительный API-ключ
+        '403':
+          description: У ключа нет доступных scopes
+        '429':
+          description: Превышен лимит запросов (60/мин)
+components:
+  securitySchemes:
+    BearerApiKey:
+      type: http
+      scheme: bearer
+      description: Персональный ключ формата `as_live_<64 hex>`
+    HeaderApiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  parameters:
+    Period:
+      name: period
+      in: query
+      description: Окно расписания относительно `date` (или «сегодня» в TZ пользователя).
+      schema:
+        type: string
+        enum: [day, week, month]
+    Date:
+      name: date
+      in: query
+      description: Опорная дата `YYYY-MM-DD`. Без `period` фильтрует конкретный день.
+      schema:
+        type: string
+        format: date
+    From:
+      name: from
+      in: query
+      description: Начало произвольного диапазона `YYYY-MM-DD` (требует `to`, макс. 366 дней).
+      schema:
+        type: string
+        format: date
+    To:
+      name: to
+      in: query
+      description: Конец произвольного диапазона `YYYY-MM-DD` (требует `from`, макс. 366 дней).
+      schema:
+        type: string
+        format: date
+    Timezone:
+      name: tz
+      in: query
+      description: IANA timezone (например `Europe/Moscow`). По умолчанию берётся из настроек пользователя.
+      schema:
+        type: string

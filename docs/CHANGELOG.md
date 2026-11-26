@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-11-26 (feat/external-api: внешний read-only API v1 и управление API-ключами в настройках)
+
+**Файлы:**
+- `apps/web/src/lib/db/schema.ts`
+- `apps/web/drizzle/0012_user_api_keys.sql`
+- `apps/web/drizzle/meta/_journal.json`
+- `apps/web/src/lib/external-api/key-crypto.ts`
+- `apps/web/src/lib/external-api/schedule-window.ts`
+- `apps/web/src/lib/external-api/formatters.ts`
+- `apps/web/src/lib/external-api/queries.ts`
+- `apps/web/src/lib/services/api-key-service.ts`
+- `apps/web/src/lib/api/rate-limit.ts`
+- `apps/web/src/lib/api/external-auth.ts`
+- `apps/web/src/app/api/user/api-keys/route.ts`
+- `apps/web/src/app/api/user/api-keys/[id]/route.ts`
+- `apps/web/src/app/api/v1/external/anime/route.ts`
+- `apps/web/src/app/api/v1/external/releases/route.ts`
+- `apps/web/src/app/api/v1/external/watchlist/route.ts`
+- `apps/web/src/app/[locale]/settings/api-keys/page.tsx`
+- `apps/web/src/app/[locale]/settings/layout.tsx`
+- `apps/web/src/navigation.ts`
+- `apps/web/messages/ru.json`, `apps/web/messages/en.json`
+- `apps/web/tests/external-api.test.ts`
+- `docs/openapi/external-v1.yaml`
+- `docs/API_ARCHITECTURE.md`, `docs/DB_ARCHITECTURE.md`, `docs/CHANGELOG.md`
+
+**Причины:** пользователям требовался защищённый внешний API для получения списков просмотра и планов (отдельно по аниме и фильмам/сериалам, а также объединённо) с фильтрацией по дню, неделе или месяцу выхода.
+
+**Изменения:**
+1. Добавлена таблица `user_api_keys` (additive-миграция `0012_user_api_keys.sql`) с хранением SHA-256 хешей ключей, префикса, скоупов (`read:anime`, `read:releases`), срока действия и даты отзыва.
+2. Реализованы `ApiKeyService`, header-only аутентификация (`Authorization: Bearer` / `X-API-Key`) и rate limiter (60 req/min на ключ через Redis с in-memory fallback).
+3. Добавлены маршруты внешнего API `GET /api/v1/external/anime`, `GET /api/v1/external/releases` и `GET /api/v1/external/watchlist` с поддержкой `period=day|week|month`, `date=YYYY-MM-DD`, `from`/`to`, `tz`, `status` и `type`.
+4. Добавлен раздел «API-ключи» в настройках пользователя (`/[locale]/settings/api-keys`) с созданием ключей, однократным показом, отзывом и примерами `curl`.
+5. Добавлены unit-тесты (`tests/external-api.test.ts`) и OpenAPI-спецификация (`docs/openapi/external-v1.yaml`).
+
+**Миграции и совместимость:** additive-миграция `0012_user_api_keys.sql` применяется автоматически при старте `web`. Breaking changes нет.
+
+**Откат:** откатить релиз `web`; таблица `user_api_keys` изолирована и не влияет на существующие маршруты.
+
 ## 2026-11-05 (fix/releases-loading: загрузка расписания и каталога релизов)
 
 **Файлы:**

@@ -1,7 +1,7 @@
 # Архитектура API
 
-> **Версия:** 1.1
-> **Дата:** 2026-11-05
+> **Версия:** 1.2
+> **Дата:** 2026-11-26
 
 ---
 
@@ -13,6 +13,8 @@ AniSync использует **Next.js App Router** route handlers под пре
 |--------|---------|--------------|
 | Core auth | `/api/auth/*` | Встроенные маршруты AniSync |
 | Anime library | `/api/user/*` | См. `DB_ARCHITECTURE.md` |
+| User API keys | `/api/user/api-keys*` | Сессионное управление персональными ключами |
+| External API v1 | `/api/v1/external/*` | `docs/openapi/external-v1.yaml` |
 | Releases | `/api/releases/*` | `docs/openapi/releases.yaml` |
 | Health | `/api/health/*` | Защищённые operational endpoints |
 
@@ -71,11 +73,26 @@ sequenceDiagram
 
 ## OpenAPI
 
-Спецификация модуля Releases: **`docs/openapi/releases.yaml`** (OpenAPI 3.1).
+- Спецификация модуля Releases: **`docs/openapi/releases.yaml`** (OpenAPI 3.1).
+- Спецификация внешнего API v1: **`docs/openapi/external-v1.yaml`** (OpenAPI 3.1).
 
-Источник: адаптация `NextScene/lib/api-spec/openapi.yaml` с префиксом `/releases/` и auth AniSync (email вместо username).
+---
 
-Генерация клиента (Orval) — опционально на фазе 2.2.3.
+## Внешний API v1 (`/api/v1/external/*`)
+
+Read-only API для получения списков пользователя во внешних сервисах, виджетах и скриптах:
+
+- `GET /api/v1/external/anime` — список аниме (scope `read:anime`, по умолчанию `watching,planned`).
+- `GET /api/v1/external/releases` — список фильмов и сериалов (scope `read:releases`, по умолчанию `watching,plan`, фильтр `type=all|movie|show`).
+- `GET /api/v1/external/watchlist` — объединённый ответ `{ anime, releases }` в пределах scopes ключа.
+
+### Аутентификация, защита и ограничения
+
+- **Ключи (`user_api_keys`)**: формат `as_live_<64 hex>`, в БД хранится только SHA-256 хеш и короткий префикс; полный ключ показывается пользователю один раз в `/{locale}/settings/api-keys`.
+- **Передача ключа**: строго через заголовок `Authorization: Bearer <key>` или `X-API-Key` (query-параметры не принимаются).
+- **Изоляция**: ключ привязан к `userId`, работает только на чтение (`GET`) и не принимается внутренними маршрутами `/api/user/*` и `/api/auth/*`.
+- **Rate limit**: 60 запросов/мин на ключ (`src/lib/api/rate-limit.ts` — Redis с fallback в память процесса), возвращаются заголовки `X-RateLimit-*` и `Retry-After`.
+- **Фильтрация по периоду выхода**: `period=day|week|month` (+ опциональная `date=YYYY-MM-DD`), произвольный диапазон `from=YYYY-MM-DD&to=YYYY-MM-DD` (до 366 дней), часовой пояс `tz` (по умолчанию `user_settings.timezone`).
 
 ---
 

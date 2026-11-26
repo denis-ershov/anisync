@@ -25,6 +25,10 @@ const sidebarNavItems = [
     href: "/settings/integrations",
   },
   {
+    title: "apiKeys",
+    href: "/settings/api-keys",
+  },
+  {
     title: "adminImport",
     href: "/settings/admin/import",
     adminOnly: true,
@@ -63,7 +67,7 @@ export default async function SettingsLayout({ children }: SettingsLayoutProps) 
     })
     .map((item) => ({
       href: item.href,
-      title: t(`nav.${item.title}` as 'profile' | 'account' | 'appearance' | 'notifications' | 'integrations' | 'adminImport'),
+      title: t(`nav.${item.title}` as 'profile' | 'account' | 'appearance' | 'notifications' | 'integrations' | 'apiKeys' | 'adminImport'),
     }));
 
   return (

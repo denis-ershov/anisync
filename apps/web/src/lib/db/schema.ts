@@ -35,6 +35,8 @@ const releaseTypes = ['movie', 'show'] as const;
 const releaseWatchlistStatuses = ['watching', 'plan', 'watched'] as const;
 const userListTypes = ['favorite', 'not_interested'] as const;
 const torrentMediaTypes = ['movie', 'tv'] as const;
+export const apiKeyScopes = ['read:anime', 'read:releases'] as const;
+export type ApiKeyScope = (typeof apiKeyScopes)[number];
 export const torrentMetadataRefreshFields = [
   'posters',
   'ratings',
@@ -182,6 +184,29 @@ export const userSessions = pgTable(
   (table) => ({
     userIdIdx: index('user_sessions_user_id_idx').on(table.userId),
     expiresAtIdx: index('user_sessions_expires_at_idx').on(table.expiresAt),
+  })
+);
+
+/** Персональные read-only API-ключи для внешнего API (/api/v1/external/*). */
+export const userApiKeys = pgTable(
+  'user_api_keys',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    keyPrefix: text('key_prefix').notNull(),
+    keyHash: text('key_hash').notNull().unique(),
+    scopes: jsonb('scopes').$type<ApiKeyScope[]>().default(['read:anime', 'read:releases']).notNull(),
+    expiresAt: timestamp('expires_at'),
+    lastUsedAt: timestamp('last_used_at'),
+    revokedAt: timestamp('revoked_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    userIdIdx: index('user_api_keys_user_id_idx').on(table.userId),
+    keyHashIdx: uniqueIndex('user_api_keys_key_hash_idx').on(table.keyHash),
   })
 );
 
@@ -559,6 +584,7 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   animeList: many(userAnimeList),
   integrations: many(userIntegrations),
   sessions: many(userSessions),
+  apiKeys: many(userApiKeys),
   libraryEntries: many(userLibraryEntries),
   notifications: many(notifications),
   syncJobs: many(syncJobs),
@@ -590,6 +616,13 @@ export const userIntegrationsRelations = relations(userIntegrations, ({ one }) =
 export const userSessionsRelations = relations(userSessions, ({ one }) => ({
   user: one(users, {
     fields: [userSessions.userId],
+    references: [users.id],
+  }),
+}));
+
+export const userApiKeysRelations = relations(userApiKeys, ({ one }) => ({
+  user: one(users, {
+    fields: [userApiKeys.userId],
     references: [users.id],
   }),
 }));
@@ -701,6 +734,9 @@ export type NewUserIntegration = typeof userIntegrations.$inferInsert;
 
 export type UserSession = typeof userSessions.$inferSelect;
 export type NewUserSession = typeof userSessions.$inferInsert;
+
+export type UserApiKey = typeof userApiKeys.$inferSelect;
+export type NewUserApiKey = typeof userApiKeys.$inferInsert;
 
 export type AnimeCatalog = typeof animeCatalog.$inferSelect;
 export type NewAnimeCatalog = typeof animeCatalog.$inferInsert;

@@ -13,6 +13,7 @@ export const pathnames = {
   '/settings/account': '/settings/account',
   '/settings/appearance': '/settings/appearance',
   '/settings/integrations': '/settings/integrations',
+  '/settings/api-keys': '/settings/api-keys',
   '/settings/profile': '/settings/profile',
 };
  

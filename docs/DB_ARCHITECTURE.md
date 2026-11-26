@@ -1,7 +1,7 @@
 # Архитектура базы данных AniSync Platform
 
-> **Версия:** 1.0  
-> **Дата:** 2026-06-16  
+> **Версия:** 1.1  
+> **Дата:** 2026-11-26  
 > **СУБД:** PostgreSQL 18 (Coolify resource `anisync-postgres`)
 
 ---
@@ -16,7 +16,7 @@ AniSync использует **Drizzle ORM** и additive-миграции в `ap
 
 | Контекст | Основные таблицы | Назначение |
 |----------|------------------|------------|
-| Identity | `users`, `user_sessions`, `user_settings` | Аутентификация, роли, настройки модулей |
+| Identity | `users`, `user_sessions`, `user_settings`, `user_api_keys` | Аутентификация, роли, настройки модулей, персональные API-ключи |
 | Anime | `anime_catalog`, `anime_service_ids`, `user_library_entries`, `sync_jobs` | Библиотека аниме и синхронизация провайдеров |
 | Cross-media IDs | `media_external_ids` | Связь TMDB / IMDB / MAL / AniList / Shikimori |
 | Notifications | `notifications` | Единый hub уведомлений по модулям |
@@ -37,6 +37,14 @@ AniSync использует **Drizzle ORM** и additive-миграции в `ap
 
 - Cookie `auth-token` → `session_token` (SHA-256 hash).
 - `expires_at` — TTL сессии; cleanup через `maintenance.cleanup` / `runRetentionCleanup()`.
+
+### `user_api_keys`
+
+- Персональные read-only ключи для внешнего API `/api/v1/external/*`.
+- `key_hash` (unique SHA-256) и `key_prefix` (первые 16 символов `as_live_...`); сырой ключ в БД не хранится.
+- `scopes`: JSONB-массив (`['read:anime', 'read:releases']`).
+- `expires_at`, `last_used_at`, `revoked_at` — срок действия, аудит использования и мягкий отзыв.
+- **Миграция:** `drizzle/0012_user_api_keys.sql`.
 
 ### `user_settings`
 
