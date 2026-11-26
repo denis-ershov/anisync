@@ -117,7 +117,7 @@ export default function ApiKeysSettingsPage() {
       toast({
         variant: 'destructive',
         title: t('errorToast'),
-        description: 'Clipboard unavailable',
+        description: t('clipboardError'),
       });
     }
   };
@@ -147,7 +147,7 @@ export default function ApiKeysSettingsPage() {
 
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(body.error || 'Failed to create API key');
+        throw new Error(body.error || t('createError'));
       }
 
       if (body.key) {
@@ -163,7 +163,7 @@ export default function ApiKeysSettingsPage() {
       toast({
         variant: 'destructive',
         title: t('errorToast'),
-        description: error instanceof Error ? error.message : 'Failed to create API key',
+        description: error instanceof Error ? error.message : t('createError'),
       });
     } finally {
       setIsCreating(false);
@@ -178,7 +178,7 @@ export default function ApiKeysSettingsPage() {
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || 'Failed to revoke API key');
+        throw new Error(body.error || t('revokeError'));
       }
       setKeys((prev) => prev.filter((item) => item.id !== keyId));
       toast({ title: t('revokedToast') });
@@ -186,7 +186,7 @@ export default function ApiKeysSettingsPage() {
       toast({
         variant: 'destructive',
         title: t('errorToast'),
-        description: error instanceof Error ? error.message : 'Failed to revoke API key',
+        description: error instanceof Error ? error.message : t('revokeError'),
       });
     } finally {
       setRevokingId(null);
@@ -473,7 +473,7 @@ export default function ApiKeysSettingsPage() {
           <Tabs defaultValue="watchlist" className="w-full">
             <TabsList className="grid w-full grid-cols-3">
               <TabsTrigger value="watchlist" className="min-h-10 text-xs sm:text-sm">
-                Watchlist
+                {t('tabWatchlist')}
               </TabsTrigger>
               <TabsTrigger value="anime" className="min-h-10 text-xs sm:text-sm">
                 {t('scopeAnime')}
