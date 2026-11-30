@@ -9,6 +9,7 @@ import {
   fetchTorrentHealth,
   fetchTorrentReleases,
   fetchTorrentWatchlist,
+  refreshAllTorrentWatchlistItems,
   refreshTorrentWatchlistItem,
   toggleTorrentWatchlistItem,
   updateTorrentWatchlistItem,
@@ -187,6 +188,16 @@ export function useRefreshTorrentWatchlistItem() {
       queryClient.removeQueries({
         queryKey: torrentQueryKeys.watchlist.candidates(id),
       });
+    },
+  });
+}
+
+export function useRefreshAllTorrentWatchlist() {
+  const invalidateWatchlist = useInvalidateTorrentWatchlist();
+  return useMutation({
+    mutationFn: (fields?: TorrentMetadataRefreshField[]) => refreshAllTorrentWatchlistItems(fields),
+    onSuccess: () => {
+      invalidateWatchlist();
     },
   });
 }

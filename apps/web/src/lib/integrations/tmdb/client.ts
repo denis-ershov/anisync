@@ -777,15 +777,156 @@ export function getDisplayScheduleWindow(now = new Date()) {
   };
 }
 
-export async function getShowEpisodeForDisplay(tmdbId: number, lang = 'en') {
+export type ShowEpisodeProgress = {
+  season: number;
+  airedEpisodes: number | null;
+  totalEpisodes: number | null;
+};
+
+export function pickTrackedSeasonNumber(
+  detail: Pick<TmdbDetail, 'seasons' | 'last_episode_to_air' | 'next_episode_to_air'>,
+  targetSeason: number | null = null,
+  today: string = new Date().toISOString().slice(0, 10),
+): number | null {
+  if (targetSeason != null && Number.isFinite(targetSeason) && targetSeason > 0) {
+    return targetSeason;
+  }
+
+  const regularSeasons = (detail.seasons ?? []).filter((s) => s.season_number > 0);
+
+  if (detail.last_episode_to_air && detail.last_episode_to_air.season_number > 0) {
+    return detail.last_episode_to_air.season_number;
+  }
+
+  const latestAiredSeason = regularSeasons
+    .filter((s) => s.air_date && s.air_date <= today)
+    .reduce<number | null>(
+      (max, s) => (max == null || s.season_number > max ? s.season_number : max),
+      null,
+    );
+  if (latestAiredSeason != null) {
+    return latestAiredSeason;
+  }
+
+  if (detail.next_episode_to_air && detail.next_episode_to_air.season_number > 0) {
+    return detail.next_episode_to_air.season_number;
+  }
+
+  return regularSeasons.reduce<number | null>(
+    (max, s) => (max == null || s.season_number > max ? s.season_number : max),
+    null,
+  );
+}
+
+export function computeSeasonEpisodeProgress(
+  detail: Pick<TmdbDetail, 'seasons' | 'last_episode_to_air' | 'next_episode_to_air'>,
+  seasonEpisodes: TmdbEpisode[] | null | undefined,
+  targetSeason: number | null = null,
+  today: string = new Date().toISOString().slice(0, 10),
+): ShowEpisodeProgress | null {
+  const season = pickTrackedSeasonNumber(detail, targetSeason, today);
+  if (season == null) {
+    return null;
+  }
+
+  const seasonMeta = (detail.seasons ?? []).find((s) => s.season_number === season);
+  const metaCount =
+    typeof seasonMeta?.episode_count === 'number' && seasonMeta.episode_count > 0
+      ? seasonMeta.episode_count
+      : null;
+
+  if (Array.isArray(seasonEpisodes) && seasonEpisodes.length > 0) {
+    const regularEpisodes = seasonEpisodes.filter((ep) => ep.episode_number > 0);
+    const totalEpisodes = Math.max(regularEpisodes.length, metaCount ?? 0) || null;
+    const rawAired = regularEpisodes.filter(
+      (ep) => Boolean(ep.air_date && ep.air_date <= today),
+    ).length;
+    const airedEpisodes =
+      totalEpisodes != null ? Math.min(rawAired, totalEpisodes) : rawAired;
+
+    return {
+      season,
+      airedEpisodes,
+      totalEpisodes,
+    };
+  }
+
+  let airedEpisodes: number | null = null;
+  const lastEp = detail.last_episode_to_air;
+  if (lastEp && lastEp.season_number > 0) {
+    if (lastEp.season_number === season) {
+      airedEpisodes =
+        metaCount != null ? Math.min(lastEp.episode_number, metaCount) : lastEp.episode_number;
+    } else if (lastEp.season_number > season) {
+      airedEpisodes = metaCount;
+    } else {
+      airedEpisodes = 0;
+    }
+  } else if (seasonMeta?.air_date && seasonMeta.air_date > today) {
+    airedEpisodes = 0;
+  }
+
+  return {
+    season,
+    airedEpisodes,
+    totalEpisodes: metaCount,
+  };
+}
+
+export async function getShowEpisodeProgress(
+  tmdbId: number,
+  targetSeason: number | null = null,
+  options?: { bypassCache?: boolean },
+): Promise<ShowEpisodeProgress | null> {
+  const cacheKey = `tmdb:show:${tmdbId}:season:${targetSeason ?? 'auto'}:progress`;
+  if (!options?.bypassCache) {
+    const cached = await cacheRead<{ value: ShowEpisodeProgress | null }>(cacheKey);
+    if (cached) {
+      return cached.value;
+    }
+  }
+
+  const detail = options?.bypassCache
+    ? await get<TmdbDetail>(`/tv/${tmdbId}`, { language: 'en-US' })
+    : await getCachedShowDetail(tmdbId, 'en-US');
+
+  const today = dateOnly(new Date());
+  const seasonNumber = pickTrackedSeasonNumber(detail, targetSeason, today);
+  let seasonEpisodes: TmdbEpisode[] | null = null;
+
+  if (seasonNumber != null) {
+    try {
+      const seasonDetail = await get<TmdbSeasonDetails>(`/tv/${tmdbId}/season/${seasonNumber}`, {
+        language: 'en-US',
+      });
+      seasonEpisodes = seasonDetail.episodes ?? null;
+    } catch (e) {
+      log.warn({ err: e, tmdbId, seasonNumber }, 'Failed to load TV season for episode progress');
+    }
+  }
+
+  const progress = computeSeasonEpisodeProgress(detail, seasonEpisodes, targetSeason, today);
+  await cacheWrite(cacheKey, { value: progress }, SCHEDULE_CACHE_TTL_MS);
+  return progress;
+}
+
+export async function getShowEpisodeForDisplay(
+  tmdbId: number,
+  lang = 'en',
+  options?: { bypassCache?: boolean },
+) {
   const cacheKey = `tmdb:show:${tmdbId}:${lang}:display_episode`;
-  const cached = await cacheRead<{ value: EpisodeWindowMatch | null }>(cacheKey);
-  if (cached) {
-    return cached.value;
+  if (!options?.bypassCache) {
+    const cached = await cacheRead<{ value: EpisodeWindowMatch | null }>(cacheKey);
+    if (cached) {
+      return cached.value;
+    }
   }
 
   const tmdbLang = lang === 'ru' ? 'ru-RU' : 'en-US';
-  const detail = await getCachedShowDetail(tmdbId, tmdbLang);
+  const detail = options?.bypassCache
+    ? await get<TmdbDetail>(`/tv/${tmdbId}`, { language: tmdbLang })
+    : await getCachedShowDetail(tmdbId, tmdbLang);
   const { from, toExclusive } = getDisplayScheduleWindow();
   const episode = await getShowEpisodeInRange(tmdbId, detail, lang, from, toExclusive);
   await cacheWrite(cacheKey, { value: episode }, SCHEDULE_CACHE_TTL_MS);
@@ -1086,7 +1227,7 @@ export async function findContentByImdb(imdbId: string, lang = "ru") {
     year: detail.year == null ? null : String(detail.year),
     genre: detail.genreRu || detail.genre,
     plot: detail.overviewRu || detail.overview,
-    rating: detail.rating == null ? null : String(detail.rating),
+    rating: detail.rating != null && detail.rating > 0 ? String(detail.rating) : null,
     runtime: detail.duration,
     totalSeasons: detail.totalSeasons,
     totalEpisodes: detail.totalEpisodes,

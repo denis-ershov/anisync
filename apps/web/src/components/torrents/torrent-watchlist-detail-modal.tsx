@@ -6,6 +6,7 @@ import {
   Calendar,
   Film,
   HardDrive,
+  ListVideo,
   Loader2,
   Pin,
   Power,
@@ -30,6 +31,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import {
   useDeleteTorrentWatchlistItem,
@@ -37,8 +39,10 @@ import {
   useToggleTorrentWatchlistItem,
   useTorrentReleases,
 } from '@/lib/torrents/hooks';
+import { getTorrentEpisodeProgress } from '@/lib/torrents/episode-progress';
 import type { TorrentWatchlistItem } from '@/lib/torrents/types';
 import { getTorrentScheduleDetail } from '@/lib/torrents/schedule-label';
+import { torrentMetadataRefreshFields } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 type TorrentWatchlistDetailModalProps = {
@@ -67,6 +71,7 @@ export function TorrentWatchlistDetailModal({
 }: TorrentWatchlistDetailModalProps) {
   const t = useTranslations('Torrents');
   const locale = useLocale();
+  const { user } = useAuth();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
 
@@ -75,10 +80,21 @@ export function TorrentWatchlistDetailModal({
   const refreshMutation = useRefreshTorrentWatchlistItem();
   const releasesQuery = useTorrentReleases(item.imdbId, open);
 
+  const selectedRefreshFields =
+    user?.settings?.torrentMetadataRefreshFields ?? [...torrentMetadataRefreshFields];
+  const isPartialRefresh = selectedRefreshFields.length < torrentMetadataRefreshFields.length;
+  const refreshLabel = isPartialRefresh
+    ? t('card.refreshSelected', {
+        selected: selectedRefreshFields.length,
+        total: torrentMetadataRefreshFields.length,
+      })
+    : t('card.refresh');
+
   const busy = toggleMutation.isPending || deleteMutation.isPending || refreshMutation.isPending;
   const secondaryTitle =
     item.originalTitle && item.originalTitle !== item.title ? item.originalTitle : null;
   const scheduleDetail = getTorrentScheduleDetail(item, locale);
+  const episodeProgress = getTorrentEpisodeProgress(item);
 
   const handleToggle = async () => {
     try {
@@ -89,8 +105,15 @@ export function TorrentWatchlistDetailModal({
   };
 
   const handleRefresh = async () => {
+    if (selectedRefreshFields.length === 0) {
+      toast({
+        title: t('metadataFields.noneSelectedWarning'),
+        variant: 'destructive',
+      });
+      return;
+    }
     try {
-      await refreshMutation.mutateAsync(item.id);
+      await refreshMutation.mutateAsync({ id: item.id, fields: selectedRefreshFields });
       toast({
         title: t('refreshSuccess'),
       });
@@ -166,6 +189,50 @@ export function TorrentWatchlistDetailModal({
         <ScrollArea className="max-h-[calc(92vh-13rem)]">
           <div className="space-y-6 p-4 sm:p-6">
             <section className="grid gap-3 sm:grid-cols-2">
+              {episodeProgress ? (
+                <div className="rounded-lg border border-sky-500/20 bg-sky-500/5 p-3 text-sm sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <ListVideo className="h-3.5 w-3.5 text-sky-500" aria-hidden />
+                      {episodeProgress.season != null
+                        ? t('detail.seasonProgressTitle', { season: episodeProgress.season })
+                        : t('detail.episodesProgressTitle')}
+                    </p>
+                    {item.totalSeasons != null && item.totalSeasons > 0 ? (
+                      <span className="text-xs text-muted-foreground">
+                        {t('detail.totalSeasons', { count: item.totalSeasons })}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 font-medium">
+                    {episodeProgress.total != null
+                      ? t('detail.episodesAiredOfTotal', {
+                          aired: episodeProgress.aired,
+                          total: episodeProgress.total,
+                        })
+                      : t('detail.episodesAiredOnly', {
+                          aired: episodeProgress.aired,
+                        })}
+                  </p>
+                  {episodeProgress.percent != null ? (
+                    <div
+                      className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                      role="progressbar"
+                      aria-valuenow={episodeProgress.aired}
+                      aria-valuemin={0}
+                      aria-valuemax={episodeProgress.total ?? episodeProgress.aired}
+                    >
+                      <div
+                        className={cn(
+                          'h-full rounded-full transition-all duration-300',
+                          episodeProgress.isComplete ? 'bg-emerald-500' : 'bg-sky-500'
+                        )}
+                        style={{ width: `${episodeProgress.percent}%` }}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               {scheduleDetail ? (
                 <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm sm:col-span-2">
                   <p className="text-xs font-medium text-muted-foreground">{t(scheduleDetail.titleKey)}</p>
@@ -179,7 +246,13 @@ export function TorrentWatchlistDetailModal({
               <div className="rounded-lg border bg-card/60 p-3 text-sm">
                 <p className="text-xs font-medium text-muted-foreground">{t('detail.yearGenre')}</p>
                 <p className="mt-1">
-                  {[item.year, item.genre].filter(Boolean).join(' · ') || '—'}
+                  {[
+                    item.year,
+                    item.genre,
+                    item.runtime ? t('detail.runtimeMinutes', { count: item.runtime }) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || '—'}
                 </p>
               </div>
               <div className="rounded-lg border bg-card/60 p-3 text-sm">
@@ -201,6 +274,13 @@ export function TorrentWatchlistDetailModal({
                 </p>
               </div>
             </section>
+
+            {item.plot ? (
+              <section className="rounded-lg border bg-card/50 p-3.5 text-sm">
+                <p className="text-xs font-medium text-muted-foreground">{t('detail.plot')}</p>
+                <p className="mt-1.5 leading-relaxed text-foreground/90">{item.plot}</p>
+              </section>
+            ) : null}
 
             {item.latestRelease ? (
               <section className="rounded-lg border border-primary/20 bg-primary/5 p-4">
@@ -303,12 +383,13 @@ export function TorrentWatchlistDetailModal({
             className="min-h-11 flex-1 sm:flex-none transition-colors hover:border-primary/50 hover:text-primary"
             onClick={handleRefresh}
             disabled={busy}
+            title={refreshLabel}
           >
             <RefreshCw
               className={cn('h-4 w-4', refreshMutation.isPending && 'animate-spin text-primary')}
               aria-hidden
             />
-            <span className="ml-2">{t('card.refresh')}</span>
+            <span className="ml-2">{refreshLabel}</span>
           </Button>
           <Button
             variant="outline"

@@ -516,6 +516,8 @@ export const torrentWatchlist = pgTable(
     pinnedReleaseAliases: text('pinned_release_aliases'),
     pinnedReleaseTitle: text('pinned_release_title'),
     tmdbId: integer('tmdb_id'),
+    airedSeason: integer('aired_season'),
+    airedEpisodes: integer('aired_episodes'),
     seasonEpisodeCount: integer('season_episode_count'),
     telegramChatId: text('telegram_chat_id'),
     digitalReleaseDate: text('digital_release_date'),

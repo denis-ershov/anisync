@@ -1,7 +1,7 @@
 # Архитектура синхронизации метаданных торрентов и тихой сверки дат
 
-> **Версия:** 1.1  
-> **Дата:** 2026-10-16  
+> **Версия:** 1.2  
+> **Дата:** 2026-11-30  
 > **Статус:** Актуально
 
 ---
@@ -75,7 +75,7 @@ flowchart TD
 | `genres` | Категории и жанры | `genre` | Жанровые категории и классификаторы |
 | `plot` | Описание | `plot` | Синопсис и краткое содержание сюжета |
 | `details` | Название и год | `title`, `originalTitle`, `year`, `runtime`, `type` | Названия на русском и языке оригинала, год премьеры, хронометраж |
-| `episodes` | Сезоны и даты | `totalSeasons`, `totalEpisodes`, `nextEpisode*`, `digitalReleaseDate` | Число сезонов и эпизодов, даты премьер серий и цифровых релизов |
+| `episodes` | Сезоны и даты | `totalSeasons`, `totalEpisodes`, `airedSeason`, `airedEpisodes`, `seasonEpisodeCount`, `nextEpisode*`, `digitalReleaseDate` | Число сезонов и эпизодов, прогресс вышедших серий по сезону, даты премьер серий и цифровых релизов |
 
 ---
 
@@ -86,8 +86,10 @@ flowchart TD
 | `TorrentMetadataRefreshService` | `apps/web/src/lib/services/torrent-metadata-refresh-service.ts` | Логика выборки активных полей (`computeMetadataUpdate`), единичного обновления и пакетной фоновой тихой сверки |
 | `TorrentLocalStore` | `apps/web/src/lib/services/torrent-local-store.ts` | CRUD и фасад хранения торрентов с поддержкой параметра `fields` |
 | `TorrentMetadataRefreshSettings` | `apps/web/src/components/torrents/torrent-metadata-refresh-settings.tsx` | UI компонент настройки автообновления и выбора категорий метаданных (Mobile First, WCAG accessible) |
-| Refresh API Route | `apps/web/src/app/api/torrents/watchlist/[id]/refresh/route.ts` | HTTP эндпоинт ручного обновления с поддержкой опционального тела `{ fields: [...] }` |
-| React Hook | `apps/web/src/modules/torrents/hooks.ts` | Хук `useRefreshTorrentWatchlistItem()` с поддержкой аргумента `{ id, fields }` |
+| Refresh API Route | `apps/web/src/app/api/torrents/watchlist/[id]/refresh/route.ts` | HTTP эндпоинт ручного обновления одной карточки с поддержкой `{ fields: [...] }`, обходом кэша TMDB и валидацией непустого списка полей |
+| Batch Refresh API Route | `apps/web/src/app/api/torrents/watchlist/refresh/route.ts` | HTTP эндпоинт пакетного выборочного обновления всего watchlist пользователя |
+| React Hook | `apps/web/src/modules/torrents/hooks.ts` | Хуки `useRefreshTorrentWatchlistItem()` и `useRefreshAllTorrentWatchlist()` |
+| Episode Progress Helper | `apps/web/src/lib/torrents/episode-progress.ts` | Унифицированный расчёт прогресса вышедших серий (`aired / total`) для карточек и модального окна |
 | User Settings Service | `apps/web/src/lib/services/user-service.ts` | Валидация и санитизация массива `torrentMetadataRefreshFields` |
 
 ---
@@ -97,4 +99,5 @@ flowchart TD
 - `TORRENT_METADATA_STALE_MS` — порог устаревания метаданных для тихой сверки (по умолчанию `86400000` мс = 24 часа).
 - Колонка `user_settings.auto_refresh_torrent_metadata` (тип `boolean`, по умолчанию `false`).
 - Колонка `user_settings.torrent_metadata_refresh_fields` (тип `jsonb`, по умолчанию `["posters", "ratings", "genres", "plot", "details", "episodes"]`).
-- Миграция: `apps/web/drizzle/0010_torrent_metadata_refresh_fields.sql`.
+- Колонки `torrent_watchlist.aired_season` и `torrent_watchlist.aired_episodes` (тип `integer`, nullable) + `season_episode_count` для хранения прогресса выхода серий по отслеживаемому сезону.
+- Миграции: `apps/web/drizzle/0010_torrent_metadata_refresh_fields.sql`, `apps/web/drizzle/0013_torrent_watchlist_episode_progress.sql`.

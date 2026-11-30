@@ -152,9 +152,26 @@ export async function refreshTorrentWatchlistItem(
 ) {
   const response = await fetch(`/api/torrents/watchlist/${id}/refresh`, {
     method: 'POST',
-    headers: fields ? { 'Content-Type': 'application/json' } : undefined,
-    body: fields ? JSON.stringify({ fields }) : undefined,
+    headers: fields !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: fields !== undefined ? JSON.stringify({ fields }) : undefined,
     credentials: 'include',
   });
   return parseJson<TorrentWatchlistItem>(response);
+}
+
+export type RefreshAllTorrentWatchlistResult = {
+  total: number;
+  updated: number;
+  failed: number;
+  fields: TorrentMetadataRefreshField[];
+};
+
+export async function refreshAllTorrentWatchlistItems(fields?: TorrentMetadataRefreshField[]) {
+  const response = await fetch('/api/torrents/watchlist/refresh', {
+    method: 'POST',
+    headers: fields !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: fields !== undefined ? JSON.stringify({ fields }) : undefined,
+    credentials: 'include',
+  });
+  return parseJson<RefreshAllTorrentWatchlistResult>(response);
 }

@@ -1,11 +1,19 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
-import { db, torrentReleases, torrentWatchlist, type TorrentMetadataRefreshField } from '@/lib/db';
+import {
+  db,
+  torrentReleases,
+  torrentWatchlist,
+  userSettings,
+  type TorrentMetadataRefreshField,
+} from '@/lib/db';
 import { MovieDigitalReleaseDateService } from '@/lib/services/movie-digital-release-date-service';
 import {
   findContentByImdb,
   getShowEpisodeForDisplay,
+  getShowEpisodeProgress,
 } from '@/lib/integrations/tmdb/client';
+import { extractEpisodeInfo } from '@/lib/torrents/watcher/parsers';
 import type {
   TorrentHealthSnapshot,
   TorrentReleaseItem,
@@ -17,7 +25,13 @@ const SCHEDULE_ENRICH_CONCURRENCY = 4;
 
 type TorrentScheduleMeta = Pick<
   TorrentWatchlistItem,
-  'digitalReleaseDate' | 'nextEpisodeSeason' | 'nextEpisodeNumber' | 'nextEpisodeDate'
+  | 'digitalReleaseDate'
+  | 'nextEpisodeSeason'
+  | 'nextEpisodeNumber'
+  | 'nextEpisodeDate'
+  | 'airedSeason'
+  | 'airedEpisodes'
+  | 'seasonEpisodeCount'
 >;
 
 async function mapPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -60,6 +74,9 @@ async function enrichTorrentSchedule(row: typeof torrentWatchlist.$inferSelect):
     nextEpisodeSeason: null,
     nextEpisodeNumber: null,
     nextEpisodeDate: null,
+    airedSeason: null,
+    airedEpisodes: null,
+    seasonEpisodeCount: null,
   };
 
   const tmdbId = await resolveTmdbId(row);
@@ -68,16 +85,19 @@ async function enrichTorrentSchedule(row: typeof torrentWatchlist.$inferSelect):
   }
 
   if (row.type === 'tv') {
-    const episode = await getShowEpisodeForDisplay(tmdbId).catch(() => null);
-    if (!episode?.airDate) {
-      return empty;
-    }
+    const [episode, progress] = await Promise.all([
+      getShowEpisodeForDisplay(tmdbId).catch(() => null),
+      getShowEpisodeProgress(tmdbId, row.targetSeason).catch(() => null),
+    ]);
 
     return {
       digitalReleaseDate: null,
-      nextEpisodeSeason: episode.season,
-      nextEpisodeNumber: episode.episode,
-      nextEpisodeDate: episode.airDate,
+      nextEpisodeSeason: episode?.airDate ? episode.season : null,
+      nextEpisodeNumber: episode?.airDate ? episode.episode : null,
+      nextEpisodeDate: episode?.airDate ?? null,
+      airedSeason: progress?.season ?? null,
+      airedEpisodes: progress?.airedEpisodes ?? null,
+      seasonEpisodeCount: progress?.totalEpisodes ?? null,
     };
   }
 
@@ -87,6 +107,9 @@ async function enrichTorrentSchedule(row: typeof torrentWatchlist.$inferSelect):
     nextEpisodeSeason: null,
     nextEpisodeNumber: null,
     nextEpisodeDate: null,
+    airedSeason: null,
+    airedEpisodes: null,
+    seasonEpisodeCount: null,
   };
 }
 
@@ -142,7 +165,14 @@ function mapRow(
     posterUrl: row.posterUrl,
     year: row.year,
     genre: row.genre,
+    plot: row.plot ?? null,
+    runtime: row.runtime ?? null,
     rating: row.rating != null ? Number(row.rating) : null,
+    totalSeasons: row.totalSeasons ?? null,
+    totalEpisodes: row.totalEpisodes ?? null,
+    airedSeason: scheduleOverride?.airedSeason ?? row.airedSeason ?? null,
+    airedEpisodes: scheduleOverride?.airedEpisodes ?? row.airedEpisodes ?? null,
+    seasonEpisodeCount: scheduleOverride?.seasonEpisodeCount ?? row.seasonEpisodeCount ?? null,
     targetSeason: row.targetSeason,
     preferredQuality: row.preferredQuality,
     preferredAudio: row.preferredAudio,
@@ -192,13 +222,31 @@ async function resolveReleaseSummary(imdbId: string): Promise<{
 
 export class TorrentLocalStore {
   static async reconcileStaleSchedules(
+    userId: number,
     rows: (typeof torrentWatchlist.$inferSelect)[]
   ): Promise<void> {
+    const [settings] = await db
+      .select({ fields: userSettings.torrentMetadataRefreshFields })
+      .from(userSettings)
+      .where(eq(userSettings.userId, userId))
+      .limit(1);
+
+    const { normalizeRefreshFields } = await import(
+      '@/lib/services/torrent-metadata-refresh-service'
+    );
+    const activeFields = normalizeRefreshFields(settings?.fields);
+    if (!activeFields.includes('episodes')) {
+      return;
+    }
+
     const STALE_SCHEDULE_MS = 12 * 60 * 60 * 1000; // 12 hours
     const staleBefore = new Date(Date.now() - STALE_SCHEDULE_MS);
 
     const candidates = rows.filter(
-      (r) => !r.scheduleUpdatedAt || r.scheduleUpdatedAt < staleBefore
+      (r) =>
+        !r.scheduleUpdatedAt ||
+        r.scheduleUpdatedAt < staleBefore ||
+        (r.type === 'tv' && r.airedEpisodes == null)
     );
 
     if (candidates.length === 0) {
@@ -218,6 +266,9 @@ export class TorrentLocalStore {
                 nextEpisodeSeason: schedule.nextEpisodeSeason,
                 nextEpisodeNumber: schedule.nextEpisodeNumber,
                 nextEpisodeDate: schedule.nextEpisodeDate,
+                airedSeason: schedule.airedSeason ?? row.airedSeason,
+                airedEpisodes: schedule.airedEpisodes ?? row.airedEpisodes,
+                seasonEpisodeCount: schedule.seasonEpisodeCount ?? row.seasonEpisodeCount,
                 scheduleUpdatedAt: new Date(),
               })
               .where(eq(torrentWatchlist.id, row.id));
@@ -245,7 +296,7 @@ export class TorrentLocalStore {
       '@/lib/services/torrent-metadata-refresh-service'
     );
     void TorrentMetadataRefreshService.reconcileStaleIfEnabled(userId, rows).catch(() => undefined);
-    void this.reconcileStaleSchedules(rows).catch(() => undefined);
+    void this.reconcileStaleSchedules(userId, rows).catch(() => undefined);
 
     const imdbIds = Array.from(new Set(rows.map((r) => r.imdbId).filter(Boolean)));
     const countsMap = new Map<string, number>();
@@ -323,12 +374,30 @@ export class TorrentLocalStore {
   static async refreshMetadata(
     userId: number,
     itemId: number,
-    fields?: TorrentMetadataRefreshField[]
+    fields?: TorrentMetadataRefreshField[],
+    options?: { force?: boolean }
   ): Promise<TorrentWatchlistItem> {
     const { TorrentMetadataRefreshService } = await import(
       '@/lib/services/torrent-metadata-refresh-service'
     );
-    return TorrentMetadataRefreshService.refreshSingle(userId, itemId, { fields });
+    return TorrentMetadataRefreshService.refreshSingle(userId, itemId, {
+      fields,
+      force: options?.force,
+    });
+  }
+
+  static async refreshAllMetadata(
+    userId: number,
+    fields?: TorrentMetadataRefreshField[],
+    options?: { force?: boolean }
+  ) {
+    const { TorrentMetadataRefreshService } = await import(
+      '@/lib/services/torrent-metadata-refresh-service'
+    );
+    return TorrentMetadataRefreshService.refreshAll(userId, {
+      fields,
+      force: options?.force ?? true,
+    });
   }
 
   static async add(
@@ -354,6 +423,9 @@ export class TorrentLocalStore {
       nextEpisodeSeason: null,
       nextEpisodeNumber: null,
       nextEpisodeDate: null,
+      airedSeason: null,
+      airedEpisodes: null,
+      seasonEpisodeCount: null,
     };
     if (metadata?.tmdbId) {
       try {
@@ -361,6 +433,7 @@ export class TorrentLocalStore {
           imdbId,
           type: metadata.type,
           tmdbId: metadata.tmdbId,
+          targetSeason: options?.targetSeason ?? null,
         } as typeof torrentWatchlist.$inferSelect);
       } catch {
         // noop
@@ -384,6 +457,9 @@ export class TorrentLocalStore {
         totalSeasons: metadata?.totalSeasons,
         totalEpisodes: metadata?.totalEpisodes,
         tmdbId: metadata?.tmdbId,
+        airedSeason: schedule.airedSeason,
+        airedEpisodes: schedule.airedEpisodes,
+        seasonEpisodeCount: schedule.seasonEpisodeCount,
         targetSeason: options?.targetSeason ?? null,
         preferredQuality: '1080p',
         preferredAudio: 'russian',
@@ -434,8 +510,29 @@ export class TorrentLocalStore {
     if (!row) {
       throw new Error('Watchlist item not found');
     }
-    const summary = await resolveReleaseSummary(row.imdbId);
-    return mapRow(row, summary.releasesCount, summary.latest);
+
+    let finalRow = row;
+    if (input.targetSeason !== undefined && row.type === 'tv' && row.tmdbId) {
+      const progress = await getShowEpisodeProgress(row.tmdbId, row.targetSeason).catch(() => null);
+      if (progress) {
+        const [progressUpdated] = await db
+          .update(torrentWatchlist)
+          .set({
+            airedSeason: progress.season,
+            airedEpisodes: progress.airedEpisodes,
+            seasonEpisodeCount: progress.totalEpisodes,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(torrentWatchlist.id, itemId), eq(torrentWatchlist.userId, userId)))
+          .returning();
+        if (progressUpdated) {
+          finalRow = progressUpdated;
+        }
+      }
+    }
+
+    const summary = await resolveReleaseSummary(finalRow.imdbId);
+    return mapRow(finalRow, summary.releasesCount, summary.latest);
   }
 
   static async pinRelease(
@@ -481,12 +578,15 @@ export class TorrentLocalStore {
     if (!row) {
       throw new Error('Watchlist item not found');
     }
+    const parsedEpisode = extractEpisodeInfo(title);
     await db
       .insert(torrentReleases)
       .values({
         imdbId: row.imdbId,
         title,
         infoHash: nextKey,
+        currentEpisode: parsedEpisode?.current ?? null,
+        totalEpisodes: parsedEpisode?.total ?? row.seasonEpisodeCount ?? null,
       })
       .onConflictDoNothing();
     const summary = await resolveReleaseSummary(row.imdbId);

@@ -6,6 +6,7 @@ import {
   Calendar,
   Film,
   HardDrive,
+  ListVideo,
   Loader2,
   Pin,
   Power,
@@ -21,14 +22,17 @@ import { TorrentWatchlistDetailModal } from '@/components/torrents/torrent-watch
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter } from '@/components/ui/card';
+import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import {
   useDeleteTorrentWatchlistItem,
   useRefreshTorrentWatchlistItem,
   useToggleTorrentWatchlistItem,
 } from '@/lib/torrents/hooks';
+import { getTorrentEpisodeProgress } from '@/lib/torrents/episode-progress';
 import type { TorrentWatchlistItem } from '@/lib/torrents/types';
 import { getTorrentScheduleLine } from '@/lib/torrents/schedule-label';
+import { torrentMetadataRefreshFields } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 type TorrentWatchlistCardProps = {
@@ -51,17 +55,50 @@ function typeLabel(type: string, t: ReturnType<typeof useTranslations<'Torrents'
 export function TorrentWatchlistCard({ item }: TorrentWatchlistCardProps) {
   const t = useTranslations('Torrents');
   const locale = useLocale();
+  const { user } = useAuth();
   const { toast } = useToast();
 
   const toggleMutation = useToggleTorrentWatchlistItem();
   const deleteMutation = useDeleteTorrentWatchlistItem();
   const refreshMutation = useRefreshTorrentWatchlistItem();
 
+  const selectedRefreshFields =
+    user?.settings?.torrentMetadataRefreshFields ?? [...torrentMetadataRefreshFields];
+  const isPartialRefresh = selectedRefreshFields.length < torrentMetadataRefreshFields.length;
+  const refreshLabel = isPartialRefresh
+    ? t('card.refreshSelected', {
+        selected: selectedRefreshFields.length,
+        total: torrentMetadataRefreshFields.length,
+      })
+    : t('card.refresh');
+
   const busy = toggleMutation.isPending || deleteMutation.isPending || refreshMutation.isPending;
   const secondaryTitle =
     item.originalTitle && item.originalTitle !== item.title ? item.originalTitle : null;
   const lastCheckedLabel = formatDate(item.lastChecked, locale);
   const scheduleLabel = getTorrentScheduleLine(item, locale, t);
+  const episodeProgress = getTorrentEpisodeProgress(item);
+  const episodeProgressLabel = episodeProgress
+    ? episodeProgress.total != null
+      ? episodeProgress.season != null
+        ? t('card.episodesProgressSeason', {
+            season: episodeProgress.season,
+            aired: episodeProgress.aired,
+            total: episodeProgress.total,
+          })
+        : t('card.episodesProgress', {
+            aired: episodeProgress.aired,
+            total: episodeProgress.total,
+          })
+      : episodeProgress.season != null
+        ? t('card.episodesAiredSeason', {
+            season: episodeProgress.season,
+            aired: episodeProgress.aired,
+          })
+        : t('card.episodesAired', {
+            aired: episodeProgress.aired,
+          })
+    : null;
 
   const handleToggleEnabled = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -74,8 +111,15 @@ export function TorrentWatchlistCard({ item }: TorrentWatchlistCardProps) {
 
   const handleRefresh = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (selectedRefreshFields.length === 0) {
+      toast({
+        title: t('metadataFields.noneSelectedWarning'),
+        variant: 'destructive',
+      });
+      return;
+    }
     try {
-      await refreshMutation.mutateAsync(item.id);
+      await refreshMutation.mutateAsync({ id: item.id, fields: selectedRefreshFields });
       toast({
         title: t('refreshSuccess'),
       });
@@ -196,6 +240,19 @@ export function TorrentWatchlistCard({ item }: TorrentWatchlistCardProps) {
               </div>
 
               <div className="flex flex-wrap gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
+                {episodeProgress && episodeProgressLabel ? (
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 sm:px-2 sm:py-1 font-medium',
+                      episodeProgress.isComplete
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-sky-500/15 text-sky-700 dark:text-sky-400'
+                    )}
+                  >
+                    <ListVideo className="h-3 w-3 shrink-0" aria-hidden />
+                    <span className="line-clamp-1">{episodeProgressLabel}</span>
+                  </span>
+                ) : null}
                 {scheduleLabel ? (
                   <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 sm:px-2 sm:py-1 text-primary">
                     <Calendar className="h-3 w-3 shrink-0" aria-hidden />
@@ -263,8 +320,8 @@ export function TorrentWatchlistCard({ item }: TorrentWatchlistCardProps) {
                 className="h-8 w-8 p-0"
                 onClick={handleRefresh}
                 disabled={busy}
-                title={t('card.refresh')}
-                aria-label={t('card.refresh')}
+                title={refreshLabel}
+                aria-label={refreshLabel}
               >
                 <RefreshCw
                   className={cn('h-3.5 w-3.5', refreshMutation.isPending && 'animate-spin text-primary')}
@@ -315,8 +372,8 @@ export function TorrentWatchlistCard({ item }: TorrentWatchlistCardProps) {
             className="min-h-9 px-2.5 transition-colors hover:border-primary/50 hover:text-primary"
             onClick={handleRefresh}
             disabled={busy}
-            title={t('card.refresh')}
-            aria-label={t('card.refresh')}
+            title={refreshLabel}
+            aria-label={refreshLabel}
           >
             <RefreshCw
               className={cn('h-4 w-4', refreshMutation.isPending && 'animate-spin text-primary')}

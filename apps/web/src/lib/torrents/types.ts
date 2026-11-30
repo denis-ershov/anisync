@@ -32,7 +32,14 @@ export type TorrentWatchlistItem = TorrentWatchlistPreferences & {
   posterUrl: string | null;
   year: string | null;
   genre: string | null;
+  plot: string | null;
+  runtime: string | null;
   rating: number | null;
+  totalSeasons: number | null;
+  totalEpisodes: number | null;
+  airedSeason: number | null;
+  airedEpisodes: number | null;
+  seasonEpisodeCount: number | null;
   releasesCount: number;
   lastChecked: string | null;
   latestRelease: {

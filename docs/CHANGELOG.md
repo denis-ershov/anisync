@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026-11-30 (feat/torrents-episodes-and-selective-refresh: прогресс вышедших серий и исправление выборочного обновления метаданных)
+
+**Файлы:**
+- `apps/web/src/lib/db/schema.ts`
+- `apps/web/drizzle/0013_torrent_watchlist_episode_progress.sql`
+- `apps/web/drizzle/meta/_journal.json`
+- `apps/web/src/lib/torrents/types.ts`
+- `apps/web/src/lib/torrents/episode-progress.ts`
+- `apps/web/src/lib/integrations/tmdb/client.ts`
+- `apps/web/src/lib/services/torrent-metadata-refresh-service.ts`
+- `apps/web/src/lib/services/torrent-local-store.ts`
+- `apps/web/src/lib/services/torrent-facade.ts`
+- `apps/web/src/app/api/torrents/watchlist/[id]/refresh/route.ts`
+- `apps/web/src/app/api/torrents/watchlist/refresh/route.ts`
+- `apps/web/src/modules/torrents/api.ts`
+- `apps/web/src/modules/torrents/hooks.ts`
+- `apps/web/src/components/torrents/torrent-watchlist-card.tsx`
+- `apps/web/src/components/torrents/torrent-watchlist-detail-modal.tsx`
+- `apps/web/src/components/torrents/torrent-metadata-refresh-settings.tsx`
+- `apps/web/messages/ru.json`, `apps/web/messages/en.json`
+- `apps/web/tests/torrent-metadata-refresh.test.ts`
+- `docs/modules/TORRENT_METADATA_SYNC_ARCHITECTURE.md`, `docs/CHANGELOG.md`
+
+**Причины:** на странице `/ru/torrents` не отображалось количество вышедших серий из общего числа в сезоне сериала, а выборочное обновление метаданных имело ряд дефектов (фоновая сверка расписаний игнорировала выбранные поля, при пустом выборе возвращался ложный успех, ручное обновление использовало кэш TMDB, часть обновляемых полей не возвращалась в API и не отображалась в UI, отсутствовало пакетное обновление по выбранным полям).
+
+**Изменения:**
+1. Добавлены поля `aired_season` и `aired_episodes` в `torrent_watchlist` (additive-миграция `0013_torrent_watchlist_episode_progress.sql`) и расчёт прогресса выхода серий по отслеживаемому сезону через TMDB (`getShowEpisodeProgress`, `computeSeasonEpisodeProgress`).
+2. В `TorrentWatchlistItem` добавлены поля `plot`, `runtime`, `totalSeasons`, `totalEpisodes`, `airedSeason`, `airedEpisodes`, `seasonEpisodeCount`; на карточках и в модальном окне деталей отображается прогресс серий (`S2 · 5/8 эп.`, «Вышло 5 из 8 серий» с прогресс-баром), а также описание и хронометраж.
+3. Исправлено выборочное обновление метаданных: явная передача выбранных полей из UI, запрет тихого успеха при 0 выбранных полей (`NoMetadataFieldsSelectedError` -> HTTP 400), обход кэша TMDB при ручном обновлении, защита существующих значений рейтинга и дат от затирания при нулевом ответе или сетевой ошибке, учёт флага `episodes` в фоновой сверке `reconcileStaleSchedules`.
+4. Добавлен эндпоинт `POST /api/torrents/watchlist/refresh` и кнопка «Обновить все» в панели настроек метаданных для немедленного выборочного обновления всего списка.
+5. Расширены unit-тесты в `tests/torrent-metadata-refresh.test.ts` и актуализирована `docs/modules/TORRENT_METADATA_SYNC_ARCHITECTURE.md`.
+
+**Миграции и совместимость:** additive-миграция `0013_torrent_watchlist_episode_progress.sql` применяется автоматически при старте `web`. Breaking changes нет.
+
+**Откат:** откатить релиз `web`; добавленные nullable-колонки не нарушают работу предыдущей версии.
+
 ## 2026-11-26 (feat/external-api: внешний read-only API v1 и управление API-ключами в настройках)
 
 **Файлы:**

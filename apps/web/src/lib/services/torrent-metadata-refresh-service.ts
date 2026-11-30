@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 
 import {
   db,
@@ -8,7 +8,11 @@ import {
   userSettings,
   type TorrentMetadataRefreshField,
 } from '@/lib/db';
-import { findContentByImdb, getShowEpisodeForDisplay } from '@/lib/integrations/tmdb/client';
+import {
+  findContentByImdb,
+  getShowEpisodeForDisplay,
+  getShowEpisodeProgress,
+} from '@/lib/integrations/tmdb/client';
 import { MovieDigitalReleaseDateService } from '@/lib/services/movie-digital-release-date-service';
 import { createLogger } from '@/lib/observability/logger';
 import type { TorrentWatchlistItem } from '@/lib/torrents/types';
@@ -24,12 +28,23 @@ export const DEFAULT_TORRENT_METADATA_REFRESH_FIELDS: TorrentMetadataRefreshFiel
   ...torrentMetadataRefreshFields,
 ];
 
+export class NoMetadataFieldsSelectedError extends Error {
+  readonly code = 'NO_FIELDS_SELECTED';
+
+  constructor(message = 'Select at least one metadata field to refresh') {
+    super(message);
+    this.name = 'NoMetadataFieldsSelectedError';
+  }
+}
+
 export function normalizeRefreshFields(fields?: unknown): TorrentMetadataRefreshField[] {
   if (!Array.isArray(fields)) {
     return [...DEFAULT_TORRENT_METADATA_REFRESH_FIELDS];
   }
   const allowed = new Set<string>(DEFAULT_TORRENT_METADATA_REFRESH_FIELDS);
-  return fields.filter((f): f is TorrentMetadataRefreshField => allowed.has(f));
+  return Array.from(
+    new Set(fields.filter((f): f is TorrentMetadataRefreshField => typeof f === 'string' && allowed.has(f)))
+  );
 }
 
 export function computeMetadataUpdate(
@@ -46,6 +61,9 @@ export function computeMetadataUpdate(
     runtime?: string | null;
     totalSeasons?: number | null;
     totalEpisodes?: number | null;
+    airedSeason?: number | null;
+    airedEpisodes?: number | null;
+    seasonEpisodeCount?: number | null;
     tmdbId?: number | null;
   },
   fields: TorrentMetadataRefreshField[]
@@ -61,7 +79,9 @@ export function computeMetadataUpdate(
 
   if (active.has('ratings')) {
     if (metadata.rating !== undefined) {
-      update.rating = metadata.rating ?? row.rating;
+      const numericRating = metadata.rating != null ? Number(metadata.rating) : NaN;
+      update.rating =
+        Number.isFinite(numericRating) && numericRating > 0 ? metadata.rating : row.rating;
     }
   }
 
@@ -102,9 +122,18 @@ export function computeMetadataUpdate(
     if (metadata.totalEpisodes !== undefined) {
       update.totalEpisodes = metadata.totalEpisodes ?? row.totalEpisodes;
     }
+    if (metadata.airedSeason !== undefined) {
+      update.airedSeason = metadata.airedSeason ?? row.airedSeason;
+    }
+    if (metadata.airedEpisodes !== undefined) {
+      update.airedEpisodes = metadata.airedEpisodes ?? row.airedEpisodes;
+    }
+    if (metadata.seasonEpisodeCount !== undefined) {
+      update.seasonEpisodeCount = metadata.seasonEpisodeCount ?? row.seasonEpisodeCount;
+    }
   }
 
-  // tmdbId is an internal linkage id; populate if missing
+  // tmdbId — внутренний идентификатор связки; заполняем, если отсутствует
   if (!row.tmdbId && metadata.tmdbId) {
     update.tmdbId = metadata.tmdbId;
   }
@@ -116,6 +145,30 @@ const BATCH_RECONCILE_CONCURRENCY = 3;
 
 export interface RefreshSingleOptions {
   fields?: TorrentMetadataRefreshField[];
+  /** Принудительно обойти кэш TMDB при ручном обновлении. */
+  force?: boolean;
+}
+
+export interface RefreshBatchResult {
+  total: number;
+  updated: number;
+  failed: number;
+  fields: TorrentMetadataRefreshField[];
+}
+
+async function resolveActiveFieldsForUser(
+  userId: number,
+  explicitFields?: TorrentMetadataRefreshField[]
+): Promise<TorrentMetadataRefreshField[]> {
+  if (explicitFields !== undefined) {
+    return normalizeRefreshFields(explicitFields);
+  }
+  const [settings] = await db
+    .select({ fields: userSettings.torrentMetadataRefreshFields })
+    .from(userSettings)
+    .where(eq(userSettings.userId, userId))
+    .limit(1);
+  return normalizeRefreshFields(settings?.fields);
 }
 
 export class TorrentMetadataRefreshService {
@@ -134,14 +187,9 @@ export class TorrentMetadataRefreshService {
       throw new Error('Watchlist item not found');
     }
 
-    let activeFields = options?.fields;
-    if (!activeFields) {
-      const [settings] = await db
-        .select({ fields: userSettings.torrentMetadataRefreshFields })
-        .from(userSettings)
-        .where(eq(userSettings.userId, userId))
-        .limit(1);
-      activeFields = normalizeRefreshFields(settings?.fields);
+    const activeFields = await resolveActiveFieldsForUser(userId, options?.fields);
+    if (activeFields.length === 0) {
+      throw new NoMetadataFieldsSelectedError();
     }
 
     const metadata = await findContentByImdb(row.imdbId).catch((err) => {
@@ -167,6 +215,91 @@ export class TorrentMetadataRefreshService {
       }
     }
 
+    let digitalReleaseDate: string | null = updatedRow.digitalReleaseDate ?? null;
+    let nextEpisodeSeason: number | null = updatedRow.nextEpisodeSeason ?? null;
+    let nextEpisodeNumber: number | null = updatedRow.nextEpisodeNumber ?? null;
+    let nextEpisodeDate: string | null = updatedRow.nextEpisodeDate ?? null;
+    let airedSeason: number | null = updatedRow.airedSeason ?? null;
+    let airedEpisodes: number | null = updatedRow.airedEpisodes ?? null;
+    let seasonEpisodeCount: number | null = updatedRow.seasonEpisodeCount ?? null;
+
+    if (updatedRow.tmdbId && activeFields.includes('episodes')) {
+      const bypassCache = Boolean(options?.force);
+      let shouldPersistSchedule = false;
+
+      if (updatedRow.type === 'tv') {
+        const [episodeRes, progressRes] = await Promise.allSettled([
+          getShowEpisodeForDisplay(updatedRow.tmdbId, 'en', { bypassCache }),
+          getShowEpisodeProgress(updatedRow.tmdbId, updatedRow.targetSeason, { bypassCache }),
+        ]);
+
+        if (episodeRes.status === 'fulfilled') {
+          shouldPersistSchedule = true;
+          const episode = episodeRes.value;
+          if (episode?.airDate) {
+            nextEpisodeSeason = episode.season;
+            nextEpisodeNumber = episode.episode;
+            nextEpisodeDate = episode.airDate;
+          } else {
+            nextEpisodeSeason = null;
+            nextEpisodeNumber = null;
+            nextEpisodeDate = null;
+          }
+        } else {
+          log.warn(
+            { err: episodeRes.reason, itemId, tmdbId: updatedRow.tmdbId },
+            'Failed to refresh TV next episode schedule; keeping previous values'
+          );
+        }
+
+        if (progressRes.status === 'fulfilled') {
+          shouldPersistSchedule = true;
+          const progress = progressRes.value;
+          if (progress) {
+            airedSeason = progress.season;
+            airedEpisodes = progress.airedEpisodes;
+            seasonEpisodeCount = progress.totalEpisodes;
+          }
+        } else {
+          log.warn(
+            { err: progressRes.reason, itemId, tmdbId: updatedRow.tmdbId },
+            'Failed to refresh TV season episode progress; keeping previous values'
+          );
+        }
+      } else {
+        try {
+          digitalReleaseDate = await MovieDigitalReleaseDateService.resolveDisplay(updatedRow.tmdbId);
+          shouldPersistSchedule = true;
+        } catch (err) {
+          log.warn(
+            { err, itemId, tmdbId: updatedRow.tmdbId },
+            'Failed to refresh movie digital release date; keeping previous value'
+          );
+        }
+      }
+
+      if (shouldPersistSchedule) {
+        const [scheduleUpdated] = await db
+          .update(torrentWatchlist)
+          .set({
+            digitalReleaseDate,
+            nextEpisodeSeason,
+            nextEpisodeNumber,
+            nextEpisodeDate,
+            airedSeason,
+            airedEpisodes,
+            seasonEpisodeCount,
+            scheduleUpdatedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(and(eq(torrentWatchlist.id, itemId), eq(torrentWatchlist.userId, userId)))
+          .returning();
+        if (scheduleUpdated) {
+          updatedRow = scheduleUpdated;
+        }
+      }
+    }
+
     const [countRow] = await db
       .select({ c: sql<number>`count(*)::int` })
       .from(torrentReleases)
@@ -179,45 +312,6 @@ export class TorrentMetadataRefreshService {
       .orderBy(desc(torrentReleases.createdAt))
       .limit(1);
 
-    let digitalReleaseDate: string | null = null;
-    let nextEpisodeSeason: number | null = null;
-    let nextEpisodeNumber: number | null = null;
-    let nextEpisodeDate: string | null = null;
-
-    if (updatedRow.tmdbId && activeFields.includes('episodes')) {
-      if (updatedRow.type === 'tv') {
-        const episode = await getShowEpisodeForDisplay(updatedRow.tmdbId).catch(() => null);
-        if (episode?.airDate) {
-          nextEpisodeSeason = episode.season;
-          nextEpisodeNumber = episode.episode;
-          nextEpisodeDate = episode.airDate;
-        }
-      } else {
-        digitalReleaseDate = await MovieDigitalReleaseDateService.resolveDisplay(updatedRow.tmdbId).catch(() => null);
-      }
-
-      const [scheduleUpdated] = await db
-        .update(torrentWatchlist)
-        .set({
-          digitalReleaseDate,
-          nextEpisodeSeason,
-          nextEpisodeNumber,
-          nextEpisodeDate,
-          scheduleUpdatedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(and(eq(torrentWatchlist.id, itemId), eq(torrentWatchlist.userId, userId)))
-        .returning();
-      if (scheduleUpdated) {
-        updatedRow = scheduleUpdated;
-      }
-    } else {
-      digitalReleaseDate = updatedRow.digitalReleaseDate ?? null;
-      nextEpisodeSeason = updatedRow.nextEpisodeSeason ?? null;
-      nextEpisodeNumber = updatedRow.nextEpisodeNumber ?? null;
-      nextEpisodeDate = updatedRow.nextEpisodeDate ?? null;
-    }
-
     return {
       id: updatedRow.id,
       imdbId: updatedRow.imdbId,
@@ -228,7 +322,14 @@ export class TorrentMetadataRefreshService {
       posterUrl: updatedRow.posterUrl,
       year: updatedRow.year,
       genre: updatedRow.genre,
+      plot: updatedRow.plot ?? null,
+      runtime: updatedRow.runtime ?? null,
       rating: updatedRow.rating != null ? Number(updatedRow.rating) : null,
+      totalSeasons: updatedRow.totalSeasons ?? null,
+      totalEpisodes: updatedRow.totalEpisodes ?? null,
+      airedSeason: updatedRow.airedSeason ?? airedSeason,
+      airedEpisodes: updatedRow.airedEpisodes ?? airedEpisodes,
+      seasonEpisodeCount: updatedRow.seasonEpisodeCount ?? seasonEpisodeCount,
       targetSeason: updatedRow.targetSeason,
       preferredQuality: updatedRow.preferredQuality,
       preferredAudio: updatedRow.preferredAudio,
@@ -255,6 +356,51 @@ export class TorrentMetadataRefreshService {
     };
   }
 
+  static async refreshAll(
+    userId: number,
+    options?: RefreshSingleOptions
+  ): Promise<RefreshBatchResult> {
+    const activeFields = await resolveActiveFieldsForUser(userId, options?.fields);
+    if (activeFields.length === 0) {
+      throw new NoMetadataFieldsSelectedError();
+    }
+
+    const rows = await db
+      .select({ id: torrentWatchlist.id })
+      .from(torrentWatchlist)
+      .where(eq(torrentWatchlist.userId, userId));
+
+    let updated = 0;
+    let failed = 0;
+
+    for (let i = 0; i < rows.length; i += BATCH_RECONCILE_CONCURRENCY) {
+      const chunk = rows.slice(i, i + BATCH_RECONCILE_CONCURRENCY);
+      const results = await Promise.allSettled(
+        chunk.map((row) =>
+          this.refreshSingle(userId, row.id, {
+            fields: activeFields,
+            force: options?.force ?? true,
+          })
+        )
+      );
+      for (const res of results) {
+        if (res.status === 'fulfilled') {
+          updated += 1;
+        } else {
+          failed += 1;
+          log.warn({ err: res.reason, userId }, 'Batch torrent metadata refresh item failed');
+        }
+      }
+    }
+
+    return {
+      total: rows.length,
+      updated,
+      failed,
+      fields: activeFields,
+    };
+  }
+
   static async reconcileStaleIfEnabled(
     userId: number,
     rows: (typeof torrentWatchlist.$inferSelect)[]
@@ -273,6 +419,10 @@ export class TorrentMetadataRefreshService {
     }
 
     const fields = normalizeRefreshFields(settings.fields);
+    if (fields.length === 0) {
+      return;
+    }
+
     const staleBefore = new Date(Date.now() - STALE_TORRENT_METADATA_MS);
     const staleRows = rows.filter(
       (row) => !row.updatedAt || row.updatedAt < staleBefore

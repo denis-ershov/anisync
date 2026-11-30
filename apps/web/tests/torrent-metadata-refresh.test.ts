@@ -3,11 +3,16 @@ import assert from 'node:assert/strict';
 
 import { torrentWatchlist } from '@/lib/db';
 import {
+  computeSeasonEpisodeProgress,
+  pickTrackedSeasonNumber,
+} from '@/lib/integrations/tmdb/client';
+import {
   STALE_TORRENT_METADATA_MS,
   DEFAULT_TORRENT_METADATA_REFRESH_FIELDS,
   normalizeRefreshFields,
   computeMetadataUpdate,
 } from '@/lib/services/torrent-metadata-refresh-service';
+import { getTorrentEpisodeProgress } from '@/lib/torrents/episode-progress';
 
 function createRow(
   overrides: Partial<typeof torrentWatchlist.$inferSelect> = {}
@@ -36,6 +41,8 @@ function createRow(
     pinnedReleaseAliases: null,
     pinnedReleaseTitle: 'The.Matrix.1999.UHD',
     tmdbId: 603,
+    airedSeason: null,
+    airedEpisodes: null,
     lastChecked: null,
     totalSeasons: 1,
     totalEpisodes: 1,
@@ -301,4 +308,157 @@ test('torrentQueryKeys produces correct hierarchical keys for candidates and wat
   const { torrentQueryKeys } = await import('@/lib/torrents/query-keys');
   assert.deepEqual(torrentQueryKeys.watchlist.list(), ['torrents', 'watchlist', 'list']);
   assert.deepEqual(torrentQueryKeys.watchlist.candidates(42), ['torrents', 'watchlist', 42, 'candidates']);
+});
+
+test('normalizeRefreshFields deduplicates repeated fields', () => {
+  assert.deepEqual(normalizeRefreshFields(['ratings', 'ratings', 'episodes', 'posters']), [
+    'ratings',
+    'episodes',
+    'posters',
+  ]);
+});
+
+test('computeMetadataUpdate preserves existing rating when TMDB returns 0 or null', () => {
+  const existingRow = createRow({ rating: '8.4' });
+  const updateZero = computeMetadataUpdate(existingRow, { rating: '0' }, ['ratings']);
+  const updateNull = computeMetadataUpdate(existingRow, { rating: null }, ['ratings']);
+
+  assert.equal(updateZero.rating, '8.4');
+  assert.equal(updateNull.rating, '8.4');
+});
+
+test('computeMetadataUpdate updates airedSeason/airedEpisodes/seasonEpisodeCount only when episodes is selected', () => {
+  const existingRow = createRow({
+    type: 'tv',
+    airedSeason: 1,
+    airedEpisodes: 4,
+    seasonEpisodeCount: 8,
+  });
+
+  const withoutEpisodes = computeMetadataUpdate(
+    existingRow,
+    { airedSeason: 2, airedEpisodes: 5, seasonEpisodeCount: 10 },
+    ['ratings']
+  );
+  assert.equal(withoutEpisodes.airedSeason, undefined);
+  assert.equal(withoutEpisodes.airedEpisodes, undefined);
+  assert.equal(withoutEpisodes.seasonEpisodeCount, undefined);
+
+  const withEpisodes = computeMetadataUpdate(
+    existingRow,
+    { airedSeason: 2, airedEpisodes: 5, seasonEpisodeCount: 10 },
+    ['episodes']
+  );
+  assert.equal(withEpisodes.airedSeason, 2);
+  assert.equal(withEpisodes.airedEpisodes, 5);
+  assert.equal(withEpisodes.seasonEpisodeCount, 10);
+});
+
+test('pickTrackedSeasonNumber prioritizes targetSeason, then last_episode_to_air, then latest aired season', () => {
+  const detail = {
+    seasons: [
+      { season_number: 0, episode_count: 2, air_date: '2024-01-01' },
+      { season_number: 1, episode_count: 8, air_date: '2024-03-01' },
+      { season_number: 2, episode_count: 10, air_date: '2025-05-01' },
+      { season_number: 3, episode_count: 8, air_date: '2027-01-01' },
+    ],
+    last_episode_to_air: { season_number: 2, episode_number: 6, air_date: '2026-11-20', name: 'Ep 6' },
+    next_episode_to_air: { season_number: 2, episode_number: 7, air_date: '2026-12-05', name: 'Ep 7' },
+  };
+
+  assert.equal(pickTrackedSeasonNumber(detail, 3, '2026-11-30'), 3);
+  assert.equal(pickTrackedSeasonNumber(detail, null, '2026-11-30'), 2);
+  assert.equal(
+    pickTrackedSeasonNumber({ seasons: detail.seasons, last_episode_to_air: null, next_episode_to_air: null }, null, '2026-11-30'),
+    2
+  );
+});
+
+test('computeSeasonEpisodeProgress counts aired episodes accurately from season episodes list', () => {
+  const detail = {
+    seasons: [{ season_number: 2, episode_count: 8, air_date: '2026-10-01' }],
+    last_episode_to_air: { season_number: 2, episode_number: 5, air_date: '2026-11-25', name: 'Ep 5' },
+    next_episode_to_air: { season_number: 2, episode_number: 6, air_date: '2026-12-02', name: 'Ep 6' },
+  };
+  const seasonEpisodes = [
+    { season_number: 2, episode_number: 1, air_date: '2026-10-28', name: 'E1' },
+    { season_number: 2, episode_number: 2, air_date: '2026-11-04', name: 'E2' },
+    { season_number: 2, episode_number: 3, air_date: '2026-11-11', name: 'E3' },
+    { season_number: 2, episode_number: 4, air_date: '2026-11-18', name: 'E4' },
+    { season_number: 2, episode_number: 5, air_date: '2026-11-25', name: 'E5' },
+    { season_number: 2, episode_number: 6, air_date: '2026-12-02', name: 'E6' },
+    { season_number: 2, episode_number: 7, air_date: '2026-12-09', name: 'E7' },
+    { season_number: 2, episode_number: 8, air_date: '2026-12-16', name: 'E8' },
+  ];
+
+  const progress = computeSeasonEpisodeProgress(detail, seasonEpisodes, 2, '2026-11-30');
+  assert.deepEqual(progress, { season: 2, airedEpisodes: 5, totalEpisodes: 8 });
+
+  // Fallback without seasonEpisodes uses last_episode_to_air
+  const fallbackProgress = computeSeasonEpisodeProgress(detail, null, 2, '2026-11-30');
+  assert.deepEqual(fallbackProgress, { season: 2, airedEpisodes: 5, totalEpisodes: 8 });
+});
+
+test('getTorrentEpisodeProgress uses TMDB progress first, falls back to latestRelease, and returns null for movies', () => {
+  assert.equal(
+    getTorrentEpisodeProgress({
+      type: 'movie',
+      targetSeason: null,
+      airedSeason: null,
+      airedEpisodes: null,
+      seasonEpisodeCount: null,
+      latestRelease: null,
+    }),
+    null
+  );
+
+  assert.deepEqual(
+    getTorrentEpisodeProgress({
+      type: 'tv',
+      targetSeason: 2,
+      airedSeason: 2,
+      airedEpisodes: 5,
+      seasonEpisodeCount: 8,
+      latestRelease: {
+        title: 'Show S02E03',
+        quality: '1080p',
+        createdAt: null,
+        currentEpisode: 3,
+        totalEpisodes: 8,
+      },
+    }),
+    {
+      season: 2,
+      aired: 5,
+      total: 8,
+      source: 'tmdb',
+      isComplete: false,
+      percent: 63,
+    }
+  );
+
+  assert.deepEqual(
+    getTorrentEpisodeProgress({
+      type: 'tv',
+      targetSeason: 1,
+      airedSeason: null,
+      airedEpisodes: null,
+      seasonEpisodeCount: 10,
+      latestRelease: {
+        title: 'Show S01E10 of 10',
+        quality: '1080p',
+        createdAt: null,
+        currentEpisode: 10,
+        totalEpisodes: 10,
+      },
+    }),
+    {
+      season: 1,
+      aired: 10,
+      total: 10,
+      source: 'release',
+      isComplete: true,
+      percent: 100,
+    }
+  );
 });

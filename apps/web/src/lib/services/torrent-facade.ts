@@ -96,7 +96,16 @@ export async function notifyTorrentRelease(
 export async function refreshTorrentMetadata(
   userId: number,
   itemId: number,
-  fields?: TorrentMetadataRefreshField[]
+  fields?: TorrentMetadataRefreshField[],
+  options?: { force?: boolean }
 ) {
-  return TorrentLocalStore.refreshMetadata(userId, itemId, fields);
+  return TorrentLocalStore.refreshMetadata(userId, itemId, fields, options);
+}
+
+export async function refreshAllTorrentMetadata(
+  userId: number,
+  fields?: TorrentMetadataRefreshField[],
+  options?: { force?: boolean }
+) {
+  return TorrentLocalStore.refreshAllMetadata(userId, fields, options);
 }

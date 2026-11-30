@@ -22,6 +22,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
+import { useRefreshAllTorrentWatchlist } from '@/lib/torrents/hooks';
 import { cn } from '@/lib/utils';
 import {
   torrentMetadataRefreshFields,
@@ -52,6 +53,7 @@ export function TorrentMetadataRefreshSettings() {
   const [isOpen, setIsOpen] = useState(false);
   const [selectedFields, setSelectedFields] = useState<TorrentMetadataRefreshField[]>(initialFields);
   const [isUpdating, setIsUpdating] = useState(false);
+  const refreshAllMutation = useRefreshAllTorrentWatchlist();
 
   useEffect(() => {
     if (user?.settings?.torrentMetadataRefreshFields) {
@@ -65,6 +67,7 @@ export function TorrentMetadataRefreshSettings() {
     try {
       const res = await fetch('/api/user/settings', {
         method: 'PUT',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ autoRefreshTorrentMetadata: checked }),
       });
@@ -96,6 +99,7 @@ export function TorrentMetadataRefreshSettings() {
     try {
       const res = await fetch('/api/user/settings', {
         method: 'PUT',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ torrentMetadataRefreshFields: nextFields }),
       });
@@ -146,6 +150,30 @@ export function TorrentMetadataRefreshSettings() {
     await saveFields(nextFields);
   };
 
+  const handleRefreshAll = async () => {
+    if (selectedFields.length === 0) {
+      toast({
+        title: t('metadataFields.noneSelectedWarning'),
+        variant: 'destructive',
+      });
+      return;
+    }
+    try {
+      const result = await refreshAllMutation.mutateAsync(selectedFields);
+      toast({
+        title: t('metadataFields.refreshAllSuccess', {
+          updated: result.updated,
+          total: result.total,
+        }),
+      });
+    } catch {
+      toast({
+        title: t('refreshError'),
+        variant: 'destructive',
+      });
+    }
+  };
+
   const totalFields = torrentMetadataRefreshFields.length;
   const selectedCount = selectedFields.length;
 
@@ -179,7 +207,22 @@ export function TorrentMetadataRefreshSettings() {
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-1 sm:pt-0">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1 sm:pt-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleRefreshAll}
+            disabled={isUpdating || refreshAllMutation.isPending || selectedCount === 0 || !user}
+            className="h-8 gap-1.5 px-2.5 text-xs"
+          >
+            <RefreshCw
+              className={cn('h-3.5 w-3.5', refreshAllMutation.isPending && 'animate-spin text-primary')}
+              aria-hidden
+            />
+            <span>{t('metadataFields.refreshAll')}</span>
+          </Button>
+
           <Button
             type="button"
             variant="ghost"

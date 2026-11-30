@@ -6,6 +6,10 @@ import {
   torrentServiceErrorResponse,
 } from '@/lib/api/torrents-module';
 import { refreshTorrentMetadata } from '@/lib/services/torrent-facade';
+import {
+  NoMetadataFieldsSelectedError,
+  normalizeRefreshFields,
+} from '@/lib/services/torrent-metadata-refresh-service';
 import { withSloRoute, type SloRouteContext } from '@/lib/api/with-slo';
 
 async function postHandler(request: NextRequest, context: SloRouteContext) {
@@ -31,20 +35,23 @@ async function postHandler(request: NextRequest, context: SloRouteContext) {
     if (text) {
       const body = JSON.parse(text);
       if (body && Array.isArray(body.fields)) {
-        const { normalizeRefreshFields } = await import(
-          '@/lib/services/torrent-metadata-refresh-service'
-        );
         fields = normalizeRefreshFields(body.fields);
       }
     }
   } catch {
-    // Body is optional
+    // Тело запроса опционально
   }
 
   try {
-    const item = await refreshTorrentMetadata(userId, itemId, fields);
+    const item = await refreshTorrentMetadata(userId, itemId, fields, { force: true });
     return NextResponse.json(item);
   } catch (error) {
+    if (error instanceof NoMetadataFieldsSelectedError) {
+      return NextResponse.json(
+        { error: error.message, reason: error.code },
+        { status: 400 }
+      );
+    }
     return torrentServiceErrorResponse(error);
   }
 }
