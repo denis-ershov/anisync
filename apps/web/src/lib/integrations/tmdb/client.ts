@@ -878,7 +878,7 @@ export async function getShowEpisodeProgress(
   targetSeason: number | null = null,
   options?: { bypassCache?: boolean },
 ): Promise<ShowEpisodeProgress | null> {
-  const cacheKey = `tmdb:show:${tmdbId}:season:${targetSeason ?? 'auto'}:progress`;
+  const cacheKey = `tmdb:show:${tmdbId}:season:${targetSeason ?? 'auto'}:progress_v2`;
   if (!options?.bypassCache) {
     const cached = await cacheRead<{ value: ShowEpisodeProgress | null }>(cacheKey);
     if (cached) {
@@ -906,7 +906,9 @@ export async function getShowEpisodeProgress(
   }
 
   const progress = computeSeasonEpisodeProgress(detail, seasonEpisodes, targetSeason, today);
-  await cacheWrite(cacheKey, { value: progress }, SCHEDULE_CACHE_TTL_MS);
+  if (progress) {
+    await cacheWrite(cacheKey, { value: progress }, SCHEDULE_CACHE_TTL_MS);
+  }
   return progress;
 }
 

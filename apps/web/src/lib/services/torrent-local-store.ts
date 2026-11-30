@@ -13,7 +13,10 @@ import {
   getShowEpisodeForDisplay,
   getShowEpisodeProgress,
 } from '@/lib/integrations/tmdb/client';
+import { createLogger } from '@/lib/observability/logger';
 import { extractEpisodeInfo } from '@/lib/torrents/watcher/parsers';
+
+const log = createLogger('services:torrent-local-store');
 import type {
   TorrentHealthSnapshot,
   TorrentReleaseItem,
@@ -170,9 +173,11 @@ function mapRow(
     rating: row.rating != null ? Number(row.rating) : null,
     totalSeasons: row.totalSeasons ?? null,
     totalEpisodes: row.totalEpisodes ?? null,
-    airedSeason: scheduleOverride?.airedSeason ?? row.airedSeason ?? null,
-    airedEpisodes: scheduleOverride?.airedEpisodes ?? row.airedEpisodes ?? null,
-    seasonEpisodeCount: scheduleOverride?.seasonEpisodeCount ?? row.seasonEpisodeCount ?? null,
+    airedSeason: scheduleOverride ? scheduleOverride.airedSeason : (row.airedSeason ?? null),
+    airedEpisodes: scheduleOverride ? scheduleOverride.airedEpisodes : (row.airedEpisodes ?? null),
+    seasonEpisodeCount: scheduleOverride
+      ? scheduleOverride.seasonEpisodeCount
+      : (row.seasonEpisodeCount ?? null),
     targetSeason: row.targetSeason,
     preferredQuality: row.preferredQuality,
     preferredAudio: row.preferredAudio,
@@ -184,10 +189,18 @@ function mapRow(
     releasesCount,
     lastChecked: row.lastChecked ? row.lastChecked.toISOString() : null,
     latestRelease: latest,
-    digitalReleaseDate: scheduleOverride?.digitalReleaseDate ?? row.digitalReleaseDate ?? null,
-    nextEpisodeSeason: scheduleOverride?.nextEpisodeSeason ?? row.nextEpisodeSeason ?? null,
-    nextEpisodeNumber: scheduleOverride?.nextEpisodeNumber ?? row.nextEpisodeNumber ?? null,
-    nextEpisodeDate: scheduleOverride?.nextEpisodeDate ?? row.nextEpisodeDate ?? null,
+    digitalReleaseDate: scheduleOverride
+      ? scheduleOverride.digitalReleaseDate
+      : (row.digitalReleaseDate ?? null),
+    nextEpisodeSeason: scheduleOverride
+      ? scheduleOverride.nextEpisodeSeason
+      : (row.nextEpisodeSeason ?? null),
+    nextEpisodeNumber: scheduleOverride
+      ? scheduleOverride.nextEpisodeNumber
+      : (row.nextEpisodeNumber ?? null),
+    nextEpisodeDate: scheduleOverride
+      ? scheduleOverride.nextEpisodeDate
+      : (row.nextEpisodeDate ?? null),
   };
 }
 
@@ -223,9 +236,10 @@ async function resolveReleaseSummary(imdbId: string): Promise<{
 export class TorrentLocalStore {
   static async reconcileStaleSchedules(
     userId: number,
-    rows: (typeof torrentWatchlist.$inferSelect)[]
+    rows: (typeof torrentWatchlist.$inferSelect)[],
+    sharedOverrides?: Map<number, TorrentScheduleMeta>
   ): Promise<Map<number, TorrentScheduleMeta>> {
-    const updatedMap = new Map<number, TorrentScheduleMeta>();
+    const updatedMap = sharedOverrides ?? new Map<number, TorrentScheduleMeta>();
 
     const [settings] = await db
       .select({ fields: userSettings.torrentMetadataRefreshFields })
@@ -245,15 +259,22 @@ export class TorrentLocalStore {
     const staleBefore = new Date(Date.now() - STALE_SCHEDULE_MS);
     const today = new Date().toISOString().slice(0, 10);
 
-    const candidates = rows.filter(
-      (r) =>
-        !r.scheduleUpdatedAt ||
-        r.scheduleUpdatedAt < staleBefore ||
-        (r.type === 'tv' &&
-          (r.airedEpisodes == null ||
-            r.seasonEpisodeCount == null ||
-            (r.nextEpisodeDate != null && r.nextEpisodeDate < today)))
-    );
+    const candidates = rows
+      .filter(
+        (r) =>
+          !r.scheduleUpdatedAt ||
+          r.scheduleUpdatedAt < staleBefore ||
+          (r.type === 'tv' &&
+            (r.airedEpisodes == null ||
+              r.seasonEpisodeCount == null ||
+              (r.nextEpisodeDate != null && r.nextEpisodeDate < today)))
+      )
+      // Сериалы с отсутствующим прогрессом или прошедшей датой серии обновляем в первую очередь
+      .sort((a, b) => {
+        const aPriority = a.type === 'tv' ? 0 : 1;
+        const bPriority = b.type === 'tv' ? 0 : 1;
+        return aPriority - bPriority;
+      });
 
     if (candidates.length === 0) {
       return updatedMap;
@@ -288,8 +309,8 @@ export class TorrentLocalStore {
               })
               .where(eq(torrentWatchlist.id, row.id));
             updatedMap.set(row.id, merged);
-          } catch {
-            // Background silent ignore
+          } catch (err) {
+            log.warn({ err, itemId: row.id, imdbId: row.imdbId }, 'Failed to reconcile torrent schedule');
           }
         })
       );
@@ -315,14 +336,18 @@ export class TorrentLocalStore {
     );
     void TorrentMetadataRefreshService.reconcileStaleIfEnabled(userId, rows).catch(() => undefined);
 
-    const scheduleReconcilePromise = this.reconcileStaleSchedules(userId, rows).catch(
-      () => new Map<number, TorrentScheduleMeta>()
-    );
-    const scheduleOverrides = await Promise.race([
+    const scheduleOverrides = new Map<number, TorrentScheduleMeta>();
+    const scheduleReconcilePromise = this.reconcileStaleSchedules(
+      userId,
+      rows,
+      scheduleOverrides
+    ).catch((err) => {
+      log.warn({ err, userId }, 'Torrent schedule reconciliation failed');
+      return scheduleOverrides;
+    });
+    await Promise.race([
       scheduleReconcilePromise,
-      new Promise<Map<number, TorrentScheduleMeta>>((resolve) =>
-        setTimeout(() => resolve(new Map()), 2_500)
-      ),
+      new Promise<void>((resolve) => setTimeout(resolve, 2_500)),
     ]);
 
     const imdbIds = Array.from(new Set(rows.map((r) => r.imdbId).filter(Boolean)));
