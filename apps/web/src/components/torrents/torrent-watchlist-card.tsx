@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Image from 'next/image';
 import {
   Calendar,
+  ExternalLink,
   Film,
   HardDrive,
   ListVideo,
@@ -234,7 +235,20 @@ export function TorrentWatchlistCard({ item }: TorrentWatchlistCardProps) {
               </div>
 
               <div className="hidden sm:flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                <span className="font-mono">{item.imdbId}</span>
+                {/^tt\d+$/i.test(item.imdbId) ? (
+                  <a
+                    href={`https://www.imdb.com/title/${encodeURIComponent(item.imdbId)}/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1 font-mono text-muted-foreground transition-colors hover:text-primary hover:underline underline-offset-4"
+                  >
+                    <span>{item.imdbId}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+                  </a>
+                ) : (
+                  <span className="font-mono">{item.imdbId}</span>
+                )}
                 {item.year ? <span>· {item.year}</span> : null}
                 {item.genre ? <span className="line-clamp-1">· {item.genre}</span> : null}
               </div>

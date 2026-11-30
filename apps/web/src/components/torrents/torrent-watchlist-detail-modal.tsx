@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import {
   Calendar,
+  ExternalLink,
   Film,
   HardDrive,
   ListVideo,
@@ -241,7 +242,19 @@ export function TorrentWatchlistDetailModal({
               ) : null}
               <div className="rounded-lg border bg-card/60 p-3 text-sm">
                 <p className="text-xs font-medium text-muted-foreground">{t('detail.imdb')}</p>
-                <p className="mt-1 font-mono">{item.imdbId}</p>
+                {/^tt\d+$/i.test(item.imdbId) ? (
+                  <a
+                    href={`https://www.imdb.com/title/${encodeURIComponent(item.imdbId)}/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1 inline-flex items-center gap-1.5 font-mono text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                  >
+                    <span>{item.imdbId}</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  </a>
+                ) : (
+                  <p className="mt-1 font-mono">{item.imdbId}</p>
+                )}
               </div>
               <div className="rounded-lg border bg-card/60 p-3 text-sm">
                 <p className="text-xs font-medium text-muted-foreground">{t('detail.yearGenre')}</p>
