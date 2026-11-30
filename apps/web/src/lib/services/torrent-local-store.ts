@@ -473,7 +473,9 @@ export class TorrentLocalStore {
       return mapRow(existing[0], summary.releasesCount, summary.latest);
     }
 
-    const metadata = await findContentByImdb(imdbId).catch(() => null);
+    const metadata = await findContentByImdb(imdbId, 'ru', {
+      targetSeason: options?.targetSeason ?? null,
+    }).catch(() => null);
 
     let schedule: TorrentScheduleMeta = {
       digitalReleaseDate: null,
@@ -570,21 +572,30 @@ export class TorrentLocalStore {
 
     let finalRow = row;
     if (input.targetSeason !== undefined && row.type === 'tv' && row.tmdbId) {
-      const progress = await getShowEpisodeProgress(row.tmdbId, row.targetSeason).catch(() => null);
-      if (progress) {
-        const [progressUpdated] = await db
-          .update(torrentWatchlist)
-          .set({
-            airedSeason: progress.season,
-            airedEpisodes: progress.airedEpisodes,
-            seasonEpisodeCount: progress.totalEpisodes,
-            updatedAt: new Date(),
-          })
-          .where(and(eq(torrentWatchlist.id, itemId), eq(torrentWatchlist.userId, userId)))
-          .returning();
-        if (progressUpdated) {
-          finalRow = progressUpdated;
-        }
+      const [progress, nextEp] = await Promise.all([
+        getShowEpisodeProgress(row.tmdbId, row.targetSeason).catch(() => null),
+        getShowEpisodeForDisplay(row.tmdbId, 'en', { targetSeason: row.targetSeason }).catch(() => null),
+      ]);
+      const [progressUpdated] = await db
+        .update(torrentWatchlist)
+        .set({
+          ...(progress
+            ? {
+                airedSeason: progress.season,
+                airedEpisodes: progress.airedEpisodes,
+                seasonEpisodeCount: progress.totalEpisodes,
+              }
+            : {}),
+          nextEpisodeSeason: nextEp?.airDate ? nextEp.season : null,
+          nextEpisodeNumber: nextEp?.airDate ? nextEp.episode : null,
+          nextEpisodeDate: nextEp?.airDate ?? null,
+          scheduleUpdatedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(torrentWatchlist.id, itemId), eq(torrentWatchlist.userId, userId)))
+        .returning();
+      if (progressUpdated) {
+        finalRow = progressUpdated;
       }
     }
 

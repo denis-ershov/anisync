@@ -192,7 +192,9 @@ export class TorrentMetadataRefreshService {
       throw new NoMetadataFieldsSelectedError();
     }
 
-    const metadata = await findContentByImdb(row.imdbId).catch((err) => {
+    const metadata = await findContentByImdb(row.imdbId, 'ru', {
+      targetSeason: row.targetSeason,
+    }).catch((err) => {
       log.error({ err, imdbId: row.imdbId, itemId }, 'Failed to fetch fresh metadata from IMDb/TMDB');
       return null;
     });

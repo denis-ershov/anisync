@@ -6,6 +6,7 @@ import {
   computeSeasonEpisodeProgress,
   pickNextUpcomingEpisode,
   pickTrackedSeasonNumber,
+  resolveSeasonAwareShowMetadata,
 } from '@/lib/integrations/tmdb/client';
 import {
   STALE_TORRENT_METADATA_MS,
@@ -428,6 +429,55 @@ test('pickNextUpcomingEpisode ignores past episodes and selects earliest episode
 
   // When all episodes have already aired, returns null instead of a past episode
   assert.equal(pickNextUpcomingEpisode({ next_episode_to_air: null }, s4Episodes, 4, '2026-12-30'), null);
+});
+
+test('resolveSeasonAwareShowMetadata picks season poster, air year, and overview for targetSeason or active season', () => {
+  const detailRu = {
+    poster_path: '/s1-poster.jpg',
+    first_air_date: '2022-11-13',
+    overview: 'Общее описание сериала',
+    last_episode_to_air: { season_number: 4, episode_number: 7, air_date: '2026-11-27', name: 'Ep 7' },
+    next_episode_to_air: { season_number: 4, episode_number: 8, air_date: '2026-12-04', name: 'Ep 8' },
+    seasons: [
+      { season_number: 1, episode_count: 9, air_date: '2022-11-13', poster_path: '/s1.jpg', overview: 'Сезон 1' },
+      { season_number: 4, episode_count: 10, air_date: '2026-10-16', poster_path: '/s4-ru.jpg', overview: 'Описание 4 сезона' },
+    ],
+  };
+  const detailEn = {
+    poster_path: '/s1-en.jpg',
+    overview: 'Show overview EN',
+    seasons: [
+      { season_number: 1, episode_count: 9, air_date: '2022-11-13', poster_path: '/s1-en.jpg', overview: 'Season 1 EN' },
+      { season_number: 4, episode_count: 10, air_date: '2026-10-16', poster_path: '/s4-en.jpg', overview: 'Season 4 EN' },
+    ],
+  };
+
+  const s4 = resolveSeasonAwareShowMetadata(detailRu, detailEn, 4, '2026-11-30');
+  assert.deepEqual(s4, {
+    seasonNumber: 4,
+    posterPath: '/s4-ru.jpg',
+    year: 2026,
+    overviewRu: 'Описание 4 сезона',
+    overviewEn: 'Season 4 EN',
+    seasonEpisodeCount: 10,
+  });
+
+  // Falls back to show-level overview/poster if season has empty fields
+  const detailSparse = {
+    ...detailRu,
+    seasons: [
+      { season_number: 4, episode_count: 10, air_date: '2026-10-16', poster_path: null, overview: '' },
+    ],
+  };
+  const s4Fallback = resolveSeasonAwareShowMetadata(detailSparse, null, 4, '2026-11-30');
+  assert.deepEqual(s4Fallback, {
+    seasonNumber: 4,
+    posterPath: '/s1-poster.jpg',
+    year: 2026,
+    overviewRu: 'Общее описание сериала',
+    overviewEn: 'Общее описание сериала',
+    seasonEpisodeCount: 10,
+  });
 });
 
 test('getTorrentEpisodeProgress uses TMDB progress first, falls back to latestRelease, and returns null for movies', () => {

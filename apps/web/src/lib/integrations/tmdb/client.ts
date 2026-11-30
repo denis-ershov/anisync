@@ -147,6 +147,10 @@ interface TmdbSeason {
   air_date?: string | null;
   episode_count?: number;
   season_number: number;
+  poster_path?: string | null;
+  overview?: string | null;
+  name?: string | null;
+  vote_average?: number | null;
 }
 
 interface TmdbSeasonDetails {
@@ -1176,7 +1180,65 @@ export async function searchContent(query: string, lang = "en") {
   return items;
 }
 
-export async function getContentDetail(tmdbId: number, type: "movie" | "show", lang = "en") {
+export function resolveSeasonAwareShowMetadata(
+  detail: Pick<
+    TmdbDetail,
+    'poster_path' | 'first_air_date' | 'overview' | 'seasons' | 'last_episode_to_air' | 'next_episode_to_air'
+  >,
+  detailEn?: Pick<TmdbDetail, 'poster_path' | 'overview' | 'seasons'> | null,
+  targetSeason: number | null = null,
+  today: string = new Date().toISOString().slice(0, 10),
+) {
+  const seasonNumber = pickTrackedSeasonNumber(detail, targetSeason, today);
+  const seasonRu =
+    seasonNumber != null
+      ? (detail.seasons ?? []).find((s) => s.season_number === seasonNumber)
+      : undefined;
+  const seasonEn =
+    seasonNumber != null
+      ? (detailEn?.seasons ?? []).find((s) => s.season_number === seasonNumber)
+      : undefined;
+
+  const posterPath =
+    seasonRu?.poster_path ||
+    seasonEn?.poster_path ||
+    detail.poster_path ||
+    detailEn?.poster_path ||
+    null;
+
+  const rawDate = seasonRu?.air_date || seasonEn?.air_date || detail.first_air_date || null;
+  const yearMatch = rawDate?.match(/^(\d{4})/);
+  const year = yearMatch ? Number(yearMatch[1]) : null;
+
+  const seasonOverviewRu = seasonRu?.overview?.trim() || null;
+  const seasonOverviewEn = seasonEn?.overview?.trim() || null;
+  const showOverviewRu = detail.overview?.trim() || null;
+  const showOverviewEn = detailEn?.overview?.trim() || showOverviewRu;
+
+  const seasonEpisodeCount =
+    (typeof seasonRu?.episode_count === 'number' && seasonRu.episode_count > 0
+      ? seasonRu.episode_count
+      : null) ??
+    (typeof seasonEn?.episode_count === 'number' && seasonEn.episode_count > 0
+      ? seasonEn.episode_count
+      : null);
+
+  return {
+    seasonNumber,
+    posterPath,
+    year,
+    overviewRu: seasonOverviewRu || showOverviewRu,
+    overviewEn: seasonOverviewEn || showOverviewEn,
+    seasonEpisodeCount,
+  };
+}
+
+export async function getContentDetail(
+  tmdbId: number,
+  type: "movie" | "show",
+  lang = "en",
+  options?: { useSeasonMetadata?: boolean; targetSeason?: number | null },
+) {
   const tmdbLang = lang === "ru" ? "ru-RU" : "en-US";
   const endpoint = type === "movie" ? `/movie/${tmdbId}` : `/tv/${tmdbId}`;
   const [detail, detailEn] = await Promise.all([
@@ -1223,9 +1285,15 @@ export async function getContentDetail(tmdbId: number, type: "movie" | "show", l
     }
   }
 
-  const year = (type === "movie" ? detail.release_date : detail.first_air_date)
+  const seasonMeta =
+    type === "show" && options?.useSeasonMetadata
+      ? resolveSeasonAwareShowMetadata(detail, detailEn, options.targetSeason ?? null)
+      : null;
+
+  const fallbackYear = (type === "movie" ? detail.release_date : detail.first_air_date)
     ? new Date((type === "movie" ? detail.release_date : detail.first_air_date) as string).getFullYear()
     : null;
+  const year = seasonMeta?.year ?? fallbackYear;
 
   const genres = detail.genres ?? [];
   const genre = genres.map(g => g.name).slice(0, 2).join(", ") || null;
@@ -1251,12 +1319,12 @@ export async function getContentDetail(tmdbId: number, type: "movie" | "show", l
     originalTitle: (type === "movie" ? detail.original_title : detail.original_name) ?? null,
     rating: Math.round((detail.vote_average ?? 0) * 10) / 10,
     popularity: detail.popularity ?? 0,
-    posterPath: detail.poster_path ?? null,
+    posterPath: seasonMeta?.posterPath ?? detail.poster_path ?? null,
     genre,
     genreRu: lang === "ru" ? genre : null,
     year: year ?? null,
-    overview: detailEn?.overview ?? detail.overview ?? null,
-    overviewRu: lang === "ru" ? (detail.overview ?? null) : null,
+    overview: seasonMeta?.overviewEn ?? detailEn?.overview ?? detail.overview ?? null,
+    overviewRu: lang === "ru" ? (seasonMeta?.overviewRu ?? detail.overview ?? null) : null,
     releaseDate: releaseDate ?? null,
     duration,
     cast,
@@ -1265,6 +1333,7 @@ export async function getContentDetail(tmdbId: number, type: "movie" | "show", l
     imdbId,
     totalSeasons: type === "show" ? (detail.number_of_seasons ?? null) : null,
     totalEpisodes: type === "show" ? (detail.number_of_episodes ?? null) : null,
+    seasonEpisodeCount: seasonMeta?.seasonEpisodeCount ?? null,
   };
 }
 
@@ -1272,7 +1341,11 @@ export async function getContentDetail(tmdbId: number, type: "movie" | "show", l
  * Resolve rich AniSync torrent metadata from an IMDb id.
  * Uses the same TMDB client/retry/cache boundary as Releases.
  */
-export async function findContentByImdb(imdbId: string, lang = "ru") {
+export async function findContentByImdb(
+  imdbId: string,
+  lang = "ru",
+  options?: { targetSeason?: number | null },
+) {
   const found = await get<{
     movie_results?: TmdbMovie[];
     tv_results?: TmdbMovie[];
@@ -1289,7 +1362,10 @@ export async function findContentByImdb(imdbId: string, lang = "ru") {
 
   const type = movie ? "movie" : "show";
   const match = movie ?? show!;
-  const detail = await getContentDetail(match.id, type, lang);
+  const detail = await getContentDetail(match.id, type, lang, {
+    useSeasonMetadata: type === "show",
+    targetSeason: options?.targetSeason ?? null,
+  });
 
   return {
     imdbId,
@@ -1307,5 +1383,6 @@ export async function findContentByImdb(imdbId: string, lang = "ru") {
     runtime: detail.duration,
     totalSeasons: detail.totalSeasons,
     totalEpisodes: detail.totalEpisodes,
+    seasonEpisodeCount: detail.seasonEpisodeCount,
   };
 }

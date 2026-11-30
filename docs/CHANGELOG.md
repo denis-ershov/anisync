@@ -31,7 +31,8 @@
 3. Исправлено выборочное обновление метаданных: явная передача выбранных полей из UI, запрет тихого успеха при 0 выбранных полей (`NoMetadataFieldsSelectedError` -> HTTP 400), обход кэша TMDB при ручном обновлении, защита существующих значений рейтинга и дат от затирания при нулевом ответе или сетевой ошибке, учёт флага `episodes` в фоновой сверке `reconcileStaleSchedules`.
 4. Добавлен эндпоинт `POST /api/torrents/watchlist/refresh` и кнопка «Обновить все» в панели настроек метаданных для немедленного выборочного обновления всего списка.
 5. Исправлен выбор следующей серии в `getShowEpisodeForDisplay` (`pickNextUpcomingEpisode`): выбирается только ближайший будущий эпизод (`air_date >= today`) с учётом `targetSeason`, исключая попадание уже вышедших серий; `TorrentLocalStore.list()` ожидает сверку устаревших дат и отсутствующего прогресса (`airedEpisodes`/`seasonEpisodeCount`) в пределах 2.5 с, чтобы актуальные данные отображались сразу при открытии страницы.
-6. Расширены unit-тесты в `tests/torrent-metadata-refresh.test.ts` и актуализирована `docs/modules/TORRENT_METADATA_SYNC_ARCHITECTURE.md`.
+6. Добавлен учёт сезона при обновлении и добавлении сериалов (`resolveSeasonAwareShowMetadata`): постер, год выхода и описание берутся из отслеживаемого `targetSeason` (либо текущего активного сезона), а не всегда из 1-го сезона, с fallback на общие метаданные сериала.
+7. Расширены unit-тесты в `tests/torrent-metadata-refresh.test.ts` и актуализирована `docs/modules/TORRENT_METADATA_SYNC_ARCHITECTURE.md`.
 
 **Миграции и совместимость:** additive-миграция `0013_torrent_watchlist_episode_progress.sql` применяется автоматически при старте `web`. Breaking changes нет.
 
