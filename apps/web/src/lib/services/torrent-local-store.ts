@@ -86,7 +86,7 @@ async function enrichTorrentSchedule(row: typeof torrentWatchlist.$inferSelect):
 
   if (row.type === 'tv') {
     const [episode, progress] = await Promise.all([
-      getShowEpisodeForDisplay(tmdbId).catch(() => null),
+      getShowEpisodeForDisplay(tmdbId, 'en', { targetSeason: row.targetSeason }).catch(() => null),
       getShowEpisodeProgress(tmdbId, row.targetSeason).catch(() => null),
     ]);
 
@@ -224,7 +224,9 @@ export class TorrentLocalStore {
   static async reconcileStaleSchedules(
     userId: number,
     rows: (typeof torrentWatchlist.$inferSelect)[]
-  ): Promise<void> {
+  ): Promise<Map<number, TorrentScheduleMeta>> {
+    const updatedMap = new Map<number, TorrentScheduleMeta>();
+
     const [settings] = await db
       .select({ fields: userSettings.torrentMetadataRefreshFields })
       .from(userSettings)
@@ -236,21 +238,25 @@ export class TorrentLocalStore {
     );
     const activeFields = normalizeRefreshFields(settings?.fields);
     if (!activeFields.includes('episodes')) {
-      return;
+      return updatedMap;
     }
 
     const STALE_SCHEDULE_MS = 12 * 60 * 60 * 1000; // 12 hours
     const staleBefore = new Date(Date.now() - STALE_SCHEDULE_MS);
+    const today = new Date().toISOString().slice(0, 10);
 
     const candidates = rows.filter(
       (r) =>
         !r.scheduleUpdatedAt ||
         r.scheduleUpdatedAt < staleBefore ||
-        (r.type === 'tv' && r.airedEpisodes == null)
+        (r.type === 'tv' &&
+          (r.airedEpisodes == null ||
+            r.seasonEpisodeCount == null ||
+            (r.nextEpisodeDate != null && r.nextEpisodeDate < today)))
     );
 
     if (candidates.length === 0) {
-      return;
+      return updatedMap;
     }
 
     for (let i = 0; i < candidates.length; i += SCHEDULE_ENRICH_CONCURRENCY) {
@@ -259,25 +265,37 @@ export class TorrentLocalStore {
         batch.map(async (row) => {
           try {
             const schedule = await enrichTorrentSchedule(row);
+            const merged: TorrentScheduleMeta = {
+              digitalReleaseDate: schedule.digitalReleaseDate,
+              nextEpisodeSeason: schedule.nextEpisodeSeason,
+              nextEpisodeNumber: schedule.nextEpisodeNumber,
+              nextEpisodeDate: schedule.nextEpisodeDate,
+              airedSeason: schedule.airedSeason ?? row.airedSeason ?? null,
+              airedEpisodes: schedule.airedEpisodes ?? row.airedEpisodes ?? null,
+              seasonEpisodeCount: schedule.seasonEpisodeCount ?? row.seasonEpisodeCount ?? null,
+            };
             await db
               .update(torrentWatchlist)
               .set({
-                digitalReleaseDate: schedule.digitalReleaseDate,
-                nextEpisodeSeason: schedule.nextEpisodeSeason,
-                nextEpisodeNumber: schedule.nextEpisodeNumber,
-                nextEpisodeDate: schedule.nextEpisodeDate,
-                airedSeason: schedule.airedSeason ?? row.airedSeason,
-                airedEpisodes: schedule.airedEpisodes ?? row.airedEpisodes,
-                seasonEpisodeCount: schedule.seasonEpisodeCount ?? row.seasonEpisodeCount,
+                digitalReleaseDate: merged.digitalReleaseDate,
+                nextEpisodeSeason: merged.nextEpisodeSeason,
+                nextEpisodeNumber: merged.nextEpisodeNumber,
+                nextEpisodeDate: merged.nextEpisodeDate,
+                airedSeason: merged.airedSeason,
+                airedEpisodes: merged.airedEpisodes,
+                seasonEpisodeCount: merged.seasonEpisodeCount,
                 scheduleUpdatedAt: new Date(),
               })
               .where(eq(torrentWatchlist.id, row.id));
+            updatedMap.set(row.id, merged);
           } catch {
             // Background silent ignore
           }
         })
       );
     }
+
+    return updatedMap;
   }
 
   static async list(userId: number): Promise<TorrentWatchlistItem[]> {
@@ -291,12 +309,21 @@ export class TorrentLocalStore {
       return [];
     }
 
-    // Фоновая неблокирующая сверка метаданных и устаревших расписаний
+    // Фоновая сверка метаданных и ограниченная по времени сверка расписаний/прогресса серий
     const { TorrentMetadataRefreshService } = await import(
       '@/lib/services/torrent-metadata-refresh-service'
     );
     void TorrentMetadataRefreshService.reconcileStaleIfEnabled(userId, rows).catch(() => undefined);
-    void this.reconcileStaleSchedules(userId, rows).catch(() => undefined);
+
+    const scheduleReconcilePromise = this.reconcileStaleSchedules(userId, rows).catch(
+      () => new Map<number, TorrentScheduleMeta>()
+    );
+    const scheduleOverrides = await Promise.race([
+      scheduleReconcilePromise,
+      new Promise<Map<number, TorrentScheduleMeta>>((resolve) =>
+        setTimeout(() => resolve(new Map()), 2_500)
+      ),
+    ]);
 
     const imdbIds = Array.from(new Set(rows.map((r) => r.imdbId).filter(Boolean)));
     const countsMap = new Map<string, number>();
@@ -367,7 +394,12 @@ export class TorrentLocalStore {
     }
 
     return rows.map((row) =>
-      mapRow(row, countsMap.get(row.imdbId) ?? 0, latestMap.get(row.imdbId) ?? null)
+      mapRow(
+        row,
+        countsMap.get(row.imdbId) ?? 0,
+        latestMap.get(row.imdbId) ?? null,
+        scheduleOverrides.get(row.id)
+      )
     );
   }
 

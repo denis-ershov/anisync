@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { torrentWatchlist } from '@/lib/db';
 import {
   computeSeasonEpisodeProgress,
+  pickNextUpcomingEpisode,
   pickTrackedSeasonNumber,
 } from '@/lib/integrations/tmdb/client';
 import {
@@ -397,6 +398,36 @@ test('computeSeasonEpisodeProgress counts aired episodes accurately from season 
   // Fallback without seasonEpisodes uses last_episode_to_air
   const fallbackProgress = computeSeasonEpisodeProgress(detail, null, 2, '2026-11-30');
   assert.deepEqual(fallbackProgress, { season: 2, airedEpisodes: 5, totalEpisodes: 8 });
+});
+
+test('pickNextUpcomingEpisode ignores past episodes and selects earliest episode >= today (Tulsa King S4)', () => {
+  const detail = {
+    next_episode_to_air: {
+      season_number: 4,
+      episode_number: 8,
+      air_date: '2026-12-04',
+      name: 'Storm Front',
+    },
+  };
+  const s4Episodes = [
+    { season_number: 4, episode_number: 4, air_date: '2026-11-06', name: 'Square One' },
+    { season_number: 4, episode_number: 5, air_date: '2026-11-13', name: 'Dinosaurs' },
+    { season_number: 4, episode_number: 6, air_date: '2026-11-20', name: 'Racket Club' },
+    { season_number: 4, episode_number: 7, air_date: '2026-11-27', name: 'Black Diamonds' },
+    { season_number: 4, episode_number: 8, air_date: '2026-12-04', name: 'Storm Front' },
+    { season_number: 4, episode_number: 9, air_date: '2026-12-11', name: 'Nerved Up' },
+    { season_number: 4, episode_number: 10, air_date: '2026-12-18', name: 'Exit Interview' },
+  ];
+
+  assert.deepEqual(pickNextUpcomingEpisode(detail, s4Episodes, 4, '2026-11-30'), {
+    season: 4,
+    episode: 8,
+    airDate: '2026-12-04',
+    title: 'Storm Front',
+  });
+
+  // When all episodes have already aired, returns null instead of a past episode
+  assert.equal(pickNextUpcomingEpisode({ next_episode_to_air: null }, s4Episodes, 4, '2026-12-30'), null);
 });
 
 test('getTorrentEpisodeProgress uses TMDB progress first, falls back to latestRelease, and returns null for movies', () => {

@@ -910,12 +910,67 @@ export async function getShowEpisodeProgress(
   return progress;
 }
 
+export function pickNextUpcomingEpisode(
+  detail: Pick<TmdbDetail, 'next_episode_to_air'>,
+  seasonEpisodes: TmdbEpisode[] | null | undefined,
+  targetSeason: number | null = null,
+  today: string = new Date().toISOString().slice(0, 10),
+): EpisodeWindowMatch | null {
+  if (Array.isArray(seasonEpisodes) && seasonEpisodes.length > 0) {
+    const upcoming = seasonEpisodes
+      .filter(
+        (ep) =>
+          ep.episode_number > 0 &&
+          Boolean(ep.air_date && ep.air_date >= today) &&
+          (targetSeason == null || ep.season_number === targetSeason),
+      )
+      .sort((a, b) => {
+        const dateCmp = (a.air_date ?? '9999').localeCompare(b.air_date ?? '9999');
+        if (dateCmp !== 0) return dateCmp;
+        return a.episode_number - b.episode_number;
+      })[0];
+
+    if (upcoming) {
+      return {
+        season: upcoming.season_number,
+        episode: upcoming.episode_number,
+        airDate: upcoming.air_date ?? null,
+        title: upcoming.name ?? null,
+      };
+    }
+
+    if (targetSeason != null) {
+      return null;
+    }
+  }
+
+  const next = detail.next_episode_to_air;
+  if (
+    next &&
+    next.season_number > 0 &&
+    next.episode_number > 0 &&
+    next.air_date &&
+    next.air_date >= today &&
+    (targetSeason == null || next.season_number === targetSeason)
+  ) {
+    return {
+      season: next.season_number,
+      episode: next.episode_number,
+      airDate: next.air_date,
+      title: next.name ?? null,
+    };
+  }
+
+  return null;
+}
+
 export async function getShowEpisodeForDisplay(
   tmdbId: number,
   lang = 'en',
-  options?: { bypassCache?: boolean },
-) {
-  const cacheKey = `tmdb:show:${tmdbId}:${lang}:display_episode`;
+  options?: { bypassCache?: boolean; targetSeason?: number | null },
+): Promise<EpisodeWindowMatch | null> {
+  const targetSeason = options?.targetSeason ?? null;
+  const cacheKey = `tmdb:show:${tmdbId}:${lang}:season:${targetSeason ?? 'auto'}:next_episode_v2`;
   if (!options?.bypassCache) {
     const cached = await cacheRead<{ value: EpisodeWindowMatch | null }>(cacheKey);
     if (cached) {
@@ -927,8 +982,27 @@ export async function getShowEpisodeForDisplay(
   const detail = options?.bypassCache
     ? await get<TmdbDetail>(`/tv/${tmdbId}`, { language: tmdbLang })
     : await getCachedShowDetail(tmdbId, tmdbLang);
-  const { from, toExclusive } = getDisplayScheduleWindow();
-  const episode = await getShowEpisodeInRange(tmdbId, detail, lang, from, toExclusive);
+
+  const today = dateOnly(new Date());
+  let seasonEpisodes: TmdbEpisode[] | null = null;
+
+  const seasonToFetch =
+    targetSeason != null && targetSeason > 0
+      ? targetSeason
+      : detail.next_episode_to_air?.season_number ?? null;
+
+  if (seasonToFetch != null && seasonToFetch > 0) {
+    try {
+      const seasonDetail = await get<TmdbSeasonDetails>(`/tv/${tmdbId}/season/${seasonToFetch}`, {
+        language: tmdbLang,
+      });
+      seasonEpisodes = seasonDetail.episodes ?? null;
+    } catch (e) {
+      log.warn({ err: e, tmdbId, seasonNumber: seasonToFetch }, 'Failed to load TV season for next episode');
+    }
+  }
+
+  const episode = pickNextUpcomingEpisode(detail, seasonEpisodes, targetSeason, today);
   await cacheWrite(cacheKey, { value: episode }, SCHEDULE_CACHE_TTL_MS);
   return episode;
 }

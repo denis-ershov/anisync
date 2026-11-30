@@ -229,7 +229,10 @@ export class TorrentMetadataRefreshService {
 
       if (updatedRow.type === 'tv') {
         const [episodeRes, progressRes] = await Promise.allSettled([
-          getShowEpisodeForDisplay(updatedRow.tmdbId, 'en', { bypassCache }),
+          getShowEpisodeForDisplay(updatedRow.tmdbId, 'en', {
+            bypassCache,
+            targetSeason: updatedRow.targetSeason,
+          }),
           getShowEpisodeProgress(updatedRow.tmdbId, updatedRow.targetSeason, { bypassCache }),
         ]);
 
