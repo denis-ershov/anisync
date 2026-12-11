@@ -21,9 +21,10 @@ test('resolveAiredEpisodesCount falls back to totalEpisodes for finished anime a
   assert.equal(resolveAiredEpisodesCount({ episodesAired: 0, totalEpisodes: 0, status: 'anons' }), null);
 });
 
-test('getAnimeEpisodeWatchState calculates unwatchedAired and aheadOfAired', () => {
+test('getAnimeEpisodeWatchState calculates unwatchedAired and aheadOfAired (threshold >= 2)', () => {
   assert.deepEqual(getAnimeEpisodeWatchState(5, 8), { unwatchedAired: 3, aheadOfAired: false });
   assert.deepEqual(getAnimeEpisodeWatchState(8, 8), { unwatchedAired: 0, aheadOfAired: false });
+  assert.deepEqual(getAnimeEpisodeWatchState(9, 8), { unwatchedAired: 0, aheadOfAired: false });
   assert.deepEqual(getAnimeEpisodeWatchState(10, 8), { unwatchedAired: 0, aheadOfAired: true });
   assert.deepEqual(getAnimeEpisodeWatchState(4, null), { unwatchedAired: 0, aheadOfAired: false });
 });
@@ -51,6 +52,10 @@ test('getAnimeEpisodeProgressMeta classifies all semantic states accurately', ()
   assert.equal(
     getAnimeEpisodeProgressMeta({ watchedEpisodes: 9, totalEpisodes: 12, episodesAired: 7, status: 'ongoing' }).state,
     'ahead',
+  );
+  assert.equal(
+    getAnimeEpisodeProgressMeta({ watchedEpisodes: 8, totalEpisodes: 12, episodesAired: 7, status: 'ongoing' }).state,
+    'caught_up',
   );
   assert.equal(
     getAnimeEpisodeProgressMeta({ watchedEpisodes: 10, totalEpisodes: 12, episodesAired: 12, status: 'released' }).state,

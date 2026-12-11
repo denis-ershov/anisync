@@ -73,19 +73,20 @@ export function getAnimeEpisodeWatchState(
   }
   return {
     unwatchedAired: Math.max(0, airedEpisodes - watchedEpisodes),
-    aheadOfAired: watchedEpisodes > airedEpisodes,
+    // Помечаем «наперёд» только при расхождении на 2 и более серий (запас +1 на задержку API)
+    aheadOfAired: watchedEpisodes - airedEpisodes >= 2,
   };
 }
 
 /**
  * Полная семантическая классификация прогресса просмотра аниме:
  * - `completed`    — сезон полностью просмотрен (`watched >= total > 0`)
- * - `ahead`        — отмечено больше серий, чем вышло (`watched > aired`)
+ * - `ahead`        — отмечено на 2+ серии больше, чем вышло (`watched - aired >= 2`)
  * - `finale_ready` — вышла финальная серия (`aired >= total > 0`), но ещё не досмотрено
  * - `penultimate`  — вышла предпоследняя серия (`total >= 3 && aired === total - 1`), есть что смотреть
  * - `binge_behind` — накопилось 2 и более непросмотренных вышедших серий (`aired - watched >= 2`)
  * - `one_ready`    — доступна 1 новая вышедшая серия (`aired - watched === 1`)
- * - `caught_up`    — всё вышедшее просмотрено (`watched === aired > 0`), ждём следующую серию
+ * - `caught_up`    — всё вышедшее просмотрено (`watched === aired` или `aired + 1`), ждём следующую серию
  * - `not_aired`    — ещё не вышло ни одной серии (`aired === 0 && watched === 0`)
  * - `unknown`      — нет данных о вышедших сериях
  */
@@ -129,7 +130,7 @@ export function getAnimeEpisodeProgressMeta(input: {
       state = 'binge_behind';
     } else if (unwatchedAired === 1) {
       state = 'one_ready';
-    } else if (aired > 0 && watched === aired) {
+    } else if (watched >= aired && (aired > 0 || watched > 0)) {
       state = 'caught_up';
     } else if (aired === 0 && watched === 0) {
       state = 'not_aired';
