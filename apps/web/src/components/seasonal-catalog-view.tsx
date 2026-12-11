@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
+import { AnimeEpisodeProgressBar } from '@/components/anime-episode-progress';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,6 +43,7 @@ type SeasonCatalogResponse = {
   season: AnimeSeasonName;
   year: number;
   service: IntegrationServiceName;
+  catalogSources: IntegrationServiceName[];
   items: SeasonalAnimeItem[];
   counts: {
     total: number;
@@ -227,23 +229,30 @@ export function SeasonalCatalogView() {
   return (
     <main className="container mx-auto space-y-5 px-3 py-4 sm:px-4 sm:py-6">
       {/* Шапка */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-4 rounded-xl border border-border/70 bg-card/50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button variant="ghost" size="sm" asChild className="-ml-2 h-8 px-2 text-muted-foreground">
               <Link href={`/${locale}`}>
                 <ArrowLeft className="mr-1 h-4 w-4" aria-hidden />
                 {t('backToSchedule')}
               </Link>
             </Button>
-            {data?.service && (
-              <Badge variant="outline" className="text-[11px]">
-                {t('sourceLabel', { source: tCard(`source.${data.service}`) })}
+            {data?.catalogSources && data.catalogSources.length > 0 ? (
+              <Badge variant="outline" className="text-[11px] whitespace-nowrap">
+                {t('catalogSourcesLabel', {
+                  sources: data.catalogSources.map((s) => tCard(`source.${s}`)).join(' + '),
+                })}
               </Badge>
-            )}
+            ) : null}
+            {data?.service ? (
+              <Badge variant="secondary" className="text-[11px] whitespace-nowrap">
+                {t('userSourceLabel', { source: tCard(`source.${data.service}`) })}
+              </Badge>
+            ) : null}
           </div>
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
-            <CalendarRange className="h-6 w-6 text-primary" aria-hidden />
+            <CalendarRange className="h-6 w-6 shrink-0 text-primary" aria-hidden />
             <span>
               {t(`seasonNames.${selected.season}`)} {selected.year}
             </span>
@@ -251,12 +260,12 @@ export function SeasonalCatalogView() {
           <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             type="button"
             variant={isCurrentSelected ? 'default' : 'outline'}
             size="sm"
-            className="min-h-9"
+            className="min-h-10 sm:min-h-9"
             onClick={() => setSelected(currentSeason)}
           >
             {t('currentSeason')}
@@ -265,7 +274,7 @@ export function SeasonalCatalogView() {
             type="button"
             variant={isNextSelected ? 'default' : 'outline'}
             size="sm"
-            className="min-h-9"
+            className="min-h-10 sm:min-h-9"
             onClick={() => setSelected(nextSeason)}
           >
             {t('nextSeason')}
@@ -274,7 +283,7 @@ export function SeasonalCatalogView() {
             type="button"
             variant="outline"
             size="icon"
-            className="h-9 w-9"
+            className="h-10 w-10 sm:h-9 sm:w-9"
             onClick={() => void loadSeason(selected, { force: true })}
             disabled={loading || refreshing}
             aria-label={t('refresh')}
@@ -492,41 +501,52 @@ export function SeasonalCatalogView() {
 
                     {/* Статус в списке пользователя (прямое совпадение) */}
                     {item.userEntry ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge
-                          variant={
-                            item.userEntry.isContinuing
-                              ? 'default'
-                              : item.userEntry.watchStatus === 'dropped'
-                                ? 'destructive'
-                                : 'secondary'
-                          }
-                          className={cn(
-                            'text-[11px]',
-                            item.userEntry.isOnHold &&
-                              'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300',
-                            item.userEntry.watchStatus === 'completed' &&
-                              'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-                          )}
-                        >
-                          {item.userEntry.isContinuing
-                            ? t('userBadge.continuing', {
-                                watched: item.userEntry.watchedEpisodes,
-                                total: item.userEntry.totalEpisodes ?? '?',
-                              })
-                            : item.userEntry.isOnHold
-                              ? t('userBadge.onHold', {
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            variant={
+                              item.userEntry.isContinuing
+                                ? 'default'
+                                : item.userEntry.watchStatus === 'dropped'
+                                  ? 'destructive'
+                                  : 'secondary'
+                            }
+                            className={cn(
+                              'text-[11px] whitespace-nowrap',
+                              item.userEntry.isOnHold &&
+                                'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                              item.userEntry.watchStatus === 'completed' &&
+                                'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                            )}
+                          >
+                            {item.userEntry.isContinuing
+                              ? t('userBadge.continuing', {
                                   watched: item.userEntry.watchedEpisodes,
                                   total: item.userEntry.totalEpisodes ?? '?',
                                 })
-                              : tCard(`watchStatus.${item.userEntry.watchStatus}`)}
-                        </Badge>
-                        {item.userEntry.personalRating != null && item.userEntry.personalRating > 0 ? (
-                          <Badge variant="outline" className="gap-1 text-[11px]">
-                            <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
-                            {item.userEntry.personalRating}/10
+                              : item.userEntry.isOnHold
+                                ? t('userBadge.onHold', {
+                                    watched: item.userEntry.watchedEpisodes,
+                                    total: item.userEntry.totalEpisodes ?? '?',
+                                  })
+                                : tCard(`watchStatus.${item.userEntry.watchStatus}`)}
                           </Badge>
-                        ) : null}
+                          {item.userEntry.personalRating != null && item.userEntry.personalRating > 0 ? (
+                            <Badge variant="outline" className="gap-1 text-[11px] whitespace-nowrap">
+                              <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
+                              {item.userEntry.personalRating}/10
+                            </Badge>
+                          ) : null}
+                        </div>
+                        {(item.userEntry.isContinuing || item.userEntry.isOnHold) && (
+                          <AnimeEpisodeProgressBar
+                            watchedEpisodes={item.userEntry.watchedEpisodes}
+                            totalEpisodes={item.userEntry.totalEpisodes ?? item.episodes ?? 0}
+                            episodesAired={item.episodesAired}
+                            status={item.status}
+                            variant="compact"
+                          />
+                        )}
                       </div>
                     ) : null}
 
@@ -590,14 +610,14 @@ export function SeasonalCatalogView() {
                     ) : null}
                   </div>
 
-                  {/* Действие */}
-                  {!item.userEntry ? (
-                    <div className="pt-1">
+                  {/* Действие + источники */}
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    {!item.userEntry ? (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-8 w-full text-xs"
+                        className="h-9 flex-1 text-xs sm:h-8"
                         disabled={isAdding}
                         onClick={() => void handleAddPlanned(item)}
                       >
@@ -608,8 +628,22 @@ export function SeasonalCatalogView() {
                         )}
                         {t('addToPlanned')}
                       </Button>
-                    </div>
-                  ) : null}
+                    ) : (
+                      <span />
+                    )}
+                    {item.sourceServices && item.sourceServices.length > 1 ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        {item.sourceServices.map((src) => (
+                          <span
+                            key={src}
+                            className="rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground whitespace-nowrap"
+                          >
+                            {tCard(`source.${src}`)}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               </article>
             );

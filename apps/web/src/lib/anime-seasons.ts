@@ -19,6 +19,9 @@ export type SeasonalRawAnime = {
   externalAnimeId: string;
   malId: number | null;
   service: IntegrationServiceName;
+  sourceServices?: IntegrationServiceName[];
+  externalIds?: Partial<Record<IntegrationServiceName, string>>;
+  urls?: Partial<Record<IntegrationServiceName, string>>;
   title: string;
   titleSecondary: string | null;
   coverImage: string | null;
@@ -191,14 +194,184 @@ function pickBestPrequelCandidate(candidates: LibraryMatchCandidate[]): LibraryM
   })[0];
 }
 
+export function normalizeExactSeasonTitle(title: string | null | undefined): string {
+  if (!title) return '';
+  return title
+    .toLowerCase()
+    .replace(/[:\-–—.,!?'"()[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Объединяет сезонные списки аниме из всех подключённых источников с дедупликацией:
+ * 1) приоритет совпадения — `malId`;
+ * 2) fallback — точное нормализованное название (`title` / `titleSecondary`).
+ * При слиянии приоритет метаданных — у `primaryService`, отсутствующие поля и связи
+ * `prequels` дополняются из остальных источников.
+ */
+export function mergeAndDeduplicateSeasonalAnime(
+  batchesBySource: Array<{ service: IntegrationServiceName; items: SeasonalRawAnime[] }>,
+  primaryService: IntegrationServiceName,
+): SeasonalRawAnime[] {
+  const ordered = [...batchesBySource].sort((a, b) => {
+    if (a.service === primaryService && b.service !== primaryService) return -1;
+    if (b.service === primaryService && a.service !== primaryService) return 1;
+    return 0;
+  });
+
+  const merged: SeasonalRawAnime[] = [];
+  const byMalId = new Map<number, SeasonalRawAnime>();
+  const byExactTitle = new Map<string, SeasonalRawAnime>();
+
+  const registerKeys = (target: SeasonalRawAnime) => {
+    if (target.malId != null && Number.isFinite(target.malId) && target.malId > 0) {
+      byMalId.set(target.malId, target);
+    }
+    for (const raw of [target.title, target.titleSecondary]) {
+      const key = normalizeExactSeasonTitle(raw);
+      if (key.length >= 3 && !byExactTitle.has(key)) {
+        byExactTitle.set(key, target);
+      }
+    }
+  };
+
+  for (const batch of ordered) {
+    for (const incoming of batch.items) {
+      let existing: SeasonalRawAnime | undefined;
+
+      if (incoming.malId != null && Number.isFinite(incoming.malId) && incoming.malId > 0) {
+        existing = byMalId.get(incoming.malId);
+      }
+
+      if (!existing) {
+        for (const raw of [incoming.title, incoming.titleSecondary]) {
+          const key = normalizeExactSeasonTitle(raw);
+          if (key.length >= 3) {
+            const hit = byExactTitle.get(key);
+            if (hit) {
+              existing = hit;
+              break;
+            }
+          }
+        }
+      }
+
+      if (!existing) {
+        const clone: SeasonalRawAnime = {
+          ...incoming,
+          sourceServices: incoming.sourceServices?.length
+            ? [...incoming.sourceServices]
+            : [incoming.service],
+          externalIds: {
+            ...(incoming.externalIds ?? {}),
+            [incoming.service]: incoming.externalAnimeId,
+          },
+          urls: incoming.url
+            ? { ...(incoming.urls ?? {}), [incoming.service]: incoming.url }
+            : { ...(incoming.urls ?? {}) },
+          genres: [...incoming.genres],
+          studios: [...incoming.studios],
+          prequels: [...incoming.prequels],
+        };
+        merged.push(clone);
+        registerKeys(clone);
+        continue;
+      }
+
+      // Объединяем источники, ссылки и ID
+      const sources = new Set(existing.sourceServices ?? [existing.service]);
+      sources.add(incoming.service);
+      existing.sourceServices = Array.from(sources);
+
+      existing.externalIds = {
+        ...(existing.externalIds ?? { [existing.service]: existing.externalAnimeId }),
+        [incoming.service]: incoming.externalAnimeId,
+      };
+      if (incoming.url) {
+        existing.urls = {
+          ...(existing.urls ?? (existing.url ? { [existing.service]: existing.url } : {})),
+          [incoming.service]: incoming.url,
+        };
+      }
+
+      // Дополняем недостающие метаданные из вторичного источника
+      if (!existing.malId && incoming.malId) {
+        existing.malId = incoming.malId;
+      }
+      if (!existing.coverImage && incoming.coverImage) {
+        existing.coverImage = incoming.coverImage;
+      }
+      if (!existing.titleSecondary && incoming.title && incoming.title !== existing.title) {
+        existing.titleSecondary = incoming.title;
+      }
+      if ((existing.score == null || existing.score <= 0) && incoming.score != null && incoming.score > 0) {
+        existing.score = incoming.score;
+      }
+      if ((existing.episodes == null || existing.episodes <= 0) && incoming.episodes != null && incoming.episodes > 0) {
+        existing.episodes = incoming.episodes;
+      }
+      if (
+        (existing.episodesAired == null || existing.episodesAired <= 0) &&
+        incoming.episodesAired != null &&
+        incoming.episodesAired > 0
+      ) {
+        existing.episodesAired = incoming.episodesAired;
+      }
+      if (!existing.airedOn && incoming.airedOn) {
+        existing.airedOn = incoming.airedOn;
+      }
+      if (!existing.description && incoming.description) {
+        existing.description = incoming.description;
+      }
+      if (existing.genres.length === 0 && incoming.genres.length > 0) {
+        existing.genres = [...incoming.genres];
+      }
+      if (existing.studios.length === 0 && incoming.studios.length > 0) {
+        existing.studios = [...incoming.studios];
+      }
+
+      // Объединяем связи приквелов без дубликатов (по malId или externalAnimeId)
+      const seenPrequelMal = new Set(
+        existing.prequels.map((p) => p.malId).filter((id): id is number => id != null && id > 0),
+      );
+      const seenPrequelExt = new Set(existing.prequels.map((p) => p.externalAnimeId));
+      for (const prequel of incoming.prequels) {
+        const dupByMal = prequel.malId != null && seenPrequelMal.has(prequel.malId);
+        const dupByExt = seenPrequelExt.has(prequel.externalAnimeId);
+        if (!dupByMal && !dupByExt) {
+          existing.prequels.push(prequel);
+          if (prequel.malId != null) seenPrequelMal.add(prequel.malId);
+          seenPrequelExt.add(prequel.externalAnimeId);
+        }
+      }
+
+      registerKeys(existing);
+    }
+  }
+
+  return merged;
+}
+
 export function matchSeasonalItemWithLibrary(
   item: SeasonalRawAnime,
   index: LibraryMatchIndex,
 ): SeasonalAnimeItem {
-  const direct =
-    index.byExternalId.get(String(item.externalAnimeId)) ??
-    (item.malId != null ? index.byMalId.get(item.malId) : undefined) ??
-    null;
+  const externalCandidates = [
+    String(item.externalAnimeId),
+    ...Object.values(item.externalIds ?? {}).map((v) => String(v)),
+  ];
+  let direct: LibraryMatchCandidate | null = null;
+  for (const extId of externalCandidates) {
+    const hit = index.byExternalId.get(extId);
+    if (hit) {
+      direct = hit;
+      break;
+    }
+  }
+  if (!direct && item.malId != null) {
+    direct = index.byMalId.get(item.malId) ?? null;
+  }
 
   const userEntry: SeasonalUserEntry | null = direct
     ? {

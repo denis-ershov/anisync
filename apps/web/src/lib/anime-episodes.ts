@@ -11,12 +11,28 @@ const ONGOING_STATUSES = new Set([
   'releasing',
 ]);
 
+export type AnimeEpisodeProgressState =
+  | 'completed'
+  | 'ahead'
+  | 'finale_ready'
+  | 'penultimate'
+  | 'binge_behind'
+  | 'one_ready'
+  | 'caught_up'
+  | 'not_aired'
+  | 'unknown';
+
+export type AnimeEpisodeProgressMeta = {
+  state: AnimeEpisodeProgressState;
+  airedEpisodes: number | null;
+  unwatchedAired: number;
+  aheadOfAired: boolean;
+  watchedPercent: number;
+  airedPercent: number | null;
+};
+
 /**
  * Вычисляет фактическое количество уже вышедших серий аниме.
- * - Если источник передал `episodesAired > 0` — используем его (с ограничением по `totalEpisodes`).
- * - Если тайтл уже завершён (`released` / `finished` / `completed`) и известно `totalEpisodes > 0` — считаем вышедшими все серии.
- * - Если тайтл в онгоинге и `episodesAired === 0` — возвращаем `0`, чтобы явно показать, что серии ещё не вышли.
- * - Иначе возвращаем `null` (данных о вышедших сериях нет).
  */
 export function resolveAiredEpisodesCount(input: {
   episodesAired?: number | null;
@@ -45,11 +61,6 @@ export function resolveAiredEpisodesCount(input: {
   return null;
 }
 
-/**
- * Вычисляет разницу между вышедшими и просмотренными сериями:
- * - `unwatchedAired > 0`: сколько вышедших серий можно посмотреть сейчас;
- * - `aheadOfAired`: true, если пользователь отметил больше серий, чем вышло.
- */
 export function getAnimeEpisodeWatchState(
   watchedEpisodes: number,
   airedEpisodes: number | null,
@@ -63,5 +74,74 @@ export function getAnimeEpisodeWatchState(
   return {
     unwatchedAired: Math.max(0, airedEpisodes - watchedEpisodes),
     aheadOfAired: watchedEpisodes > airedEpisodes,
+  };
+}
+
+/**
+ * Полная семантическая классификация прогресса просмотра аниме:
+ * - `completed`    — сезон полностью просмотрен (`watched >= total > 0`)
+ * - `ahead`        — отмечено больше серий, чем вышло (`watched > aired`)
+ * - `finale_ready` — вышла финальная серия (`aired >= total > 0`), но ещё не досмотрено
+ * - `penultimate`  — вышла предпоследняя серия (`total >= 3 && aired === total - 1`), есть что смотреть
+ * - `binge_behind` — накопилось 2 и более непросмотренных вышедших серий (`aired - watched >= 2`)
+ * - `one_ready`    — доступна 1 новая вышедшая серия (`aired - watched === 1`)
+ * - `caught_up`    — всё вышедшее просмотрено (`watched === aired > 0`), ждём следующую серию
+ * - `not_aired`    — ещё не вышло ни одной серии (`aired === 0 && watched === 0`)
+ * - `unknown`      — нет данных о вышедших сериях
+ */
+export function getAnimeEpisodeProgressMeta(input: {
+  watchedEpisodes: number;
+  totalEpisodes: number;
+  episodesAired?: number | null;
+  status?: string | null;
+}): AnimeEpisodeProgressMeta {
+  const watched = Math.max(0, Math.floor(input.watchedEpisodes || 0));
+  const total = Number.isFinite(input.totalEpisodes) && input.totalEpisodes > 0 ? Math.floor(input.totalEpisodes) : 0;
+  const aired = resolveAiredEpisodesCount(input);
+  const { unwatchedAired, aheadOfAired } = getAnimeEpisodeWatchState(watched, aired);
+
+  const denominator = total > 0 ? total : Math.max(aired ?? 0, watched, 1);
+  const watchedPercent =
+    total > 0 || (aired != null && aired > 0) || watched > 0
+      ? Math.min(100, Math.round((watched / denominator) * 100))
+      : 0;
+  const airedPercent =
+    aired != null
+      ? total > 0
+        ? Math.min(100, Math.round((aired / total) * 100))
+        : aired > 0
+          ? Math.min(100, Math.round((aired / denominator) * 100))
+          : 0
+      : null;
+
+  let state: AnimeEpisodeProgressState = 'unknown';
+
+  if (total > 0 && watched >= total) {
+    state = 'completed';
+  } else if (aheadOfAired) {
+    state = 'ahead';
+  } else if (aired != null) {
+    if (total > 0 && aired >= total && watched < total) {
+      state = 'finale_ready';
+    } else if (total >= 3 && aired === total - 1 && watched < aired) {
+      state = 'penultimate';
+    } else if (unwatchedAired >= 2) {
+      state = 'binge_behind';
+    } else if (unwatchedAired === 1) {
+      state = 'one_ready';
+    } else if (aired > 0 && watched === aired) {
+      state = 'caught_up';
+    } else if (aired === 0 && watched === 0) {
+      state = 'not_aired';
+    }
+  }
+
+  return {
+    state,
+    airedEpisodes: aired,
+    unwatchedAired,
+    aheadOfAired,
+    watchedPercent,
+    airedPercent,
   };
 }

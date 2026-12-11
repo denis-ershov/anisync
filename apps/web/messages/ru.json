@@ -107,7 +107,9 @@
   "AnimeSeasons": {
     "backToSchedule": "К расписанию",
     "sourceLabel": "Источник: {source}",
-    "subtitle": "Анонсы и продолжения сезона со статусами и оценками из вашего списка.",
+    "catalogSourcesLabel": "Каталог: {sources}",
+    "userSourceLabel": "Список и оценки: {source}",
+    "subtitle": "Анонсы и продолжения сезона из всех подключённых источников со статусами и оценками из основного списка.",
     "currentSeason": "Текущий сезон",
     "nextSeason": "Следующий сезон",
     "prevSeason": "Предыдущий",
@@ -145,6 +147,23 @@
       "completed": "Пред. сезон просмотрен",
       "dropped": "Пред. сезон брошен",
       "unfinished": "Пред. сезон не досмотрен ({status})"
+    }
+  },
+  "EpisodeProgress": {
+    "ariaLabel": "Прогресс просмотра серий",
+    "ariaWithAired": "Просмотрено {watched} из {total}, вышло {aired}",
+    "ariaSimple": "Просмотрено {watched} из {total}",
+    "airedOfTotal": "Вышло {aired} из {total}",
+    "airedOnly": "Вышло: {aired}",
+    "states": {
+      "completed": "Завершено",
+      "ahead": "Наперёд · вышло {aired}",
+      "finaleReady": "Вышел финал (+{count})",
+      "penultimate": "Предпоследняя (+{count})",
+      "bingeBehind": "Накопилось +{count}",
+      "oneReady": "Новая серия (+1)",
+      "caughtUp": "Догнано",
+      "notAired": "Ещё не вышло"
     }
   },
   "AddAnime": {

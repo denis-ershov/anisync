@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { getAnimeEpisodeWatchState, resolveAiredEpisodesCount } from '@/lib/anime-episodes';
+import {
+  getAnimeEpisodeProgressMeta,
+  getAnimeEpisodeWatchState,
+  resolveAiredEpisodesCount,
+} from '@/lib/anime-episodes';
 import { filterSearchMultiResults } from '@/lib/integrations/tmdb/client';
 
 test('resolveAiredEpisodesCount uses episodesAired when positive and clamps to totalEpisodes', () => {
@@ -36,5 +40,40 @@ test('filterSearchMultiResults keeps movies and shows of ALL genres (including a
   assert.deepEqual(
     filtered.map((item) => item.id),
     [1, 2, 3],
+  );
+});
+
+test('getAnimeEpisodeProgressMeta classifies all semantic states accurately', () => {
+  assert.equal(
+    getAnimeEpisodeProgressMeta({ watchedEpisodes: 12, totalEpisodes: 12, episodesAired: 12, status: 'released' }).state,
+    'completed',
+  );
+  assert.equal(
+    getAnimeEpisodeProgressMeta({ watchedEpisodes: 9, totalEpisodes: 12, episodesAired: 7, status: 'ongoing' }).state,
+    'ahead',
+  );
+  assert.equal(
+    getAnimeEpisodeProgressMeta({ watchedEpisodes: 10, totalEpisodes: 12, episodesAired: 12, status: 'released' }).state,
+    'finale_ready',
+  );
+  assert.equal(
+    getAnimeEpisodeProgressMeta({ watchedEpisodes: 9, totalEpisodes: 12, episodesAired: 11, status: 'ongoing' }).state,
+    'penultimate',
+  );
+  assert.equal(
+    getAnimeEpisodeProgressMeta({ watchedEpisodes: 5, totalEpisodes: 12, episodesAired: 8, status: 'ongoing' }).state,
+    'binge_behind',
+  );
+  assert.equal(
+    getAnimeEpisodeProgressMeta({ watchedEpisodes: 7, totalEpisodes: 12, episodesAired: 8, status: 'ongoing' }).state,
+    'one_ready',
+  );
+  assert.equal(
+    getAnimeEpisodeProgressMeta({ watchedEpisodes: 8, totalEpisodes: 12, episodesAired: 8, status: 'ongoing' }).state,
+    'caught_up',
+  );
+  assert.equal(
+    getAnimeEpisodeProgressMeta({ watchedEpisodes: 0, totalEpisodes: 12, episodesAired: 0, status: 'ongoing' }).state,
+    'not_aired',
   );
 });

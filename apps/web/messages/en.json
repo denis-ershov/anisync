@@ -107,7 +107,9 @@
   "AnimeSeasons": {
     "backToSchedule": "Back to schedule",
     "sourceLabel": "Source: {source}",
-    "subtitle": "Seasonal releases and sequels with your watch status and previous season ratings.",
+    "catalogSourcesLabel": "Catalog: {sources}",
+    "userSourceLabel": "List & ratings: {source}",
+    "subtitle": "Seasonal releases aggregated across connected sources with watch status and ratings from your primary service.",
     "currentSeason": "Current season",
     "nextSeason": "Next season",
     "prevSeason": "Previous",
@@ -145,6 +147,23 @@
       "completed": "Previous season completed",
       "dropped": "Previous season dropped",
       "unfinished": "Previous season unfinished ({status})"
+    }
+  },
+  "EpisodeProgress": {
+    "ariaLabel": "Episode watch progress",
+    "ariaWithAired": "Watched {watched} of {total}, {aired} aired",
+    "ariaSimple": "Watched {watched} of {total}",
+    "airedOfTotal": "Aired {aired} of {total}",
+    "airedOnly": "Aired: {aired}",
+    "states": {
+      "completed": "Completed",
+      "ahead": "Ahead · {aired} aired",
+      "finaleReady": "Finale aired (+{count})",
+      "penultimate": "Penultimate ep (+{count})",
+      "bingeBehind": "+{count} to catch up",
+      "oneReady": "New episode (+1)",
+      "caughtUp": "Caught up",
+      "notAired": "Not aired yet"
     }
   },
   "AddAnime": {

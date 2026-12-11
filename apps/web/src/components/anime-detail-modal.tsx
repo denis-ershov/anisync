@@ -21,9 +21,9 @@ import { parseISO } from "date-fns";
 import { useLocale, useTranslations } from "next-intl";
 
 import type { Anime } from "@/lib/types";
-import { getAnimeEpisodeWatchState, resolveAiredEpisodesCount } from "@/lib/anime-episodes";
+import { resolveAiredEpisodesCount } from "@/lib/anime-episodes";
 import { formatNextEpisodeShort, formatZonedTime, zonedDateKey } from "@/lib/timezone";
-import { cn } from "@/lib/utils";
+import { AnimeEpisodeProgressBar } from "@/components/anime-episode-progress";
 import { useAuth } from "@/contexts/auth-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -95,13 +95,6 @@ export function AnimeDetailModal({ anime, children, onEpisodesUpdate, onRemoved 
   const secondaryTitle = anime.titleRomaji && anime.titleRomaji !== primaryTitle ? anime.titleRomaji : null;
   const animeStatusKey = getAnimeStatusKey(anime.status);
   const airedEpisodes = resolveAiredEpisodesCount(anime);
-  const { unwatchedAired, aheadOfAired } = getAnimeEpisodeWatchState(watchedEpisodes, airedEpisodes);
-  const watchedProgressPct =
-    anime.totalEpisodes > 0 ? Math.min(100, (watchedEpisodes / anime.totalEpisodes) * 100) : 0;
-  const airedProgressPct =
-    anime.totalEpisodes > 0 && airedEpisodes != null
-      ? Math.min(100, (airedEpisodes / anime.totalEpisodes) * 100)
-      : null;
   const timeZone = user?.settings?.timezone;
   const nextEpisodeAt = anime.nextEpisodeDate ? parseISO(anime.nextEpisodeDate) : null;
   const nextEpisodeShort = nextEpisodeAt
@@ -472,43 +465,13 @@ export function AnimeDetailModal({ anime, children, onEpisodesUpdate, onRemoved 
                   </span>
                   <span className="font-bold">{watchedEpisodes} / {anime.totalEpisodes > 0 ? anime.totalEpisodes : '?'}</span>
                 </h4>
-                {airedEpisodes != null && (
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-                      <span className="text-muted-foreground">
-                        {anime.totalEpisodes > 0
-                          ? t('episodesAiredOfTotal', { aired: airedEpisodes, total: anime.totalEpisodes })
-                          : t('episodesAiredOnly', { aired: airedEpisodes })}
-                      </span>
-                      {unwatchedAired > 0 && (
-                        <span className="font-medium text-sky-600 dark:text-sky-400">
-                          {t('unwatchedAired', { count: unwatchedAired })}
-                        </span>
-                      )}
-                    </div>
-                    {airedProgressPct != null && (
-                      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                        <div
-                          className="absolute inset-y-0 left-0 rounded-full bg-sky-500/35 transition-all"
-                          style={{ width: `${airedProgressPct}%` }}
-                        />
-                        <div
-                          className={cn(
-                            'absolute inset-y-0 left-0 rounded-full transition-all',
-                            aheadOfAired ? 'bg-amber-500' : 'bg-primary'
-                          )}
-                          style={{ width: `${watchedProgressPct}%` }}
-                        />
-                      </div>
-                    )}
-                    {aheadOfAired && (
-                      <p className="flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs text-amber-600 dark:text-amber-400">
-                        <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                        <span>{t('aheadOfAiredWarning', { aired: airedEpisodes })}</span>
-                      </p>
-                    )}
-                  </div>
-                )}
+                <AnimeEpisodeProgressBar
+                  watchedEpisodes={watchedEpisodes}
+                  totalEpisodes={anime.totalEpisodes}
+                  episodesAired={anime.episodesAired}
+                  status={anime.status}
+                  variant="detailed"
+                />
                 <div className="flex items-center justify-center gap-3">
                   <Button
                     variant="outline"

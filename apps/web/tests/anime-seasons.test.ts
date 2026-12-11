@@ -7,6 +7,7 @@ import {
   getNextAnimeSeason,
   getPrevAnimeSeason,
   matchSeasonalItemWithLibrary,
+  mergeAndDeduplicateSeasonalAnime,
   normalizeFranchiseBaseTitle,
   parseAnimeSeasonParams,
   type SeasonalRawAnime,
@@ -158,4 +159,54 @@ test('matchSeasonalItemWithLibrary detects dropped, unfinished, and completed pr
   );
   assert.equal(completedSeq.prequelMatch?.state, 'completed');
   assert.equal(completedSeq.prequelMatch?.personalRating, 9);
+});
+
+test('mergeAndDeduplicateSeasonalAnime merges by malId/title, preserves primary metadata, and unions prequels', () => {
+  const shikiItems = [
+    makeRawAnime({
+      externalAnimeId: '50000',
+      malId: 50000,
+      service: 'shikimori',
+      title: 'Поднятие уровня 2',
+      titleSecondary: 'Solo Leveling Season 2',
+      coverImage: 'https://shiki/cover.jpg',
+      episodes: null,
+      prequels: [],
+    }),
+  ];
+  const anilistItems = [
+    makeRawAnime({
+      externalAnimeId: '176496',
+      malId: 50000,
+      service: 'anilist',
+      title: 'Solo Leveling Season 2',
+      titleSecondary: null,
+      coverImage: 'https://al/cover.jpg',
+      episodes: 13,
+      prequels: [{ externalAnimeId: '151807', malId: 52299, title: 'Solo Leveling', relationKind: 'PREQUEL' }],
+    }),
+    makeRawAnime({
+      externalAnimeId: '199999',
+      malId: 60000,
+      service: 'anilist',
+      title: 'AniList Exclusive Announcement',
+      titleSecondary: null,
+    }),
+  ];
+
+  const merged = mergeAndDeduplicateSeasonalAnime(
+    [
+      { service: 'anilist', items: anilistItems },
+      { service: 'shikimori', items: shikiItems },
+    ],
+    'shikimori',
+  );
+
+  assert.equal(merged.length, 2);
+  const first = merged[0];
+  assert.equal(first.title, 'Поднятие уровня 2'); // primaryService title kept
+  assert.equal(first.episodes, 13); // missing episodes enriched from AniList
+  assert.deepEqual(first.sourceServices, ['shikimori', 'anilist']);
+  assert.equal(first.prequels.length, 1);
+  assert.equal(first.prequels[0].malId, 52299);
 });

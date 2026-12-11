@@ -2,6 +2,7 @@ import { cacheRead, cacheWrite } from '@/lib/cache/store';
 import {
   buildLibraryMatchIndex,
   matchSeasonalItemWithLibrary,
+  mergeAndDeduplicateSeasonalAnime,
   type AnimeSeasonName,
   type LibraryMatchCandidate,
   type SeasonalAnimeItem,
@@ -532,6 +533,7 @@ export class AnimeSeasonService {
     season: AnimeSeasonName;
     year: number;
     service: IntegrationServiceName;
+    catalogSources: IntegrationServiceName[];
     items: SeasonalAnimeItem[];
     counts: {
       total: number;
@@ -543,45 +545,93 @@ export class AnimeSeasonService {
     };
   }> {
     const integrations = await IntegrationService.getUserIntegrations(userId);
-    const preferredService: IntegrationServiceName = options.primaryService ?? 'shikimori';
-    const primaryIntegration =
-      integrations.find((row) => row.serviceName === preferredService && Boolean(row.accessToken)) ?? null;
+    const connectedByService = new Map(
+      integrations
+        .filter((row) => Boolean(row.accessToken))
+        .map((row) => [row.serviceName, row] as const),
+    );
 
-    // Если выбран MAL, но токен не подключён — безопасно откатываемся на Shikimori (публичный GraphQL)
-    const effectiveService: IntegrationServiceName =
+    const preferredService: IntegrationServiceName = options.primaryService ?? 'shikimori';
+    const primaryIntegration = connectedByService.get(preferredService) ?? null;
+
+    // Основной источник для данных пользователя (оценки, статусы, брошенные/отложенные)
+    const effectivePrimaryService: IntegrationServiceName =
       preferredService === 'myanimelist' && !primaryIntegration?.accessToken
         ? 'shikimori'
         : preferredService;
 
-    const seasonCacheKey = `anime:season:catalog:${effectiveService}:${options.season}:${options.year}:v1`;
-    let rawItems = options.force ? null : await cacheRead<SeasonalRawAnime[]>(seasonCacheKey);
+    // Для каталога сезона собираем ВСЕ подключённые к учётке источники (+ основной)
+    const sourcesToFetchSet = new Set<IntegrationServiceName>([effectivePrimaryService]);
+    for (const [serviceName] of connectedByService) {
+      sourcesToFetchSet.add(serviceName);
+    }
+    const sourcesToFetch = Array.from(sourcesToFetchSet);
 
-    if (!rawItems) {
-      if (effectiveService === 'anilist') {
-        rawItems = await fetchAniListSeason(options.season, options.year, primaryIntegration?.accessToken);
-      } else if (effectiveService === 'myanimelist' && primaryIntegration?.accessToken) {
-        rawItems = await fetchMalSeason(options.season, options.year, primaryIntegration.accessToken);
-      } else {
-        rawItems = await fetchShikimoriSeason(options.season, options.year, primaryIntegration?.accessToken);
+    const fetchForSource = async (
+      source: IntegrationServiceName,
+    ): Promise<{ service: IntegrationServiceName; items: SeasonalRawAnime[] }> => {
+      const token = connectedByService.get(source)?.accessToken ?? null;
+      const cacheKey = `anime:season:catalog:${source}:${options.season}:${options.year}:v1`;
+      let list = options.force ? null : await cacheRead<SeasonalRawAnime[]>(cacheKey);
+
+      if (!list) {
+        if (source === 'anilist') {
+          list = await fetchAniListSeason(options.season, options.year, token);
+        } else if (source === 'myanimelist') {
+          if (!token) {
+            return { service: source, items: [] };
+          }
+          list = await fetchMalSeason(options.season, options.year, token);
+        } else {
+          list = await fetchShikimoriSeason(options.season, options.year, token);
+        }
+
+        if (list.length > 0) {
+          await cacheWrite(cacheKey, list, SEASON_CATALOG_TTL_MS);
+        }
       }
 
-      if (rawItems.length > 0) {
-        await cacheWrite(seasonCacheKey, rawItems, SEASON_CATALOG_TTL_MS);
+      return { service: source, items: list };
+    };
+
+    // Параллельно собираем сезоны со всех подключённых источников + данные пользователя строго из основного источника
+    const [catalogResults, localEntries, providerRates] = await Promise.all([
+      Promise.allSettled(sourcesToFetch.map((source) => fetchForSource(source))),
+      LibraryService.listUserLibrary(userId, {}),
+      fetchProviderUserRatesSnapshot(userId, effectivePrimaryService, primaryIntegration),
+    ]);
+
+    const batchesBySource: Array<{ service: IntegrationServiceName; items: SeasonalRawAnime[] }> = [];
+    const catalogSources: IntegrationServiceName[] = [];
+
+    for (let i = 0; i < catalogResults.length; i += 1) {
+      const result = catalogResults[i];
+      const source = sourcesToFetch[i];
+      if (result.status === 'fulfilled') {
+        if (result.value.items.length > 0) {
+          batchesBySource.push(result.value);
+          catalogSources.push(source);
+        }
+      } else {
+        log.warn(
+          { err: result.reason, userId, source, season: options.season, year: options.year },
+          'Failed to fetch seasonal anime from source; continuing with remaining sources',
+        );
       }
     }
 
-    // Параллельно берём локальную библиотеку и полный снимок оценок/статусов из основного источника
-    const [localEntries, providerRates] = await Promise.all([
-      LibraryService.listUserLibrary(userId, {}),
-      fetchProviderUserRatesSnapshot(userId, effectiveService, primaryIntegration),
-    ]);
+    if (batchesBySource.length === 0) {
+      throw new Error('Failed to load seasonal anime from connected sources');
+    }
 
+    const rawItems = mergeAndDeduplicateSeasonalAnime(batchesBySource, effectivePrimaryService);
+
+    // Данные пользователя: снимок основного источника + локальные изменения пользователя (приоритет у локальных)
     const mergedCandidates: LibraryMatchCandidate[] = [...providerRates];
-    // Локальные записи идут последними в buildLibraryMatchIndex, чтобы локальные изменения имели приоритет
     for (const entry of localEntries) {
       mergedCandidates.push({
         externalAnimeId: String(
-          entry.serviceLinks?.find((l) => l.service === effectiveService)?.externalAnimeId ??
+          entry.serviceLinks?.find((l) => l.service === effectivePrimaryService)?.externalAnimeId ??
             entry.id
         ),
         malId: entry.malId ?? null,
@@ -609,7 +659,8 @@ export class AnimeSeasonService {
     return {
       season: options.season,
       year: options.year,
-      service: effectiveService,
+      service: effectivePrimaryService,
+      catalogSources,
       items,
       counts,
     };
