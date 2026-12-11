@@ -550,20 +550,20 @@ export function SeasonalCatalogView() {
                       </div>
                     ) : null}
 
-                    {/* Связь с предыдущим сезоном (статус + оценка) */}
+                    {/* Связь с предыдущим сезоном (статус + оценка + кликабельная ссылка) */}
                     {item.prequelMatch ? (
                       <div
                         className={cn(
-                          'rounded-lg border px-2.5 py-1.5 text-xs',
+                          'rounded-lg border px-2.5 py-2 text-xs',
                           item.prequelMatch.state === 'dropped'
-                            ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                            ? 'border-rose-500/45 bg-rose-500/15 text-rose-800 dark:border-rose-400/40 dark:bg-rose-500/20 dark:text-rose-200'
                             : item.prequelMatch.state === 'unfinished'
-                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                              ? 'border-amber-500/45 bg-amber-500/15 text-amber-900 dark:border-amber-400/40 dark:bg-amber-500/20 dark:text-amber-200'
+                              : 'border-emerald-500/45 bg-emerald-500/15 text-emerald-900 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-200',
                         )}
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-1 font-medium">
-                          <span className="inline-flex items-center gap-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1 font-semibold">
+                          <span className="inline-flex items-center gap-1.5">
                             {item.prequelMatch.state !== 'completed' ? (
                               <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
                             ) : (
@@ -579,18 +579,39 @@ export function SeasonalCatalogView() {
                           </span>
                           {item.prequelMatch.personalRating != null &&
                           item.prequelMatch.personalRating > 0 ? (
-                            <span className="inline-flex items-center gap-0.5 font-semibold">
+                            <span className="inline-flex items-center gap-0.5 rounded bg-black/15 px-1.5 py-0.5 font-semibold dark:bg-black/30">
                               <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
                               {item.prequelMatch.personalRating}/10
                             </span>
                           ) : null}
                         </div>
-                        <p className="mt-0.5 line-clamp-1 text-[11px] opacity-80">
-                          {item.prequelMatch.prequelTitle}
-                          {item.prequelMatch.state === 'unfinished' && item.prequelMatch.totalEpisodes
-                            ? ` (${item.prequelMatch.watchedEpisodes}/${item.prequelMatch.totalEpisodes})`
-                            : ''}
-                        </p>
+                        {item.prequelMatch.prequelTitle ? (
+                          item.prequelMatch.prequelUrl ? (
+                            <a
+                              href={item.prequelMatch.prequelUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-1 inline-flex max-w-full items-center gap-1 text-[11px] font-medium underline decoration-current/40 underline-offset-2 transition-colors hover:decoration-current"
+                            >
+                              <span className="truncate">
+                                {item.prequelMatch.prequelTitle}
+                                {item.prequelMatch.state === 'unfinished' &&
+                                item.prequelMatch.totalEpisodes
+                                  ? ` (${item.prequelMatch.watchedEpisodes}/${item.prequelMatch.totalEpisodes})`
+                                  : ''}
+                              </span>
+                              <ExternalLink className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
+                            </a>
+                          ) : (
+                            <p className="mt-1 line-clamp-1 text-[11px] opacity-90">
+                              {item.prequelMatch.prequelTitle}
+                              {item.prequelMatch.state === 'unfinished' &&
+                              item.prequelMatch.totalEpisodes
+                                ? ` (${item.prequelMatch.watchedEpisodes}/${item.prequelMatch.totalEpisodes})`
+                                : ''}
+                            </p>
+                          )
+                        ) : null}
                       </div>
                     ) : null}
 
@@ -610,14 +631,14 @@ export function SeasonalCatalogView() {
                     ) : null}
                   </div>
 
-                  {/* Действие + источники */}
-                  <div className="flex items-center justify-between gap-2 pt-1">
+                  {/* Действие + кликабельные источники */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     {!item.userEntry ? (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-9 flex-1 text-xs sm:h-8"
+                        className="h-9 min-w-[110px] flex-1 text-xs sm:h-8"
                         disabled={isAdding}
                         onClick={() => void handleAddPlanned(item)}
                       >
@@ -631,16 +652,31 @@ export function SeasonalCatalogView() {
                     ) : (
                       <span />
                     )}
-                    {item.sourceServices && item.sourceServices.length > 1 ? (
-                      <div className="flex shrink-0 items-center gap-1">
-                        {item.sourceServices.map((src) => (
-                          <span
-                            key={src}
-                            className="rounded border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground whitespace-nowrap"
-                          >
-                            {tCard(`source.${src}`)}
-                          </span>
-                        ))}
+                    {(item.sourceServices?.length ? item.sourceServices : [item.service]).length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {(item.sourceServices?.length ? item.sourceServices : [item.service]).map((src) => {
+                          const href = item.urls?.[src] ?? (src === item.service ? item.url : null);
+                          const label = tCard(`source.${src}`);
+                          return href ? (
+                            <a
+                              key={src}
+                              href={href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-secondary/60 px-2 py-1 text-[11px] font-medium text-foreground/90 whitespace-nowrap transition-colors hover:border-primary/60 hover:bg-primary/15 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <span>{label}</span>
+                              <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-75" aria-hidden />
+                            </a>
+                          ) : (
+                            <span
+                              key={src}
+                              className="rounded-md border border-border/70 bg-muted/60 px-2 py-1 text-[11px] font-medium text-foreground/80 whitespace-nowrap"
+                            >
+                              {label}
+                            </span>
+                          );
+                        })}
                       </div>
                     ) : null}
                   </div>

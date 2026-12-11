@@ -134,6 +134,7 @@ test('matchSeasonalItemWithLibrary detects dropped, unfinished, and completed pr
   assert.equal(droppedSeq.isSequel, true);
   assert.equal(droppedSeq.prequelMatch?.state, 'dropped');
   assert.equal(droppedSeq.prequelMatch?.personalRating, 4);
+  assert.equal(droppedSeq.prequelMatch?.prequelUrl, 'https://shikimori.one/animes/10');
 
   const unfinishedSeq = matchSeasonalItemWithLibrary(
     makeRawAnime({

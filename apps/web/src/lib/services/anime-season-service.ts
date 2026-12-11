@@ -153,6 +153,7 @@ async function fetchShikimoriSeason(
           externalAnimeId: String(rel.anime.id),
           malId: rel.anime.malId ? Number(rel.anime.malId) : null,
           title: rel.anime.russian || rel.anime.name || null,
+          url: `${SHIKIMORI_BASE}/animes/${rel.anime.id}`,
           relationKind: rel.relationKind ?? null,
         }));
 
@@ -267,6 +268,7 @@ async function fetchAniListSeason(
           externalAnimeId: String(edge.node.id),
           malId: edge.node.idMal ? Number(edge.node.idMal) : null,
           title: edge.node.title?.english || edge.node.title?.romaji || null,
+          url: `https://anilist.co/anime/${edge.node.id}`,
           relationKind: edge.relationType ?? null,
         }));
 
@@ -337,6 +339,7 @@ async function fetchMalSeason(
         externalAnimeId: String(rel.node.id),
         malId: Number(rel.node.id),
         title: rel.node.title || null,
+        url: `https://myanimelist.net/anime/${rel.node.id}`,
         relationKind: rel.relation_type ?? null,
       }));
 

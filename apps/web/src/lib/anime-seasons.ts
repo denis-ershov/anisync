@@ -12,6 +12,7 @@ export type SeasonalPrequelRef = {
   externalAnimeId: string;
   malId?: number | null;
   title?: string | null;
+  url?: string | null;
   relationKind?: string | null;
 };
 
@@ -51,6 +52,7 @@ export type SeasonalPrequelState = 'completed' | 'dropped' | 'unfinished';
 
 export type SeasonalPrequelMatch = {
   prequelTitle: string;
+  prequelUrl: string | null;
   watchStatus: LibraryStatus;
   watchedEpisodes: number;
   totalEpisodes: number | null;
@@ -353,6 +355,25 @@ export function mergeAndDeduplicateSeasonalAnime(
   return merged;
 }
 
+function buildProviderAnimeUrl(
+  service: IntegrationServiceName,
+  externalId: string | null | undefined,
+  malId: number | null | undefined,
+): string | null {
+  if (service === 'shikimori') {
+    const id = externalId || (malId ? String(malId) : null);
+    return id ? `https://shikimori.one/animes/${encodeURIComponent(id)}` : null;
+  }
+  if (service === 'anilist') {
+    return externalId ? `https://anilist.co/anime/${encodeURIComponent(externalId)}` : null;
+  }
+  if (service === 'myanimelist') {
+    const id = malId ? String(malId) : externalId;
+    return id ? `https://myanimelist.net/anime/${encodeURIComponent(id)}` : null;
+  }
+  return null;
+}
+
 export function matchSeasonalItemWithLibrary(
   item: SeasonalRawAnime,
   index: LibraryMatchIndex,
@@ -384,14 +405,22 @@ export function matchSeasonalItemWithLibrary(
       }
     : null;
 
-  const matchedPrequels: Array<{ candidate: LibraryMatchCandidate; fallbackTitle?: string | null }> = [];
+  const matchedPrequels: Array<{
+    candidate: LibraryMatchCandidate;
+    fallbackTitle?: string | null;
+    fallbackUrl?: string | null;
+  }> = [];
 
   for (const prequel of item.prequels) {
     const byExt = index.byExternalId.get(String(prequel.externalAnimeId));
     const byMal = prequel.malId != null ? index.byMalId.get(prequel.malId) : undefined;
     const hit = byExt ?? byMal;
     if (hit && hit !== direct) {
-      matchedPrequels.push({ candidate: hit, fallbackTitle: prequel.title });
+      matchedPrequels.push({
+        candidate: hit,
+        fallbackTitle: prequel.title,
+        fallbackUrl: prequel.url ?? null,
+      });
     }
   }
 
@@ -432,6 +461,9 @@ export function matchSeasonalItemWithLibrary(
   const prequelMatch: SeasonalPrequelMatch | null = bestPrequel
     ? {
         prequelTitle: bestPrequel.title || bestPrequelMeta?.fallbackTitle || '',
+        prequelUrl:
+          bestPrequelMeta?.fallbackUrl ??
+          buildProviderAnimeUrl(item.service, bestPrequel.externalAnimeId, bestPrequel.malId),
         watchStatus: bestPrequel.watchStatus,
         watchedEpisodes: bestPrequel.watchedEpisodes,
         totalEpisodes: bestPrequel.totalEpisodes,
