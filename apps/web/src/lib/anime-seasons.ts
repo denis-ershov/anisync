@@ -377,21 +377,21 @@ export function matchSeasonalItemWithLibrary(
     ? {
         watchStatus: direct.watchStatus,
         watchedEpisodes: direct.watchedEpisodes,
-        totalEpisodes: direct.totalEpisodes,
+        totalEpisodes: direct.totalEpisodes ?? item.episodes,
         personalRating: direct.personalRating,
         isContinuing: direct.watchStatus === 'watching' || direct.watchStatus === 'rewatching',
         isOnHold: direct.watchStatus === 'on_hold',
       }
     : null;
 
-  const matchedPrequels: LibraryMatchCandidate[] = [];
+  const matchedPrequels: Array<{ candidate: LibraryMatchCandidate; fallbackTitle?: string | null }> = [];
 
   for (const prequel of item.prequels) {
     const byExt = index.byExternalId.get(String(prequel.externalAnimeId));
     const byMal = prequel.malId != null ? index.byMalId.get(prequel.malId) : undefined;
     const hit = byExt ?? byMal;
     if (hit && hit !== direct) {
-      matchedPrequels.push(hit);
+      matchedPrequels.push({ candidate: hit, fallbackTitle: prequel.title });
     }
   }
 
@@ -417,7 +417,7 @@ export function matchSeasonalItemWithLibrary(
               String(candidate.externalAnimeId ?? '') !== String(item.externalAnimeId) &&
               (item.malId == null || candidate.malId !== item.malId)
             ) {
-              matchedPrequels.push(candidate);
+              matchedPrequels.push({ candidate });
             }
           }
         }
@@ -425,10 +425,13 @@ export function matchSeasonalItemWithLibrary(
     }
   }
 
-  const bestPrequel = pickBestPrequelCandidate(matchedPrequels);
+  const bestPrequel = pickBestPrequelCandidate(matchedPrequels.map((m) => m.candidate));
+  const bestPrequelMeta = bestPrequel
+    ? matchedPrequels.find((m) => m.candidate === bestPrequel)
+    : undefined;
   const prequelMatch: SeasonalPrequelMatch | null = bestPrequel
     ? {
-        prequelTitle: bestPrequel.title,
+        prequelTitle: bestPrequel.title || bestPrequelMeta?.fallbackTitle || '',
         watchStatus: bestPrequel.watchStatus,
         watchedEpisodes: bestPrequel.watchedEpisodes,
         totalEpisodes: bestPrequel.totalEpisodes,

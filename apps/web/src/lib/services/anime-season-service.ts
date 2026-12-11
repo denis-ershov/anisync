@@ -365,73 +365,106 @@ async function fetchMalSeason(
   });
 }
 
+function normalizeShikimoriStatus(status: string | null | undefined): LibraryStatus {
+  switch ((status || '').toLowerCase()) {
+    case 'watching':
+      return 'watching';
+    case 'planned':
+      return 'planned';
+    case 'completed':
+      return 'completed';
+    case 'on_hold':
+      return 'on_hold';
+    case 'dropped':
+      return 'dropped';
+    case 'rewatching':
+      return 'rewatching';
+    default:
+      return 'planned';
+  }
+}
+
+async function fetchWithRateLimitRetry(url: string, init: RequestInit, retries = 2): Promise<Response> {
+  let attempt = 0;
+  while (true) {
+    const res = await fetch(url, init);
+    if (res.status !== 429 || attempt >= retries) {
+      return res;
+    }
+    const retryAfter = Number(res.headers.get('retry-after'));
+    const waitMs =
+      Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(retryAfter * 1000, 4000)
+        : 600 * (attempt + 1);
+    await new Promise((r) => setTimeout(r, waitMs));
+    attempt += 1;
+  }
+}
+
 async function fetchProviderUserRatesSnapshot(
   userId: number,
   service: IntegrationServiceName,
   integration: { accessToken?: string | null; userIdExternal?: string | null } | null,
+  options?: { force?: boolean },
 ): Promise<LibraryMatchCandidate[]> {
   if (!integration?.accessToken) {
     return [];
   }
 
-  const cacheKey = `anime:season:user_rates:${userId}:${service}:v1`;
-  const cached = await cacheRead<LibraryMatchCandidate[]>(cacheKey);
-  if (cached) {
-    return cached;
+  const cacheKey = `anime:season:user_rates:${userId}:${service}:v2`;
+  if (!options?.force) {
+    const cached = await cacheRead<LibraryMatchCandidate[]>(cacheKey);
+    if (cached) {
+      return cached;
+    }
   }
 
   const candidates: LibraryMatchCandidate[] = [];
+  let incomplete = false;
 
   try {
     if (service === 'shikimori' && integration.userIdExternal) {
-      const statuses: LibraryStatus[] = ['watching', 'planned', 'completed', 'on_hold', 'dropped', 'rewatching'];
-      for (const status of statuses) {
-        for (let page = 1; page <= 4; page += 1) {
-          const query = `
-            {
-              userRates(userId: ${integration.userIdExternal}, targetType: Anime, status: ${status}, page: ${page}, limit: 50) {
-                status
-                score
-                episodes
-                anime {
-                  id
-                  malId
-                  name
-                  russian
-                  episodes
-                }
-              }
-            }
-          `;
-          const res = await fetch(`${SHIKIMORI_BASE}/api/graphql`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'User-Agent': SHIKIMORI_UA,
-              Authorization: `Bearer ${integration.accessToken}`,
-            },
-            body: JSON.stringify({ query }),
-            signal: AbortSignal.timeout(10_000),
-          });
-          if (!res.ok) break;
-          const payload = (await res.json()) as { data?: { userRates?: any[] } };
-          const rates = payload.data?.userRates ?? [];
-          for (const rate of rates) {
-            if (!rate?.anime?.id) continue;
-            candidates.push({
-              externalAnimeId: String(rate.anime.id),
-              malId: rate.anime.malId ? Number(rate.anime.malId) : null,
-              title: rate.anime.russian || rate.anime.name || String(rate.anime.id),
-              titleEn: rate.anime.name || null,
-              watchStatus: status,
-              watchedEpisodes: Number(rate.episodes ?? 0),
-              totalEpisodes: rate.anime.episodes ?? null,
-              personalRating: rate.score != null && Number(rate.score) > 0 ? Number(rate.score) : null,
-            });
-          }
-          if (rates.length < 50) break;
-          await new Promise((r) => setTimeout(r, 80));
+      // REST API v2 возвращает до 1000 записей за 1 запрос по всем статусам сразу (вместо 50 на статус в GraphQL)
+      for (let page = 1; page <= 10; page += 1) {
+        const url = `${SHIKIMORI_BASE}/api/v2/user_rates?user_id=${encodeURIComponent(integration.userIdExternal)}&target_type=Anime&limit=1000&page=${page}`;
+        const res = await fetchWithRateLimitRetry(url, {
+          headers: {
+            'User-Agent': SHIKIMORI_UA,
+            Authorization: `Bearer ${integration.accessToken}`,
+          },
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!res.ok) {
+          incomplete = true;
+          log.warn({ status: res.status, userId, page }, 'Shikimori v2/user_rates returned non-OK');
+          break;
         }
+        const rates = (await res.json()) as Array<{
+          target_id?: number;
+          status?: string;
+          score?: number;
+          episodes?: number;
+        }>;
+        if (!Array.isArray(rates) || rates.length === 0) {
+          break;
+        }
+        for (const rate of rates) {
+          if (!rate?.target_id) continue;
+          candidates.push({
+            externalAnimeId: String(rate.target_id),
+            malId: Number(rate.target_id),
+            title: '',
+            titleEn: null,
+            watchStatus: normalizeShikimoriStatus(rate.status),
+            watchedEpisodes: Number(rate.episodes ?? 0),
+            totalEpisodes: null,
+            personalRating: rate.score != null && Number(rate.score) > 0 ? Number(rate.score) : null,
+          });
+        }
+        if (rates.length < 1000) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 200));
       }
     } else if (service === 'anilist' && integration.userIdExternal) {
       const query = `
@@ -510,7 +543,7 @@ async function fetchProviderUserRatesSnapshot(
       }
     }
 
-    if (candidates.length > 0) {
+    if (candidates.length > 0 && !incomplete) {
       await cacheWrite(cacheKey, candidates, USER_RATES_SNAPSHOT_TTL_MS);
     }
   } catch (err) {
@@ -598,7 +631,9 @@ export class AnimeSeasonService {
     const [catalogResults, localEntries, providerRates] = await Promise.all([
       Promise.allSettled(sourcesToFetch.map((source) => fetchForSource(source))),
       LibraryService.listUserLibrary(userId, {}),
-      fetchProviderUserRatesSnapshot(userId, effectivePrimaryService, primaryIntegration),
+      fetchProviderUserRatesSnapshot(userId, effectivePrimaryService, primaryIntegration, {
+        force: options.force,
+      }),
     ]);
 
     const batchesBySource: Array<{ service: IntegrationServiceName; items: SeasonalRawAnime[] }> = [];
