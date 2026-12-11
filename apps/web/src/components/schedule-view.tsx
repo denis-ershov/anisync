@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { CalendarRange } from 'lucide-react';
 import { AnimeCard } from "@/components/anime-card";
 import { AddAnimeDialog } from '@/components/add-anime-dialog';
 import { useLocale, useTranslations } from 'next-intl';
@@ -551,6 +553,13 @@ export function ScheduleView() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/${locale}/seasons`}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted sm:min-h-0"
+          >
+            <CalendarRange className="h-4 w-4 text-primary" aria-hidden />
+            <span>{t('nextSeasonCatalog')}</span>
+          </Link>
           <AddAnimeDialog
             primaryService={primaryService}
             onAdded={() => {

@@ -1155,17 +1155,23 @@ export function filterSearchMultiResults(results: TmdbMovie[]): TmdbMovie[] {
   return results.filter((r) => r.media_type === 'movie' || r.media_type === 'tv');
 }
 
-export async function searchContent(query: string, lang = "en", signal?: AbortSignal) {
+export async function searchContent(
+  query: string,
+  lang = "en",
+  options?: { page?: number; signal?: AbortSignal },
+) {
+  const signal = options?.signal;
+  const page = Math.max(1, Math.min(500, Math.floor(options?.page ?? 1)));
   await ensureGenres(signal);
   const tmdbLang = lang === "ru" ? "ru-RU" : "en-US";
-  const result = await get<{ results: TmdbMovie[] }>("/search/multi", {
+  const result = await get<TmdbPage<TmdbMovie>>("/search/multi", {
     query,
     language: tmdbLang,
     include_adult: "false",
+    page: String(page),
   }, signal);
   // Поиск в каталоге работает отдельным запросом без ограничений фильтрами/исключениями жанров
   const rawItems = filterSearchMultiResults(result.results)
-    .slice(0, 20)
     .map(r => normalizeItem(r, r.media_type === "movie" ? "movie" : "show", lang));
 
   const items = await Promise.all(
@@ -1180,7 +1186,16 @@ export async function searchContent(query: string, lang = "en", signal?: AbortSi
     })
   );
 
-  return items;
+  const currentPage = result.page || page;
+  const totalPages = Math.max(result.total_pages || 1, currentPage);
+
+  return {
+    items,
+    page: currentPage,
+    totalPages,
+    totalResults: result.total_results ?? items.length,
+    hasNextPage: currentPage < totalPages,
+  };
 }
 
 export function resolveSeasonAwareShowMetadata(

@@ -15,8 +15,11 @@ async function getHandler(request: NextRequest) {
     return NextResponse.json({ error: 'Missing or invalid query parameter' }, { status: 400 });
   }
 
+  const rawPage = Number.parseInt(request.nextUrl.searchParams.get('page') ?? '1', 10);
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(rawPage, 500) : 1;
+
   try {
-    const data = await searchContent(query, getLang(request));
+    const data = await searchContent(query, getLang(request), { page });
     return NextResponse.json(data);
   } catch (error) {
     return NextResponse.json(

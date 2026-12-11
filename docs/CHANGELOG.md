@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-11 (feat/seasons-and-discover-search-pagination: сезонный каталог аниме и пагинация поиска релизов)
+
+**Файлы:**
+- `apps/web/src/lib/anime-seasons.ts`
+- `apps/web/src/lib/services/anime-season-service.ts`
+- `apps/web/src/app/api/user/anime/season/route.ts`
+- `apps/web/src/components/seasonal-catalog-view.tsx`
+- `apps/web/src/app/[locale]/seasons/page.tsx`
+- `apps/web/src/components/schedule-view.tsx`
+- `apps/web/src/lib/integrations/tmdb/client.ts`
+- `apps/web/src/app/api/releases/content/search/route.ts`
+- `apps/web/src/modules/releases/api.ts`
+- `apps/web/src/modules/releases/hooks.ts`
+- `apps/web/src/components/releases/releases-discover-view.tsx`
+- `apps/web/messages/ru.json`, `apps/web/messages/en.json`
+- `apps/web/tests/anime-seasons.test.ts`
+- `docs/CHANGELOG.md`
+
+**Причины:** требовалась страница просмотра аниме на следующий сезон (в духе AniChart) с привязкой к основному источнику пользователя и отображением статусов/оценок из библиотеки (продолжения, отложенные, брошенные или недосмотренные предыдущие сезоны), а также пагинация результатов поиска в `/ru/releases/discover`.
+
+**Изменения:**
+1. Добавлена пагинация поиска в `/ru/releases/discover` (`GET /api/releases/content/search?page=N`, `useInfiniteQuery`, кнопка «Загрузить ещё» и дедупликация результатов).
+2. Реализован сервис `AnimeSeasonService` и эндпоинт `GET /api/user/anime/season` с поддержкой всех трёх источников (`shikimori`, `anilist`, `myanimelist` по `user.settings.primaryService`) и сопоставлением с полной библиотекой пользователя (прямые совпадения и приквелы/предыдущие сезоны по `related`/`relations` + fallback по названию франшизы).
+3. Создана страница `/[locale]/seasons` (`SeasonalCatalogView`) и кнопка «Сезоны» на странице расписания аниме: переключение сезонов (по умолчанию открывается следующий сезон), быстрые фильтры («Смотрю», «Отложено», «В планах», «Сиквелы», «Скрыть брошенные»), бейджи статуса и личной оценки предыдущего сезона, добавление в «Запланировано» в 1 клик.
+4. Добавлены unit-тесты в `tests/anime-seasons.test.ts`.
+
+**Миграции и совместимость:** миграции БД не требуются. Breaking changes нет.
+
+**Откат:** откатить релиз `web`.
+
 ## 2026-12-11 (feat/anime-aired-episodes-and-discover-search: вышедшие серии в расписании аниме и свободный поиск в каталоге релизов)
 
 **Файлы:**

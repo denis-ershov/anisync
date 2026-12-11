@@ -1,0 +1,617 @@
+import { cacheRead, cacheWrite } from '@/lib/cache/store';
+import {
+  buildLibraryMatchIndex,
+  matchSeasonalItemWithLibrary,
+  type AnimeSeasonName,
+  type LibraryMatchCandidate,
+  type SeasonalAnimeItem,
+  type SeasonalPrequelRef,
+  type SeasonalRawAnime,
+} from '@/lib/anime-seasons';
+import type { IntegrationServiceName, LibraryStatus } from '@/lib/integrations/provider-types';
+import { createLogger } from '@/lib/observability/logger';
+import { IntegrationService } from '@/lib/services/integration-service';
+import { LibraryService } from '@/lib/services/library-service';
+
+const log = createLogger('services:anime-season');
+
+const SEASON_CATALOG_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const USER_RATES_SNAPSHOT_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const SHIKIMORI_BASE = (process.env.SHIKIMORI_BASE_URL || 'https://shikimori.one').replace(/\/$/, '');
+const SHIKIMORI_UA = process.env.SHIKIMORI_USER_AGENT || 'AniSync';
+
+const PREQUEL_RELATION_KINDS = new Set([
+  'prequel',
+  'parent_story',
+  'parent',
+  'PREQUEL',
+  'PARENT',
+]);
+
+function normalizeShikimoriDate(value: unknown): string | null {
+  if (!value) return null;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object' && 'date' in value && typeof (value as { date?: unknown }).date === 'string') {
+    return (value as { date: string }).date;
+  }
+  return null;
+}
+
+function normalizeAniListStatus(status: string | null | undefined): LibraryStatus {
+  switch ((status || '').toUpperCase()) {
+    case 'CURRENT':
+      return 'watching';
+    case 'PLANNING':
+      return 'planned';
+    case 'COMPLETED':
+      return 'completed';
+    case 'PAUSED':
+      return 'on_hold';
+    case 'DROPPED':
+      return 'dropped';
+    case 'REPEATING':
+      return 'rewatching';
+    default:
+      return 'planned';
+  }
+}
+
+function normalizeMalStatus(status: string | null | undefined): LibraryStatus {
+  switch ((status || '').toLowerCase()) {
+    case 'watching':
+      return 'watching';
+    case 'completed':
+      return 'completed';
+    case 'on_hold':
+      return 'on_hold';
+    case 'dropped':
+      return 'dropped';
+    case 'plan_to_watch':
+      return 'planned';
+    default:
+      return 'planned';
+  }
+}
+
+function stripHtml(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const cleaned = text
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\[\/?[a-z0-9=_-]+[^\]]*\]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || null;
+}
+
+async function fetchShikimoriSeason(
+  season: AnimeSeasonName,
+  year: number,
+  accessToken?: string | null,
+): Promise<SeasonalRawAnime[]> {
+  const seasonKey = `${season}_${year}`;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'User-Agent': SHIKIMORI_UA,
+  };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+
+  const all: SeasonalRawAnime[] = [];
+  for (let page = 1; page <= 2; page += 1) {
+    const query = `
+      {
+        animes(season: ${JSON.stringify(seasonKey)}, limit: 50, page: ${page}, order: popularity, kind: "tv,ona,ova,movie") {
+          id
+          malId
+          name
+          russian
+          english
+          kind
+          score
+          status
+          episodes
+          episodesAired
+          airedOn { date }
+          url
+          poster { originalUrl mainUrl }
+          genres { id name russian }
+          studios { id name }
+          description
+          related {
+            relationKind
+            anime {
+              id
+              malId
+              name
+              russian
+            }
+          }
+        }
+      }
+    `;
+
+    const res = await fetch(`${SHIKIMORI_BASE}/api/graphql`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ query }),
+      signal: AbortSignal.timeout(12_000),
+    });
+
+    if (!res.ok) {
+      throw new Error(`Shikimori season query failed (${res.status})`);
+    }
+
+    const payload = (await res.json()) as { data?: { animes?: any[] } };
+    const batch = payload.data?.animes ?? [];
+
+    for (const anime of batch) {
+      const prequels: SeasonalPrequelRef[] = (anime.related ?? [])
+        .filter((rel: any) => rel?.anime?.id && PREQUEL_RELATION_KINDS.has(String(rel.relationKind ?? '')))
+        .map((rel: any) => ({
+          externalAnimeId: String(rel.anime.id),
+          malId: rel.anime.malId ? Number(rel.anime.malId) : null,
+          title: rel.anime.russian || rel.anime.name || null,
+          relationKind: rel.relationKind ?? null,
+        }));
+
+      const titleRu = anime.russian || null;
+      const titleEn = Array.isArray(anime.english) ? anime.english[0] : anime.english || anime.name;
+
+      all.push({
+        externalAnimeId: String(anime.id),
+        malId: anime.malId ? Number(anime.malId) : null,
+        service: 'shikimori',
+        title: titleRu || anime.name || String(anime.id),
+        titleSecondary: titleRu && anime.name && titleRu !== anime.name ? anime.name : (titleEn && titleEn !== titleRu ? titleEn : null),
+        coverImage: anime.poster?.originalUrl || anime.poster?.mainUrl || null,
+        kind: anime.kind || null,
+        status: anime.status || null,
+        score: anime.score ? Number(anime.score) : null,
+        episodes: anime.episodes ?? null,
+        episodesAired: anime.episodesAired ?? null,
+        airedOn: normalizeShikimoriDate(anime.airedOn),
+        url: anime.url ? (String(anime.url).startsWith('http') ? anime.url : `${SHIKIMORI_BASE}${anime.url}`) : `${SHIKIMORI_BASE}/animes/${anime.id}`,
+        genres: (anime.genres ?? []).map((g: any) => g.russian || g.name).filter(Boolean).slice(0, 4),
+        studios: (anime.studios ?? []).map((s: any) => s.name).filter(Boolean).slice(0, 2),
+        description: stripHtml(anime.description),
+        prequels,
+      });
+    }
+
+    if (batch.length < 50) {
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+
+  return all;
+}
+
+async function fetchAniListSeason(
+  season: AnimeSeasonName,
+  year: number,
+  accessToken?: string | null,
+): Promise<SeasonalRawAnime[]> {
+  const alSeason = season.toUpperCase();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+
+  const all: SeasonalRawAnime[] = [];
+  for (let page = 1; page <= 2; page += 1) {
+    const query = `
+      query ($season: MediaSeason, $seasonYear: Int, $page: Int, $perPage: Int) {
+        Page(page: $page, perPage: $perPage) {
+          pageInfo { hasNextPage }
+          media(season: $season, seasonYear: $seasonYear, type: ANIME, sort: POPULARITY_DESC, isAdult: false) {
+            id
+            idMal
+            title { romaji english native }
+            format
+            averageScore
+            status
+            episodes
+            nextAiringEpisode { airingAt episode }
+            startDate { year month day }
+            coverImage { extraLarge large }
+            genres
+            studios(isMain: true) { nodes { id name } }
+            description(asHtml: false)
+            relations {
+              edges {
+                relationType
+                node {
+                  id
+                  idMal
+                  type
+                  title { romaji english }
+                }
+              }
+            }
+          }
+        }
+      }
+    `;
+
+    const res = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        query,
+        variables: { season: alSeason, seasonYear: year, page, perPage: 50 },
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+
+    if (!res.ok) {
+      throw new Error(`AniList season query failed (${res.status})`);
+    }
+
+    const payload = (await res.json()) as {
+      data?: { Page?: { pageInfo?: { hasNextPage?: boolean }; media?: any[] } };
+    };
+    const batch = payload.data?.Page?.media ?? [];
+
+    for (const media of batch) {
+      const prequels: SeasonalPrequelRef[] = (media.relations?.edges ?? [])
+        .filter(
+          (edge: any) =>
+            edge?.node?.type === 'ANIME' && PREQUEL_RELATION_KINDS.has(String(edge.relationType ?? '')),
+        )
+        .map((edge: any) => ({
+          externalAnimeId: String(edge.node.id),
+          malId: edge.node.idMal ? Number(edge.node.idMal) : null,
+          title: edge.node.title?.english || edge.node.title?.romaji || null,
+          relationKind: edge.relationType ?? null,
+        }));
+
+      const titleMain = media.title?.english || media.title?.romaji || media.title?.native || String(media.id);
+      const titleSec =
+        media.title?.romaji && media.title.romaji !== titleMain ? media.title.romaji : null;
+      const startDate = media.startDate?.year
+        ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}`
+        : null;
+
+      all.push({
+        externalAnimeId: String(media.id),
+        malId: media.idMal ? Number(media.idMal) : null,
+        service: 'anilist',
+        title: titleMain,
+        titleSecondary: titleSec,
+        coverImage: media.coverImage?.extraLarge || media.coverImage?.large || null,
+        kind: media.format ? String(media.format).toLowerCase() : null,
+        status: media.status || null,
+        score: media.averageScore ? Number(media.averageScore) / 10 : null,
+        episodes: media.episodes ?? null,
+        episodesAired:
+          media.nextAiringEpisode?.episode > 0
+            ? Math.max(0, Number(media.nextAiringEpisode.episode) - 1)
+            : media.status === 'FINISHED' && media.episodes
+              ? media.episodes
+              : null,
+        airedOn: startDate,
+        url: `https://anilist.co/anime/${media.id}`,
+        genres: (media.genres ?? []).slice(0, 4),
+        studios: (media.studios?.nodes ?? []).map((s: any) => s.name).filter(Boolean).slice(0, 2),
+        description: stripHtml(media.description),
+        prequels,
+      });
+    }
+
+    if (!payload.data?.Page?.pageInfo?.hasNextPage) {
+      break;
+    }
+  }
+
+  return all;
+}
+
+async function fetchMalSeason(
+  season: AnimeSeasonName,
+  year: number,
+  accessToken: string,
+): Promise<SeasonalRawAnime[]> {
+  const fields =
+    'id,title,main_picture,alternative_titles,start_date,mean,status,media_type,num_episodes,genres,studios,synopsis,related_anime';
+  const url = `https://api.myanimelist.net/v2/anime/season/${year}/${season}?limit=100&sort=anime_num_list_users&fields=${encodeURIComponent(fields)}`;
+
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(12_000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`MyAnimeList season query failed (${res.status})`);
+  }
+
+  const payload = (await res.json()) as { data?: Array<{ node: any }> };
+  return (payload.data ?? []).map(({ node }) => {
+    const prequels: SeasonalPrequelRef[] = (node.related_anime ?? [])
+      .filter((rel: any) => rel?.node?.id && PREQUEL_RELATION_KINDS.has(String(rel.relation_type ?? '')))
+      .map((rel: any) => ({
+        externalAnimeId: String(rel.node.id),
+        malId: Number(rel.node.id),
+        title: rel.node.title || null,
+        relationKind: rel.relation_type ?? null,
+      }));
+
+    return {
+      externalAnimeId: String(node.id),
+      malId: Number(node.id),
+      service: 'myanimelist',
+      title: node.title || String(node.id),
+      titleSecondary:
+        node.alternative_titles?.en && node.alternative_titles.en !== node.title
+          ? node.alternative_titles.en
+          : null,
+      coverImage: node.main_picture?.large || node.main_picture?.medium || null,
+      kind: node.media_type || null,
+      status: node.status || null,
+      score: node.mean ? Number(node.mean) : null,
+      episodes: node.num_episodes ?? null,
+      episodesAired: null,
+      airedOn: node.start_date || null,
+      url: `https://myanimelist.net/anime/${node.id}`,
+      genres: (node.genres ?? []).map((g: any) => g.name).filter(Boolean).slice(0, 4),
+      studios: (node.studios ?? []).map((s: any) => s.name).filter(Boolean).slice(0, 2),
+      description: stripHtml(node.synopsis),
+      prequels,
+    };
+  });
+}
+
+async function fetchProviderUserRatesSnapshot(
+  userId: number,
+  service: IntegrationServiceName,
+  integration: { accessToken?: string | null; userIdExternal?: string | null } | null,
+): Promise<LibraryMatchCandidate[]> {
+  if (!integration?.accessToken) {
+    return [];
+  }
+
+  const cacheKey = `anime:season:user_rates:${userId}:${service}:v1`;
+  const cached = await cacheRead<LibraryMatchCandidate[]>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const candidates: LibraryMatchCandidate[] = [];
+
+  try {
+    if (service === 'shikimori' && integration.userIdExternal) {
+      const statuses: LibraryStatus[] = ['watching', 'planned', 'completed', 'on_hold', 'dropped', 'rewatching'];
+      for (const status of statuses) {
+        for (let page = 1; page <= 4; page += 1) {
+          const query = `
+            {
+              userRates(userId: ${integration.userIdExternal}, targetType: Anime, status: ${status}, page: ${page}, limit: 50) {
+                status
+                score
+                episodes
+                anime {
+                  id
+                  malId
+                  name
+                  russian
+                  episodes
+                }
+              }
+            }
+          `;
+          const res = await fetch(`${SHIKIMORI_BASE}/api/graphql`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'User-Agent': SHIKIMORI_UA,
+              Authorization: `Bearer ${integration.accessToken}`,
+            },
+            body: JSON.stringify({ query }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!res.ok) break;
+          const payload = (await res.json()) as { data?: { userRates?: any[] } };
+          const rates = payload.data?.userRates ?? [];
+          for (const rate of rates) {
+            if (!rate?.anime?.id) continue;
+            candidates.push({
+              externalAnimeId: String(rate.anime.id),
+              malId: rate.anime.malId ? Number(rate.anime.malId) : null,
+              title: rate.anime.russian || rate.anime.name || String(rate.anime.id),
+              titleEn: rate.anime.name || null,
+              watchStatus: status,
+              watchedEpisodes: Number(rate.episodes ?? 0),
+              totalEpisodes: rate.anime.episodes ?? null,
+              personalRating: rate.score != null && Number(rate.score) > 0 ? Number(rate.score) : null,
+            });
+          }
+          if (rates.length < 50) break;
+          await new Promise((r) => setTimeout(r, 80));
+        }
+      }
+    } else if (service === 'anilist' && integration.userIdExternal) {
+      const query = `
+        query ($userId: Int) {
+          MediaListCollection(userId: $userId, type: ANIME) {
+            lists {
+              entries {
+                status
+                score(format: POINT_10)
+                progress
+                media {
+                  id
+                  idMal
+                  episodes
+                  title { romaji english }
+                }
+              }
+            }
+          }
+        }
+      `;
+      const res = await fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${integration.accessToken}`,
+        },
+        body: JSON.stringify({ query, variables: { userId: Number(integration.userIdExternal) } }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) {
+        const payload = (await res.json()) as {
+          data?: { MediaListCollection?: { lists?: Array<{ entries?: any[] }> } };
+        };
+        const entries = payload.data?.MediaListCollection?.lists?.flatMap((l) => l.entries ?? []) ?? [];
+        for (const entry of entries) {
+          if (!entry?.media?.id) continue;
+          candidates.push({
+            externalAnimeId: String(entry.media.id),
+            malId: entry.media.idMal ? Number(entry.media.idMal) : null,
+            title: entry.media.title?.english || entry.media.title?.romaji || String(entry.media.id),
+            titleEn: entry.media.title?.romaji || null,
+            watchStatus: normalizeAniListStatus(entry.status),
+            watchedEpisodes: Number(entry.progress ?? 0),
+            totalEpisodes: entry.media.episodes ?? null,
+            personalRating: entry.score != null && Number(entry.score) > 0 ? Number(entry.score) : null,
+          });
+        }
+      }
+    } else if (service === 'myanimelist') {
+      const res = await fetch(
+        'https://api.myanimelist.net/v2/users/@me/animelist?fields=list_status,num_episodes&limit=1000',
+        {
+          headers: { Authorization: `Bearer ${integration.accessToken}` },
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      if (res.ok) {
+        const payload = (await res.json()) as { data?: Array<{ node: any; list_status: any }> };
+        for (const row of payload.data ?? []) {
+          if (!row?.node?.id) continue;
+          candidates.push({
+            externalAnimeId: String(row.node.id),
+            malId: Number(row.node.id),
+            title: row.node.title || String(row.node.id),
+            titleEn: row.node.title || null,
+            watchStatus: normalizeMalStatus(row.list_status?.status),
+            watchedEpisodes: Number(row.list_status?.num_episodes_watched ?? 0),
+            totalEpisodes: row.node.num_episodes ?? null,
+            personalRating:
+              row.list_status?.score != null && Number(row.list_status.score) > 0
+                ? Number(row.list_status.score)
+                : null,
+          });
+        }
+      }
+    }
+
+    if (candidates.length > 0) {
+      await cacheWrite(cacheKey, candidates, USER_RATES_SNAPSHOT_TTL_MS);
+    }
+  } catch (err) {
+    log.warn({ err, userId, service }, 'Failed to fetch provider user rates snapshot for seasonal matching');
+  }
+
+  return candidates;
+}
+
+export class AnimeSeasonService {
+  static async getSeasonCatalog(
+    userId: number,
+    options: {
+      season: AnimeSeasonName;
+      year: number;
+      primaryService?: IntegrationServiceName | null;
+      force?: boolean;
+    },
+  ): Promise<{
+    season: AnimeSeasonName;
+    year: number;
+    service: IntegrationServiceName;
+    items: SeasonalAnimeItem[];
+    counts: {
+      total: number;
+      watching: number;
+      planned: number;
+      onHold: number;
+      sequels: number;
+      droppedPrequel: number;
+    };
+  }> {
+    const integrations = await IntegrationService.getUserIntegrations(userId);
+    const preferredService: IntegrationServiceName = options.primaryService ?? 'shikimori';
+    const primaryIntegration =
+      integrations.find((row) => row.serviceName === preferredService && Boolean(row.accessToken)) ?? null;
+
+    // Если выбран MAL, но токен не подключён — безопасно откатываемся на Shikimori (публичный GraphQL)
+    const effectiveService: IntegrationServiceName =
+      preferredService === 'myanimelist' && !primaryIntegration?.accessToken
+        ? 'shikimori'
+        : preferredService;
+
+    const seasonCacheKey = `anime:season:catalog:${effectiveService}:${options.season}:${options.year}:v1`;
+    let rawItems = options.force ? null : await cacheRead<SeasonalRawAnime[]>(seasonCacheKey);
+
+    if (!rawItems) {
+      if (effectiveService === 'anilist') {
+        rawItems = await fetchAniListSeason(options.season, options.year, primaryIntegration?.accessToken);
+      } else if (effectiveService === 'myanimelist' && primaryIntegration?.accessToken) {
+        rawItems = await fetchMalSeason(options.season, options.year, primaryIntegration.accessToken);
+      } else {
+        rawItems = await fetchShikimoriSeason(options.season, options.year, primaryIntegration?.accessToken);
+      }
+
+      if (rawItems.length > 0) {
+        await cacheWrite(seasonCacheKey, rawItems, SEASON_CATALOG_TTL_MS);
+      }
+    }
+
+    // Параллельно берём локальную библиотеку и полный снимок оценок/статусов из основного источника
+    const [localEntries, providerRates] = await Promise.all([
+      LibraryService.listUserLibrary(userId, {}),
+      fetchProviderUserRatesSnapshot(userId, effectiveService, primaryIntegration),
+    ]);
+
+    const mergedCandidates: LibraryMatchCandidate[] = [...providerRates];
+    // Локальные записи идут последними в buildLibraryMatchIndex, чтобы локальные изменения имели приоритет
+    for (const entry of localEntries) {
+      mergedCandidates.push({
+        externalAnimeId: String(
+          entry.serviceLinks?.find((l) => l.service === effectiveService)?.externalAnimeId ??
+            entry.id
+        ),
+        malId: entry.malId ?? null,
+        title: entry.title,
+        titleEn: entry.title_en ?? null,
+        watchStatus: entry.watch_status as LibraryStatus,
+        watchedEpisodes: entry.watched_episodes ?? 0,
+        totalEpisodes: entry.episodes > 0 ? entry.episodes : null,
+        personalRating: entry.personal_rating != null && entry.personal_rating > 0 ? entry.personal_rating : null,
+      });
+    }
+
+    const index = buildLibraryMatchIndex(mergedCandidates);
+    const items = rawItems.map((raw) => matchSeasonalItemWithLibrary(raw, index));
+
+    const counts = {
+      total: items.length,
+      watching: items.filter((i) => i.userEntry?.isContinuing).length,
+      planned: items.filter((i) => i.userEntry?.watchStatus === 'planned').length,
+      onHold: items.filter((i) => i.userEntry?.isOnHold).length,
+      sequels: items.filter((i) => i.isSequel).length,
+      droppedPrequel: items.filter((i) => i.prequelMatch?.state === 'dropped').length,
+    };
+
+    return {
+      season: options.season,
+      year: options.year,
+      service: effectiveService,
+      items,
+      counts,
+    };
+  }
+}

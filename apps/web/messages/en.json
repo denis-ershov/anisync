@@ -101,7 +101,51 @@
     "supportedServices": "Supported Services",
     "connectService": "Connect Service",
     "refreshList": "Refresh list",
-    "syncRefreshing": "Updating list…"
+    "syncRefreshing": "Updating list…",
+    "nextSeasonCatalog": "Seasons"
+  },
+  "AnimeSeasons": {
+    "backToSchedule": "Back to schedule",
+    "sourceLabel": "Source: {source}",
+    "subtitle": "Seasonal releases and sequels with your watch status and previous season ratings.",
+    "currentSeason": "Current season",
+    "nextSeason": "Next season",
+    "prevSeason": "Previous",
+    "nextSeasonShort": "Next",
+    "refresh": "Refresh season",
+    "retry": "Retry",
+    "loadError": "Failed to load seasonal catalog.",
+    "addError": "Failed to add anime to list.",
+    "addedToPlanned": "Added “{title}” to Planned",
+    "addToPlanned": "Add to Planned",
+    "searchPlaceholder": "Filter by title, studio, or genre…",
+    "clearSearch": "Clear",
+    "episodesCount": "{count} ep.",
+    "emptyTitle": "Nothing found",
+    "emptyDescription": "Try selecting another season or clearing filters.",
+    "seasonNames": {
+      "winter": "Winter",
+      "spring": "Spring",
+      "summer": "Summer",
+      "fall": "Fall"
+    },
+    "filters": {
+      "all": "All ({count})",
+      "watching": "Watching ({count})",
+      "onHold": "On Hold ({count})",
+      "planned": "Planned ({count})",
+      "sequels": "Sequels ({count})",
+      "hideDropped": "Hide dropped"
+    },
+    "userBadge": {
+      "continuing": "Watching ({watched}/{total})",
+      "onHold": "On Hold ({watched}/{total})"
+    },
+    "prequel": {
+      "completed": "Previous season completed",
+      "dropped": "Previous season dropped",
+      "unfinished": "Previous season unfinished ({status})"
+    }
   },
   "AddAnime": {
     "button": "Add anime",
@@ -519,6 +563,8 @@
     "searchPlaceholder": "Search movies and shows...",
     "clearSearch": "Clear search",
     "searchModeHint": "Searching full catalog without filters: “{query}”",
+    "loadMore": "Load more",
+    "loadingMore": "Loading…",
     "emptyCatalog": "No titles found for the current filters.",
     "retry": "Try again",
     "partialCatalog": "Showing some releases. Some data is temporarily unavailable.",

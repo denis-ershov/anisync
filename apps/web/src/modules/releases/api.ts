@@ -56,13 +56,36 @@ export async function fetchReleaseGenres(lang: string) {
   return parseJson<ReleaseGenre[]>(response);
 }
 
-export async function searchReleaseContent(lang: string, query: string, signal?: AbortSignal) {
-  const search = new URLSearchParams({ lang, query });
+export type ReleaseSearchPage = {
+  items: ReleaseCatalogItem[];
+  page: number;
+  totalPages: number;
+  totalResults: number;
+  hasNextPage: boolean;
+};
+
+export async function searchReleaseContent(
+  lang: string,
+  query: string,
+  page = 1,
+  signal?: AbortSignal,
+): Promise<ReleaseSearchPage> {
+  const search = new URLSearchParams({ lang, query, page: String(page) });
   const response = await fetch(`/api/releases/content/search?${search.toString()}`, {
     credentials: 'include',
     signal,
   });
-  return parseJson<ReleaseCatalogItem[]>(response);
+  const payload = await parseJson<ReleaseSearchPage | ReleaseCatalogItem[]>(response);
+  if (Array.isArray(payload)) {
+    return {
+      items: payload,
+      page: 1,
+      totalPages: 1,
+      totalResults: payload.length,
+      hasNextPage: false,
+    };
+  }
+  return payload;
 }
 
 export async function fetchReleaseWatchlist(lang: string) {

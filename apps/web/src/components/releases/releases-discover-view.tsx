@@ -153,11 +153,14 @@ export function ReleasesDiscoverView() {
   const { data: genres = [] } = useReleaseGenres(lang);
   const { data: watchlist = [] } = useReleaseWatchlist(lang);
   const {
-    data: searchResults,
+    data: searchData,
     isLoading: searchLoading,
     error: searchError,
     refetch: refetchSearch,
     isFetching: searchFetching,
+    hasNextPage: searchHasNextPage,
+    fetchNextPage: fetchNextSearchPage,
+    isFetchingNextPage: searchFetchingNextPage,
   } = useReleaseSearch(lang, debouncedQuery);
   const {
     data: catalog,
@@ -176,8 +179,24 @@ export function ReleasesDiscoverView() {
     actionError ??
     (fetchError ? t('errors.loadFailed') : null);
 
-  const items = isSearchMode ? (searchResults ?? []) : (catalog?.items ?? []);
-  const hasNextPage = isSearchMode ? false : (catalog?.hasNextPage ?? false);
+  const searchItems = useMemo(() => {
+    const pages = searchData?.pages ?? [];
+    const seen = new Set<string>();
+    const merged: ReleaseCatalogItem[] = [];
+    for (const p of pages) {
+      for (const item of p.items) {
+        const key = `${item.tmdbId}:${item.type}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(item);
+        }
+      }
+    }
+    return merged;
+  }, [searchData]);
+
+  const items = isSearchMode ? searchItems : (catalog?.items ?? []);
+  const hasNextPage = isSearchMode ? Boolean(searchHasNextPage) : (catalog?.hasNextPage ?? false);
   const hasPreviousPage = isSearchMode ? false : (catalog?.hasPreviousPage ?? false);
   const totalPages = isSearchMode ? undefined : catalog?.totalPages;
 
@@ -406,7 +425,21 @@ export function ReleasesDiscoverView() {
         </div>
       ) : null}
 
-      {!isSearchMode ? (
+      {isSearchMode ? (
+        searchHasNextPage ? (
+          <div className="flex justify-center pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 px-6"
+              disabled={searchFetchingNextPage}
+              onClick={() => void fetchNextSearchPage()}
+            >
+              {searchFetchingNextPage ? t('loadingMore') : t('loadMore')}
+            </Button>
+          </div>
+        ) : null
+      ) : (
         <CatalogPaginationBar
           page={page}
           pageSize={pageSize}
@@ -416,7 +449,7 @@ export function ReleasesDiscoverView() {
           onPageChange={setPage}
           onPageSizeChange={handlePageSizeChange}
         />
-      ) : null}
+      )}
     </div>
   );
 }

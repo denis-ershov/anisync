@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
   addToReleaseWatchlist,
@@ -65,9 +65,11 @@ export function useReleaseUpcomingCatalog(lang: string, params: UpcomingCatalogP
 }
 
 export function useReleaseSearch(lang: string, query: string) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: releaseQueryKeys.catalog.search(lang, query),
-    queryFn: ({ signal }) => searchReleaseContent(lang, query, signal),
+    initialPageParam: 1,
+    queryFn: ({ pageParam, signal }) => searchReleaseContent(lang, query, pageParam, signal),
+    getNextPageParam: (lastPage) => (lastPage.hasNextPage ? lastPage.page + 1 : undefined),
     enabled: query.length > 0,
     ...defaultQueryOptions,
   });

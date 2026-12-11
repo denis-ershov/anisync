@@ -101,7 +101,51 @@
     "supportedServices": "Поддерживаемые сервисы",
     "connectService": "Подключить сервис",
     "refreshList": "Обновить список",
-    "syncRefreshing": "Обновление списка…"
+    "syncRefreshing": "Обновление списка…",
+    "nextSeasonCatalog": "Сезоны"
+  },
+  "AnimeSeasons": {
+    "backToSchedule": "К расписанию",
+    "sourceLabel": "Источник: {source}",
+    "subtitle": "Анонсы и продолжения сезона со статусами и оценками из вашего списка.",
+    "currentSeason": "Текущий сезон",
+    "nextSeason": "Следующий сезон",
+    "prevSeason": "Предыдущий",
+    "nextSeasonShort": "Следующий",
+    "refresh": "Обновить сезон",
+    "retry": "Повторить",
+    "loadError": "Не удалось загрузить сезонный каталог.",
+    "addError": "Не удалось добавить аниме в список.",
+    "addedToPlanned": "«{title}» добавлено в планы",
+    "addToPlanned": "В планы",
+    "searchPlaceholder": "Фильтр по названию, студии или жанру…",
+    "clearSearch": "Очистить",
+    "episodesCount": "{count} эп.",
+    "emptyTitle": "Ничего не найдено",
+    "emptyDescription": "Попробуйте выбрать другой сезон или сбросить фильтры.",
+    "seasonNames": {
+      "winter": "Зима",
+      "spring": "Весна",
+      "summer": "Лето",
+      "fall": "Осень"
+    },
+    "filters": {
+      "all": "Все ({count})",
+      "watching": "Смотрю ({count})",
+      "onHold": "Отложено ({count})",
+      "planned": "В планах ({count})",
+      "sequels": "Сиквелы ({count})",
+      "hideDropped": "Скрыть брошенные"
+    },
+    "userBadge": {
+      "continuing": "Смотрю ({watched}/{total})",
+      "onHold": "Отложено ({watched}/{total})"
+    },
+    "prequel": {
+      "completed": "Пред. сезон просмотрен",
+      "dropped": "Пред. сезон брошен",
+      "unfinished": "Пред. сезон не досмотрен ({status})"
+    }
   },
   "AddAnime": {
     "button": "Добавить аниме",
@@ -519,6 +563,8 @@
     "searchPlaceholder": "Поиск фильмов и сериалов...",
     "clearSearch": "Сбросить поиск",
     "searchModeHint": "Поиск по всему каталогу без фильтров: «{query}»",
+    "loadMore": "Загрузить ещё",
+    "loadingMore": "Загрузка…",
     "emptyCatalog": "По текущим фильтрам ничего не найдено.",
     "retry": "Попробовать снова",
     "partialCatalog": "Показана часть релизов. Некоторые данные временно недоступны.",
