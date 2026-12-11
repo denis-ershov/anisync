@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-11 (feat/anime-aired-episodes-and-discover-search: вышедшие серии в расписании аниме и свободный поиск в каталоге релизов)
+
+**Файлы:**
+- `apps/web/src/lib/types.ts`
+- `apps/web/src/lib/anime-episodes.ts`
+- `apps/web/src/lib/integrations/providers.ts`
+- `apps/web/src/components/schedule-view.tsx`
+- `apps/web/src/components/anime-card.tsx`
+- `apps/web/src/components/anime-detail-modal.tsx`
+- `apps/web/src/lib/integrations/tmdb/client.ts`
+- `apps/web/src/modules/releases/api.ts`
+- `apps/web/src/modules/releases/hooks.ts`
+- `apps/web/src/components/releases/releases-discover-view.tsx`
+- `apps/web/messages/ru.json`, `apps/web/messages/en.json`
+- `apps/web/tests/anime-episodes-and-discover-search.test.ts`
+- `docs/CHANGELOG.md`
+
+**Причины:** на странице расписания аниме и в модалке подробностей не отображалось число уже вышедших серий, из-за чего можно было отмечать просмотр наперёд; поиск в `/ru/releases/discover` отфильтровывал часть жанров (мультфильмы, документалки и т.д.) и дублировал строку поиска на мобильных устройствах.
+
+**Изменения:**
+1. Добавлено поле `episodesAired` в тип `Anime`, вычисление вышедших серий в AniList-провайдере (`nextAiringEpisode.episode - 1`) и общий хелпер `resolveAiredEpisodesCount` / `getAnimeEpisodeWatchState`.
+2. В `ScheduleView`, `AnimeCard` и `AnimeDetailModal` выведено количество вышедших серий, двойной прогресс-бар (вышедшие + просмотренные серии), индикатор доступных новых серий (`+N`) и предупреждение при отметке наперёд.
+3. В `searchContent` (`tmdb/client.ts`) снято ограничение `isAllowedCatalogGenreIds`, чтобы поиск в `/ru/releases/discover` работал отдельным запросом без фильтрации жанров и категорий; добавлена отмена устаревших запросов через `AbortSignal`.
+4. В `ReleasesDiscoverView` устранён дубль строки поиска на мобильных, добавлена кнопка очистки, немедленный поиск по Enter и кнопка повтора при ошибке поиска.
+5. Добавлены unit-тесты в `tests/anime-episodes-and-discover-search.test.ts`.
+
+**Миграции и совместимость:** миграции БД не требуются (`episodes_aired` уже присутствует в `anime_catalog`). Breaking changes нет.
+
+**Откат:** откатить релиз `web`.
+
 ## 2026-11-30 (feat/torrents-episodes-and-selective-refresh: прогресс вышедших серий и исправление выборочного обновления метаданных)
 
 **Файлы:**

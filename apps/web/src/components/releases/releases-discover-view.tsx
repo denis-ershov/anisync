@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, List, Search, SlidersHorizontal } from 'lucide-react';
+import { LayoutGrid, List, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { ReleaseContentCard } from '@/components/releases/release-content-card';
@@ -156,6 +156,8 @@ export function ReleasesDiscoverView() {
     data: searchResults,
     isLoading: searchLoading,
     error: searchError,
+    refetch: refetchSearch,
+    isFetching: searchFetching,
   } = useReleaseSearch(lang, debouncedQuery);
   const {
     data: catalog,
@@ -232,89 +234,140 @@ export function ReleasesDiscoverView() {
     setPage(1);
   };
 
+  const handleClearSearch = () => {
+    setQuery('');
+    setDebouncedQuery('');
+    setPage(1);
+  };
+
+  const handleSearchSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    setDebouncedQuery(query.trim());
+    setPage(1);
+  };
+
   return (
     <div className="container space-y-4 px-4 py-4">
       <div className="space-y-3">
-        <div className="flex gap-2 md:hidden">
-          <div className="relative min-w-0 flex-1">
+        <div
+          className={cn(
+            'flex items-center gap-2',
+            !isSearchMode && 'md:grid md:grid-cols-[1fr_auto_auto_auto] md:gap-3'
+          )}
+        >
+          <form onSubmit={handleSearchSubmit} className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t('searchPlaceholder')}
-              className="min-h-11 pl-9"
+              className="min-h-11 pl-9 pr-10"
+              aria-label={t('searchPlaceholder')}
             />
-          </div>
-          {!isSearchMode ? (
-            <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
-              <SheetTrigger asChild>
-                <Button type="button" variant="outline" className="min-h-11 shrink-0" aria-label={t('filters.open')}>
-                  <SlidersHorizontal className="h-4 w-4" />
-                </Button>
-              </SheetTrigger>
-              <SheetContent side="bottom" className="rounded-t-2xl pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-                <SheetHeader className="text-left">
-                  <SheetTitle>{t('filters.title')}</SheetTitle>
-                  <SheetDescription>{t('filters.description')}</SheetDescription>
-                </SheetHeader>
-                <div className="mt-4 space-y-3">
-                  <CatalogFilters
-                    layout="stacked"
-                    type={type}
-                    sort={sort}
-                    genreId={genreId}
-                    genres={genres}
-                    onTypeChange={setType}
-                    onSortChange={setSort}
-                    onGenreChange={setGenreId}
-                  />
-                  <Button type="button" className="min-h-11 w-full" onClick={() => setFiltersOpen(false)}>
-                    {t('filters.apply')}
-                  </Button>
-                </div>
-              </SheetContent>
-            </Sheet>
-          ) : null}
-        </div>
+            {query.length > 0 ? (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                aria-label={t('clearSearch')}
+                className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            ) : null}
+          </form>
 
-        <div className={cn('gap-3', isSearchMode ? 'flex' : 'hidden md:grid md:grid-cols-[1fr_auto_auto_auto]')}>
-          <div className={cn('relative', !isSearchMode && 'hidden md:block')}>
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('searchPlaceholder')}
-              className="min-h-11 pl-9"
-            />
-          </div>
           {!isSearchMode ? (
-            <CatalogFilters
-              layout="inline"
-              type={type}
-              sort={sort}
-              genreId={genreId}
-              genres={genres}
-              onTypeChange={setType}
-              onSortChange={setSort}
-              onGenreChange={setGenreId}
-            />
+            <>
+              <div className="md:hidden">
+                <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
+                  <SheetTrigger asChild>
+                    <Button type="button" variant="outline" className="min-h-11 shrink-0" aria-label={t('filters.open')}>
+                      <SlidersHorizontal className="h-4 w-4" />
+                    </Button>
+                  </SheetTrigger>
+                  <SheetContent side="bottom" className="rounded-t-2xl pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+                    <SheetHeader className="text-left">
+                      <SheetTitle>{t('filters.title')}</SheetTitle>
+                      <SheetDescription>{t('filters.description')}</SheetDescription>
+                    </SheetHeader>
+                    <div className="mt-4 space-y-3">
+                      <CatalogFilters
+                        layout="stacked"
+                        type={type}
+                        sort={sort}
+                        genreId={genreId}
+                        genres={genres}
+                        onTypeChange={setType}
+                        onSortChange={setSort}
+                        onGenreChange={setGenreId}
+                      />
+                      <Button type="button" className="min-h-11 w-full" onClick={() => setFiltersOpen(false)}>
+                        {t('filters.apply')}
+                      </Button>
+                    </div>
+                  </SheetContent>
+                </Sheet>
+              </div>
+              <div className="hidden md:contents">
+                <CatalogFilters
+                  layout="inline"
+                  type={type}
+                  sort={sort}
+                  genreId={genreId}
+                  genres={genres}
+                  onTypeChange={setType}
+                  onSortChange={setSort}
+                  onGenreChange={setGenreId}
+                />
+              </div>
+            </>
           ) : null}
         </div>
       </div>
 
-      <div className="flex justify-end gap-1" role="group" aria-label={t('view.label')}>
-        <Button type="button" size="icon" variant={layout === 'grid' ? 'secondary' : 'ghost'} onClick={() => setLayout('grid')} aria-label={t('view.grid')}>
-          <LayoutGrid className="size-4" />
-        </Button>
-        <Button type="button" size="icon" variant={layout === 'list' ? 'secondary' : 'ghost'} onClick={() => setLayout('list')} aria-label={t('view.list')}>
-          <List className="size-4" />
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {isSearchMode ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>
+              {t('searchModeHint', { query: debouncedQuery })}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={handleClearSearch}
+            >
+              {t('clearSearch')}
+            </Button>
+          </div>
+        ) : (
+          <span />
+        )}
+        <div className="flex justify-end gap-1" role="group" aria-label={t('view.label')}>
+          <Button type="button" size="icon" variant={layout === 'grid' ? 'secondary' : 'ghost'} onClick={() => setLayout('grid')} aria-label={t('view.grid')}>
+            <LayoutGrid className="size-4" />
+          </Button>
+          <Button type="button" size="icon" variant={layout === 'list' ? 'secondary' : 'ghost'} onClick={() => setLayout('list')} aria-label={t('view.list')}>
+            <List className="size-4" />
+          </Button>
+        </div>
       </div>
 
       {errorMessage ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 p-4">
           <p className="min-w-0 flex-1 text-sm text-destructive">{errorMessage}</p>
-          {catalogError && !isSearchMode ? (
+          {isSearchMode && searchError ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={searchFetching}
+              onClick={() => void refetchSearch()}
+            >
+              {t('retry')}
+            </Button>
+          ) : catalogError && !isSearchMode ? (
             <Button type="button" variant="outline" className="min-h-11" disabled={catalogFetching}
               onClick={() => void refetchCatalog()}>
               {t('retry')}

@@ -146,6 +146,7 @@ export type Anime = {
   genres: Genre[];
   watchedEpisodes: number;
   totalEpisodes: number;
+  episodesAired?: number | null;
   shortDescription: string;
   fullSynopsis: string;
   nextEpisodeDate: string | null;

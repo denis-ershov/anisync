@@ -1109,7 +1109,7 @@ const aniListProvider: ProviderAdapter = {
                 seasonYear
                 startDate { year month day }
                 coverImage { extraLarge large medium }
-                nextAiringEpisode { airingAt }
+                nextAiringEpisode { airingAt episode }
                 genres
                 studios(isMain: true) {
                   nodes { id name }
@@ -1162,7 +1162,12 @@ const aniListProvider: ProviderAdapter = {
       score: entry.media.averageScore ? Number(entry.media.averageScore) / 10 : null,
       status: entry.media.status || null,
       episodes: entry.media.episodes ?? null,
-      episodesAired: null,
+      episodesAired:
+        entry.media.nextAiringEpisode?.episode > 0
+          ? Math.max(0, Number(entry.media.nextAiringEpisode.episode) - 1)
+          : entry.media.status === 'FINISHED' && entry.media.episodes
+            ? entry.media.episodes
+            : null,
       duration: entry.media.duration ?? null,
       airedOn: entry.media.startDate?.year
         ? `${entry.media.startDate.year}-${String(entry.media.startDate.month || 1).padStart(2, '0')}-${String(entry.media.startDate.day || 1).padStart(2, '0')}`
@@ -1215,7 +1220,7 @@ const aniListProvider: ProviderAdapter = {
             seasonYear
             startDate { year month day }
             coverImage { extraLarge large medium }
-            nextAiringEpisode { airingAt }
+            nextAiringEpisode { airingAt episode }
             genres
             studios(isMain: true) {
               nodes { id name }
@@ -1256,7 +1261,12 @@ const aniListProvider: ProviderAdapter = {
       score: media.averageScore ? Number(media.averageScore) / 10 : null,
       status: media.status || null,
       episodes: media.episodes ?? null,
-      episodesAired: null,
+      episodesAired:
+        media.nextAiringEpisode?.episode > 0
+          ? Math.max(0, Number(media.nextAiringEpisode.episode) - 1)
+          : media.status === 'FINISHED' && media.episodes
+            ? media.episodes
+            : null,
       duration: media.duration ?? null,
       airedOn: media.startDate?.year
         ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}`
@@ -1345,7 +1355,12 @@ const aniListProvider: ProviderAdapter = {
       score: media.averageScore ? Number(media.averageScore) / 10 : null,
       status: media.status || null,
       episodes: media.episodes ?? null,
-      episodesAired: null,
+      episodesAired:
+        media.nextAiringEpisode?.episode > 0
+          ? Math.max(0, Number(media.nextAiringEpisode.episode) - 1)
+          : media.status === 'FINISHED' && media.episodes
+            ? media.episodes
+            : null,
       duration: media.duration ?? null,
       airedOn: media.startDate?.year
         ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}`

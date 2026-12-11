@@ -510,6 +510,7 @@ export function ScheduleView() {
             genres: anime.genres?.map(g => ({ id: parseInt(g.id), name: g.name })) || [],
             watchedEpisodes: anime.watched_episodes,
             totalEpisodes: anime.episodes,
+            episodesAired: anime.episodes_aired,
             shortDescription: anime.description?.substring(0, 150) || '',
             fullSynopsis: anime.description || '',
             nextEpisodeDate: anime.next_episode_date,

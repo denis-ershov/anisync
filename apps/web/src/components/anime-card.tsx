@@ -8,7 +8,9 @@ import { useEffect, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 
 import type { Anime } from "@/lib/types";
+import { getAnimeEpisodeWatchState, resolveAiredEpisodesCount } from "@/lib/anime-episodes";
 import { formatNextEpisodeShort } from "@/lib/timezone";
+import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,9 +63,15 @@ export function AnimeCard({ anime, onRemoved }: AnimeCardProps) {
 
   // Show "?" if total episodes is unknown (0 or null)
   const totalEpisodesDisplay = anime.totalEpisodes > 0 ? anime.totalEpisodes : '?';
+  const airedEpisodes = resolveAiredEpisodesCount(anime);
+  const { unwatchedAired, aheadOfAired } = getAnimeEpisodeWatchState(watchedEpisodes, airedEpisodes);
   const progressValue = anime.totalEpisodes > 0
-    ? (watchedEpisodes / anime.totalEpisodes) * 100
+    ? Math.min(100, (watchedEpisodes / anime.totalEpisodes) * 100)
     : 0;
+  const airedProgressValue =
+    anime.totalEpisodes > 0 && airedEpisodes != null
+      ? Math.min(100, (airedEpisodes / anime.totalEpisodes) * 100)
+      : null;
   const watchStatusLabel =
     anime.watchStatus === 'not_interested' ? t('notInterested') : t(`watchStatus.${anime.watchStatus}`);
   const syncBadgeLabel =
@@ -360,7 +368,26 @@ export function AnimeCard({ anime, onRemoved }: AnimeCardProps) {
         <CardFooter className="flex-col items-start gap-1.5 p-2 sm:gap-2 sm:p-4">
           <div className="w-full space-y-1.5 sm:space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium sm:text-sm">{watchedEpisodes} / {totalEpisodesDisplay}</span>
+              <div className="min-w-0">
+                <span className="text-xs font-medium sm:text-sm">
+                  {watchedEpisodes} / {totalEpisodesDisplay}
+                </span>
+                {airedEpisodes != null && (
+                  <p
+                    className={cn(
+                      'text-[11px] leading-tight',
+                      aheadOfAired
+                        ? 'font-medium text-amber-600 dark:text-amber-400'
+                        : unwatchedAired > 0
+                          ? 'font-medium text-sky-600 dark:text-sky-400'
+                          : 'text-muted-foreground'
+                    )}
+                  >
+                    {t('airedEpisodes', { count: airedEpisodes })}
+                    {unwatchedAired > 0 ? ` · +${unwatchedAired}` : ''}
+                  </p>
+                )}
+              </div>
               {anime.userRateId && (
                 <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                   <Button
@@ -386,7 +413,29 @@ export function AnimeCard({ anime, onRemoved }: AnimeCardProps) {
                 </div>
               )}
             </div>
-            <Progress value={progressValue} className="h-1.5" />
+            {airedProgressValue != null ? (
+              <div
+                className="relative h-1.5 w-full overflow-hidden rounded-full bg-secondary"
+                role="progressbar"
+                aria-valuenow={watchedEpisodes}
+                aria-valuemin={0}
+                aria-valuemax={anime.totalEpisodes}
+              >
+                <div
+                  className="absolute inset-y-0 left-0 rounded-full bg-sky-500/35 transition-all"
+                  style={{ width: `${airedProgressValue}%` }}
+                />
+                <div
+                  className={cn(
+                    'absolute inset-y-0 left-0 rounded-full transition-all',
+                    aheadOfAired ? 'bg-amber-500' : 'bg-primary'
+                  )}
+                  style={{ width: `${progressValue}%` }}
+                />
+              </div>
+            ) : (
+              <Progress value={progressValue} className="h-1.5" />
+            )}
           </div>
 
           {timeUntilNext && (

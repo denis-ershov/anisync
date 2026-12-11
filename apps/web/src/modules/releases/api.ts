@@ -56,10 +56,11 @@ export async function fetchReleaseGenres(lang: string) {
   return parseJson<ReleaseGenre[]>(response);
 }
 
-export async function searchReleaseContent(lang: string, query: string) {
+export async function searchReleaseContent(lang: string, query: string, signal?: AbortSignal) {
   const search = new URLSearchParams({ lang, query });
   const response = await fetch(`/api/releases/content/search?${search.toString()}`, {
     credentials: 'include',
+    signal,
   });
   return parseJson<ReleaseCatalogItem[]>(response);
 }

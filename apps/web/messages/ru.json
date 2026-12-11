@@ -139,6 +139,7 @@
     "syncQueuedDescription": "Изменение сохранено локально и поставлено в очередь на синхронизацию с сервисом.",
     "syncRetryError": "Не удалось повторно поставить синхронизацию в очередь",
     "nextEp": "След. {time}",
+    "airedEpisodes": "Вышло: {count}",
     "watchStatus": {
       "watching": "Смотрю",
       "planned": "Запланировано",
@@ -209,6 +210,11 @@
     "year": "Год",
     "yourRating": "Ваш рейтинг",
     "episodes": "Эпизоды",
+    "episodesAired": "Вышло серий",
+    "episodesAiredOfTotal": "Вышло {aired} из {total} серий",
+    "episodesAiredOnly": "Вышло серий: {aired}",
+    "unwatchedAired": "Доступно новых: +{count}",
+    "aheadOfAiredWarning": "Отмечено больше, чем вышло ({aired})",
     "notes": "Заметки",
     "notesPlaceholder": "Ваши личные заметки об этом аниме...",
     "onServices": "На сервисах",
@@ -511,6 +517,8 @@
       "watchlist": "Список"
     },
     "searchPlaceholder": "Поиск фильмов и сериалов...",
+    "clearSearch": "Сбросить поиск",
+    "searchModeHint": "Поиск по всему каталогу без фильтров: «{query}»",
     "emptyCatalog": "По текущим фильтрам ничего не найдено.",
     "retry": "Попробовать снова",
     "partialCatalog": "Показана часть релизов. Некоторые данные временно недоступны.",

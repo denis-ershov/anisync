@@ -139,6 +139,7 @@
     "syncQueuedDescription": "The change was saved locally and queued for provider sync.",
     "syncRetryError": "Failed to requeue sync",
     "nextEp": "Next {time}",
+    "airedEpisodes": "Aired: {count}",
     "watchStatus": {
       "watching": "Watching",
       "planned": "Planned",
@@ -209,6 +210,11 @@
     "year": "Year",
     "yourRating": "Your Rating",
     "episodes": "Episodes",
+    "episodesAired": "Aired episodes",
+    "episodesAiredOfTotal": "{aired} of {total} episodes aired",
+    "episodesAiredOnly": "Aired: {aired}",
+    "unwatchedAired": "Available to watch: +{count}",
+    "aheadOfAiredWarning": "Marked ahead of aired episodes ({aired})",
     "notes": "Notes",
     "notesPlaceholder": "Your private notes about this anime...",
     "onServices": "On services",
@@ -511,6 +517,8 @@
       "watchlist": "Watchlist"
     },
     "searchPlaceholder": "Search movies and shows...",
+    "clearSearch": "Clear search",
+    "searchModeHint": "Searching full catalog without filters: “{query}”",
     "emptyCatalog": "No titles found for the current filters.",
     "retry": "Try again",
     "partialCatalog": "Showing some releases. Some data is temporarily unavailable.",

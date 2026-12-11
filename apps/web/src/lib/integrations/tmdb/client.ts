@@ -1151,17 +1151,20 @@ export async function getUpcoming(lang = 'en', options: CatalogOptions = {}, bud
   }
 }
 
-export async function searchContent(query: string, lang = "en") {
-  await ensureGenres();
+export function filterSearchMultiResults(results: TmdbMovie[]): TmdbMovie[] {
+  return results.filter((r) => r.media_type === 'movie' || r.media_type === 'tv');
+}
+
+export async function searchContent(query: string, lang = "en", signal?: AbortSignal) {
+  await ensureGenres(signal);
   const tmdbLang = lang === "ru" ? "ru-RU" : "en-US";
   const result = await get<{ results: TmdbMovie[] }>("/search/multi", {
     query,
     language: tmdbLang,
     include_adult: "false",
-  });
-  const rawItems = result.results
-    .filter(r => r.media_type === "movie" || r.media_type === "tv")
-    .filter(r => isAllowedCatalogGenreIds(r.media_type === "movie" ? "movie" : "show", r.genre_ids))
+  }, signal);
+  // Поиск в каталоге работает отдельным запросом без ограничений фильтрами/исключениями жанров
+  const rawItems = filterSearchMultiResults(result.results)
     .slice(0, 20)
     .map(r => normalizeItem(r, r.media_type === "movie" ? "movie" : "show", lang));
 

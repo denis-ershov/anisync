@@ -67,7 +67,7 @@ export function useReleaseUpcomingCatalog(lang: string, params: UpcomingCatalogP
 export function useReleaseSearch(lang: string, query: string) {
   return useQuery({
     queryKey: releaseQueryKeys.catalog.search(lang, query),
-    queryFn: () => searchReleaseContent(lang, query),
+    queryFn: ({ signal }) => searchReleaseContent(lang, query, signal),
     enabled: query.length > 0,
     ...defaultQueryOptions,
   });
