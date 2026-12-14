@@ -101,3 +101,10 @@ Read-only API для получения списков пользователя 
 1. **Обёртка вместо глобального middleware** — в App Router middleware не измеряет время handler; SLO вешается на route через `withSloRoute`.
 2. **Шаблонные пути** — динамические сегменты агрегируются как `/api/releases/content/[tmdbId]`, а не по конкретным ID.
 3. **In-memory buckets** — подходит для single-instance и dev; для multi-instance в production позже — Redis/Prometheus.
+
+## Изменения интерфейса и данных от 14 декабря 2026
+
+- `PATCH /api/releases/watchlist/{id}` принимает статус или пару `watchedSeason`, `watchedEpisodes`. Сервер проверяет владельца, тип записи и диапазоны. Схемы приведены в [OpenAPI](openapi/releases.yaml).
+- `GET /api/releases/content/imdb` разрешает TMDB ID по запросу авторизованного пользователя и перенаправляет на IMDb.
+- `GET /api/torrents/releases/{imdbId}/download?id=…` возвращает файл доступной раздачи из мониторинга текущего пользователя. При отсутствии совпадения возвращается 404, при сбое индексатора 502.
+- `PUT /api/user/settings` поддерживает флаги `anime`, `releases`, `torrents` внутри `notificationPreferences`. Отсутствие флага сохраняет прежнее поведение. Флаги фильтруют существующие события, сами по себе событий не создают.

@@ -173,6 +173,7 @@ test('список релизов читает сохранённые даты �
   const { ReleaseWatchlistService } = await import('@/lib/services/release-watchlist-service');
   const { MovieDigitalReleaseDateService } = await import('@/lib/services/movie-digital-release-date-service');
   const entry: ReleaseWatchlistEntry = {
+    watchedSeason: null, watchedEpisodes: 0,
     id: 1, userId: 7, tmdbId: 603, type: 'movie', title: 'Матрица', titleRu: 'Матрица',
     status: 'plan', rating: 8, popularity: 100, posterPath: '/poster.jpg', genre: null, genreRu: null,
     year: 1999, releaseDate: '1999-09-21', nextEpisodeSeason: null, nextEpisodeNumber: null,

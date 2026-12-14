@@ -49,6 +49,9 @@ export default function NotificationsSettingsPage() {
         email: np.email ?? false,
         telegramChatId: np.telegramChatId ?? '',
         telegramStyle: np.telegramStyle ?? 'standard',
+        anime: np.anime ?? true,
+        releases: np.releases ?? true,
+        torrents: np.torrents ?? true,
         telegramShowMedia: np.telegramShowMedia ?? true,
         telegramShowDescription: np.telegramShowDescription ?? true,
       });
@@ -76,6 +79,9 @@ export default function NotificationsSettingsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           notificationPreferences: {
+            anime: prefs.anime ?? true,
+            releases: prefs.releases ?? true,
+            torrents: prefs.torrents ?? true,
             inApp: prefs.inApp ?? true,
             telegram: Boolean(prefs.telegram && chatId),
             email: prefs.email ?? false,
@@ -99,6 +105,9 @@ export default function NotificationsSettingsPage() {
         email: np.email ?? false,
         telegramChatId: np.telegramChatId ?? '',
         telegramStyle: np.telegramStyle ?? 'standard',
+        anime: np.anime ?? true,
+        releases: np.releases ?? true,
+        torrents: np.torrents ?? true,
         telegramShowMedia: np.telegramShowMedia ?? true,
         telegramShowDescription: np.telegramShowDescription ?? true,
       });
@@ -119,7 +128,9 @@ export default function NotificationsSettingsPage() {
   }
 
   if (isLoading) {
-    return <p className="text-muted-foreground">{t('loading')}</p>;
+    return <div role="status" aria-label={t('loading')} className="space-y-4">
+      {[1, 2, 3].map(key => <div key={key} className="h-32 rounded-md bg-muted motion-safe:animate-pulse" />)}
+    </div>;
   }
 
   return (
@@ -175,6 +186,16 @@ export default function NotificationsSettingsPage() {
             <p className="text-sm text-muted-foreground">{t('telegramChatIdHint')}</p>
           </div>
 
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-bold">{locale === 'ru' ? 'Типы событий' : 'Event types'}</legend>
+            {(['anime','releases','torrents'] as const).map((key,i) => (
+              <div key={key} className="flex min-h-11 items-center justify-between">
+                <Label htmlFor={'event-'+key}>{(locale === 'ru' ? ['Аниме','Релизы','Торренты'] : ['Anime','Releases','Torrents'])[i]}</Label>
+                <Switch id={'event-'+key} checked={prefs[key] !== false}
+                  onCheckedChange={checked => setPrefs(prev => ({ ...prev, [key]: checked }))} />
+              </div>
+            ))}
+          </fieldset>
           <div className="space-y-4 rounded-[var(--radius-panel)] border border-border bg-muted/30 p-4">
             <div className="space-y-2">
               <Label htmlFor="telegram-style">

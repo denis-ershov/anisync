@@ -721,7 +721,10 @@ export class TorrentLocalStore {
       .where(and(eq(torrentWatchlist.id, itemId), eq(torrentWatchlist.userId, userId)));
   }
 
-  static async listReleases(imdbId: string): Promise<TorrentReleaseItem[]> {
+  static async listReleases(userId: number, imdbId: string): Promise<TorrentReleaseItem[]> {
+    const [owned] = await db.select({ id: torrentWatchlist.id }).from(torrentWatchlist)
+      .where(and(eq(torrentWatchlist.userId, userId), eq(torrentWatchlist.imdbId, imdbId))).limit(1);
+    if (!owned) return [];
     const rows = await db
       .select()
       .from(torrentReleases)
@@ -730,6 +733,8 @@ export class TorrentLocalStore {
       .limit(50);
 
     return rows.map((row) => ({
+      id: row.id,
+      magnet: /^(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(row.infoHash) ? 'magnet:?xt=urn:btih:' + row.infoHash : null,
       title: row.title ?? '',
       quality: row.quality,
       size: row.size != null ? String(row.size) : null,

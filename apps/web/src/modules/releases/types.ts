@@ -1,5 +1,5 @@
 export type ReleaseContentType = 'movie' | 'show';
-export type ReleaseWatchlistStatus = 'watching' | 'plan' | 'watched';
+export type ReleaseWatchlistStatus = 'watching' | 'plan' | 'watched' | 'on_hold';
 
 export type ReleaseCatalogItem = {
   tmdbId: number;
@@ -8,6 +8,8 @@ export type ReleaseCatalogItem = {
   titleRu: string | null;
   originalTitle?: string | null;
   imdbId?: string | null;
+  watchedSeason?: number | null;
+  watchedEpisodes?: number;
   rating: number;
   popularity: number;
   posterPath: string | null;
@@ -46,6 +48,8 @@ export type ReleaseWatchlistItem = {
   type: ReleaseContentType;
   title: string;
   titleRu: string | null;
+  watchedEpisodes?: number;
+  watchedSeason?: number | null;
   status: ReleaseWatchlistStatus;
   rating: number | null;
   popularity: number | null;
@@ -65,6 +69,7 @@ export type ReleaseWatchlistStats = {
   watching: number;
   plan: number;
   watched: number;
+  on_hold?: number;
   movies: number;
   shows: number;
 };

@@ -137,3 +137,7 @@ flowchart LR
 
 - [PLATFORM_ARCHITECTURE.md](PLATFORM_ARCHITECTURE.md)
 - [GREENFIELD.md](GREENFIELD.md)
+
+## Изменения интерфейса и данных от 14 декабря 2026
+
+Миграция `0014_release_progress.sql` добавляет в `release_watchlist_entries` два целочисленных поля. `watched_season` допускает NULL до первого сохранения, `watched_episodes` имеет начальное значение 0. Хранится последняя отметка пользователя для сериала. Обновление дат выхода не меняет отметку. Статус `on_hold` хранится в существующей текстовой колонке. Настройки событий используют существующий JSON уведомлений.

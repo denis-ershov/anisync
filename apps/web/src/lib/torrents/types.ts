@@ -56,6 +56,8 @@ export type TorrentWatchlistItem = TorrentWatchlistPreferences & {
 };
 
 export type TorrentReleaseItem = {
+  id?: number;
+  magnet?: string | null;
   title: string;
   quality: string | null;
   size: string | null;

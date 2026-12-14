@@ -12,6 +12,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { searchReleaseContent } from '@/lib/releases/api';
+import { isClientFeatureEnabled } from '@/lib/feature-flags';
 import { useRouter } from '@/navigation';
 
 type SearchHit = {
@@ -62,13 +64,7 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
             return (await r.json()) as { results?: Array<Record<string, unknown>> };
           },
         ),
-        fetch(
-          `/api/releases/content/search?q=${encodeURIComponent(term)}&lang=${lang}&page=1`,
-          { credentials: 'include' },
-        ).then(async (r) => {
-          if (!r.ok) throw new Error('releases search failed');
-          return (await r.json()) as { items?: Array<Record<string, unknown>> };
-        }),
+        isClientFeatureEnabled('releases') ? searchReleaseContent(lang, term) : Promise.resolve({ items: [] }),
       ]);
 
       if (seq !== seqRef.current) return;
@@ -87,12 +83,12 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
             kind: 'anime',
             title,
             subtitle: episodes > 0 ? `${watched} / ${episodes}` : String(item.studio ?? ''),
-            posterUrl: typeof item.image === 'string' ? item.image : null,
+            posterUrl: typeof item.cover_image === 'string' ? item.cover_image : null,
             rating:
               typeof item.rating === 'number' && item.rating > 0
                 ? item.rating.toFixed(1)
                 : null,
-            href: `/anime?search=${encodeURIComponent(title)}`,
+            href: `/anime?search=${encodeURIComponent(title)}&entry=${Number(item.id)}`,
           });
         }
       } else {
@@ -119,7 +115,7 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
               typeof item.rating === 'number' && item.rating > 0
                 ? item.rating.toFixed(1)
                 : null,
-            href: `/releases/discover?q=${encodeURIComponent(term)}`,
+            href: `/releases/discover?q=${encodeURIComponent(term)}&selected=${encodeURIComponent(String(item.type) + ":" + String(item.tmdbId))}`,
           });
         }
       } else {
@@ -135,6 +131,7 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
 
   useEffect(() => {
     if (!open) {
+      seqRef.current += 1;
       setQuery('');
       setHits([]);
       setDegraded(false);

@@ -2,7 +2,7 @@ export type UpcomingCatalogParams = {
   page?: number;
   pageSize?: number;
   type?: 'all' | 'movie' | 'show';
-  sort?: 'popularity' | 'releaseDate' | 'rating';
+  sort?: 'popularity' | 'releaseDate' | 'rating' | 'title';
   genreId?: number | null;
 };
 

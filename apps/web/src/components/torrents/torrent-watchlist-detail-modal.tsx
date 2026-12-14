@@ -72,6 +72,25 @@ export function TorrentWatchlistDetailModal({
   const { toast } = useToast();
 
   const [internalOpen, setInternalOpen] = useState(false);
+  const [downloading, setDownloading] = useState<number | null>(null);
+  const downloadTorrent = async (id: number) => {
+    setDownloading(id);
+    try {
+      const result = await fetch('/api/torrents/releases/' + item.imdbId + '/download?id=' + id);
+      if (!result.ok || !result.headers.get('content-type')?.includes('application/x-bittorrent')) {
+        throw new Error('Файл недоступен');
+      }
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await result.blob());
+      link.download = 'release-' + id + '.torrent';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch {
+      toast({ title: locale === 'ru' ? 'Файл раздачи недоступен' : 'Torrent file unavailable', variant: 'destructive' });
+    } finally {
+      setDownloading(null);
+    }
+  };
   const [releasesPage, setReleasesPage] = useState(1);
 
   const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
@@ -429,6 +448,11 @@ export function TorrentWatchlistDetailModal({
               {pagedReleases.map((rel, idx) => (
                 <div key={`${rel.title}-${idx}`} className="py-3 first:pt-0 last:pb-0">
                   <p className="break-words text-sm font-bold text-foreground">{rel.title}</p>
+                  <div className="flex flex-wrap gap-3 text-sm font-bold text-[var(--iris)]">
+                    {rel.magnet && <a className="inline-flex min-h-11 items-center" href={rel.magnet}>Magnet ↗</a>}
+                    {rel.id && <button type="button" className="min-h-11 disabled:opacity-60" disabled={downloading !== null}
+                      onClick={() => rel.id && void downloadTorrent(rel.id)}>{downloading === rel.id ? '…' : '.torrent ↓'}</button>}
+                  </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {[
                       rel.quality,

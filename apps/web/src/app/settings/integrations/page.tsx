@@ -405,7 +405,7 @@ export default function IntegrationsPage() {
 
         <div className="flex flex-wrap items-center gap-2.5 pt-1">
           <Button
-            className="min-h-11 font-bold"
+            className="h-auto min-h-11 max-w-full whitespace-normal py-2 font-bold"
             onClick={handleManualSync}
             disabled={integrations.length === 0 || isSyncing}
           >
@@ -414,7 +414,7 @@ export default function IntegrationsPage() {
           </Button>
           <Button
             variant="secondary"
-            className="min-h-11 font-bold"
+            className="h-auto min-h-11 max-w-full whitespace-normal py-2 font-bold"
             onClick={handleCatalogSync}
             disabled={!canCatalogSync || isSyncing}
           >

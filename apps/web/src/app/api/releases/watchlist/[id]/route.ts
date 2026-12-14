@@ -17,13 +17,22 @@ async function patchHandler(request: NextRequest, context: SloRouteContext) {
 
   const { id: idRaw } = await context.params;
   const id = Number(idRaw);
-  if (!Number.isFinite(id)) {
+  if (!Number.isSafeInteger(id) || id < 1) {
     return NextResponse.json({ error: 'Invalid parameters' }, { status: 400 });
   }
 
   try {
     const body = await request.json();
-    if (!body || (body.status !== 'watching' && body.status !== 'plan' && body.status !== 'watched')) {
+    if (body && ('watchedEpisodes' in Object(body) || 'watchedSeason' in Object(body))) {
+      const { watchedSeason, watchedEpisodes } = body;
+      if (body.status !== undefined || !Number.isInteger(watchedSeason) || watchedSeason < 1 || watchedSeason > 999 ||
+          !Number.isInteger(watchedEpisodes) || watchedEpisodes < 0 || watchedEpisodes > 99999) {
+        return NextResponse.json({ error: 'Invalid progress' }, { status: 400 });
+      }
+      const updated = await ReleaseWatchlistService.updateProgress(userId, id, watchedSeason, watchedEpisodes);
+      return updated ? NextResponse.json(updated) : NextResponse.json({ error: 'Item not found' }, { status: 404 });
+    }
+    if (!body || (body.status !== 'watching' && body.status !== 'plan' && body.status !== 'watched' && body.status !== 'on_hold')) {
       return NextResponse.json({ error: 'Invalid parameters' }, { status: 400 });
     }
 
@@ -53,7 +62,7 @@ async function deleteHandler(request: NextRequest, context: SloRouteContext) {
 
   const { id: idRaw } = await context.params;
   const id = Number(idRaw);
-  if (!Number.isFinite(id)) {
+  if (!Number.isSafeInteger(id) || id < 1) {
     return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   }
 

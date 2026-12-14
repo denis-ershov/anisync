@@ -32,7 +32,7 @@ const ALLOWED_ANIME_STATUSES = new Set<LibraryStatus>([
 
 const DEFAULT_ANIME_STATUSES: LibraryStatus[] = ['watching', 'planned'];
 
-const ALLOWED_RELEASE_STATUSES = new Set<ReleaseWatchlistStatus>(['watching', 'plan', 'watched']);
+const ALLOWED_RELEASE_STATUSES = new Set<ReleaseWatchlistStatus>(['watching', 'plan', 'watched', 'on_hold']);
 const DEFAULT_RELEASE_STATUSES: ReleaseWatchlistStatus[] = ['watching', 'plan'];
 
 /** Проверяет, что строка является валидной календарной датой YYYY-MM-DD. */
@@ -195,7 +195,7 @@ export function parseReleaseStatuses(raw: string | null): ParseResult<ReleaseWat
     if (!ALLOWED_RELEASE_STATUSES.has(normalized)) {
       return {
         ok: false,
-        error: `Invalid release status: ${token}. Allowed: watching, plan, watched`,
+        error: `Invalid release status: ${token}. Allowed: watching, plan, watched, on_hold`,
       };
     }
     if (!parsed.includes(normalized)) {

@@ -1,8 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -10,6 +14,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useRouter } from '@/navigation';
 
 export default function AccountPage() {
+  const locale = useLocale();
   const t = useTranslations('SettingsAccount');
   const { toast } = useToast();
   const router = useRouter();
@@ -54,6 +59,7 @@ export default function AccountPage() {
   };
 
   const handleDeleteAccount = async () => {
+    if (!deletePassword || isSubmitting) return;
     setIsSubmitting(true);
     try {
       const response = await fetch('/api/user/account', {
@@ -148,14 +154,26 @@ export default function AccountPage() {
           />
         </div>
 
-        <Button
-          variant="destructive"
-          className="min-h-11 font-bold"
-          disabled={isSubmitting}
-          onClick={handleDeleteAccount}
-        >
-          {t('DeleteAccount.deleteButton')}
-        </Button>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="destructive" className="min-h-11 font-bold" disabled={!deletePassword || isSubmitting}>
+              {t('DeleteAccount.deleteButton')}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t('DeleteAccount.title')}?</AlertDialogTitle>
+              <AlertDialogDescription>{t('DeleteAccount.description')}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="min-h-11">{locale === 'ru' ? 'Отмена' : 'Cancel'}</AlertDialogCancel>
+              <AlertDialogAction className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                disabled={!deletePassword || isSubmitting} onClick={handleDeleteAccount}>
+                {t('DeleteAccount.deleteButton')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </section>
     </div>
   );

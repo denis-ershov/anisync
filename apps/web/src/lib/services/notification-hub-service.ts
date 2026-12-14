@@ -1,6 +1,6 @@
 import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 
-import { db, notifications, type NotificationModule, type NotificationChannel } from '@/lib/db';
+import { db, notifications, userSettings, type NotificationModule, type NotificationChannel } from '@/lib/db';
 
 export type CreateNotificationInput = {
   userId: number;
@@ -20,6 +20,11 @@ export type ListNotificationsOptions = {
 
 export class NotificationHubService {
   static async create(input: CreateNotificationInput) {
+    const [settings] = await db.select({ prefs: userSettings.notificationPreferences })
+      .from(userSettings).where(eq(userSettings.userId, input.userId)).limit(1);
+    const moduleName = input.module ?? 'anime';
+    if (moduleName !== 'platform' && settings?.prefs[moduleName] === false) return null;
+    if ((input.channel ?? 'in_app') === 'in_app' && settings?.prefs.inApp === false) return null;
     const [notification] = await db
       .insert(notifications)
       .values({

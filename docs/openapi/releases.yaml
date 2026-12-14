@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AniSync Releases API
-  version: 0.2.1
+  version: 0.3.0
   description: >
     Releases module — multi-source catalog (TMDB + TVmaze + optional Trakt)
     and personal watchlist with digital/episode schedule dates
@@ -25,7 +25,7 @@ paths:
       operationId: getHealthSlo
       tags: [health]
       summary: API SLO snapshot (in-memory p50/p95/p99)
-      description: Requires health secret in production (`Authorization: Bearer` or `x-health-secret`).
+      description: "В production нужен секрет проверки состояния в заголовке Authorization или x-health-secret."
       responses:
         "200":
           description: Healthy with latency metrics for tracked routes
@@ -104,7 +104,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [popularity, releaseDate, rating]
+            enum: [popularity, releaseDate, rating, title]
             default: popularity
         - name: genreId
           in: query
@@ -192,6 +192,28 @@ paths:
         "502":
           description: TMDB error
 
+  /releases/content/imdb:
+    get:
+      operationId: redirectToImdb
+      tags: [releases-content]
+      summary: Открыть страницу IMDb или поиск по названию
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: type, in: query, required: true, schema: { type: string, enum: [movie, show] } }
+        - { name: title, in: query, schema: { type: string } }
+      responses:
+        "307":
+          description: Перенаправление на IMDb
+        "400":
+          description: Неверный идентификатор или тип
+        "401":
+          description: Требуется вход
+        "503":
+          description: Модуль отключён
+
   /releases/watchlist:
     get:
       operationId: getReleaseWatchlist
@@ -256,7 +278,7 @@ paths:
     patch:
       operationId: updateReleaseWatchlistItem
       tags: [releases-watchlist]
-      summary: Update watchlist item status
+      summary: Изменение статуса либо прогресса сериала
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -481,11 +503,15 @@ components:
           type: string
         status:
           type: string
-          enum: [watching, plan, watched]
+          enum: [watching, plan, watched, on_hold]
         releaseDate:
           type: ["string", "null"]
         nextEpisodeDate:
           type: ["string", "null"]
+        watchedSeason:
+          type: [integer, "null"]
+        watchedEpisodes:
+          type: integer
         addedAt:
           type: string
       required: [id, tmdbId, type, title, status, addedAt]
@@ -500,7 +526,7 @@ components:
           enum: [movie, show]
         status:
           type: string
-          enum: [watching, plan, watched]
+          enum: [watching, plan, watched, on_hold]
         title:
           type: string
       required: [tmdbId, type, status, title]
@@ -510,8 +536,22 @@ components:
       properties:
         status:
           type: string
-          enum: [watching, plan, watched]
-      required: [status]
+          enum: [watching, plan, watched, on_hold]
+        watchedSeason:
+          type: integer
+          minimum: 1
+          maximum: 999
+        watchedEpisodes:
+          type: integer
+          minimum: 0
+          maximum: 99999
+      oneOf:
+        - required: [status]
+          not:
+            anyOf:
+              - required: [watchedSeason]
+              - required: [watchedEpisodes]
+        - required: [watchedSeason, watchedEpisodes]
 
     WatchlistStats:
       type: object
@@ -524,11 +564,13 @@ components:
           type: integer
         watched:
           type: integer
+        on_hold:
+          type: integer
         movies:
           type: integer
         shows:
           type: integer
-      required: [total, watching, plan, watched, movies, shows]
+      required: [total, watching, plan, watched, on_hold, movies, shows]
 
     LoginBody:
       type: object

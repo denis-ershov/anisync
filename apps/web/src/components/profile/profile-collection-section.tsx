@@ -6,6 +6,14 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Snowflake, Star } from 'lucide-react';
 import { useLocale } from 'next-intl';
 
+import { useMarkEpisode } from '@/hooks/use-mark-episode';
+import { Button } from '@/components/ui/button';
+import { ReleaseScope } from '@/components/releases/release-scope';
+import { useReleasesModule } from '@/components/releases/releases-module-context';
+import { ReleaseContentCard } from '@/components/releases/release-content-card';
+import { useReleaseWatchlist, useUpdateReleaseWatchlistItem } from '@/lib/releases/hooks';
+import { watchlistItemToCatalogItem } from '@/lib/releases/utils';
+import { isClientFeatureEnabled } from '@/lib/feature-flags';
 import { AnimeDetailModal } from '@/components/anime-detail-modal';
 import {
   EpisodeProgressMeter,
@@ -40,8 +48,16 @@ const SEASON_LABELS_EN = {
 } as const;
 
 export function ProfileCollectionSection() {
+  return <ReleaseScope><ProfileCollection /></ReleaseScope>;
+}
+
+function ProfileCollection() {
+  const { handleMarkEpisode, markingId } = useMarkEpisode();
+  const { openDetail } = useReleasesModule();
   const locale = useLocale();
   const isRu = locale === 'ru';
+  const releases = useReleaseWatchlist(isRu ? 'ru' : 'en', isClientFeatureEnabled('releases'));
+  const update = useUpdateReleaseWatchlistItem();
   const [filter, setFilter] = useState<CollectionFilter>('all');
   const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
   const [selectedAnime, setSelectedAnime] = useState<Anime | null>(null);
@@ -49,10 +65,10 @@ export function ProfileCollectionSection() {
   const animeQuery = useQuery<Anime[]>({
     queryKey: ['profile', 'collection'],
     queryFn: async () => {
-      const res = await fetch('/api/user/anime', { credentials: 'include' });
+      const res = await fetch('/api/user/library', { credentials: 'include' });
       if (!res.ok) throw new Error('Failed to load collection');
       const data = await res.json();
-      return mapLibraryResponseToAnimeList(data);
+      return mapLibraryResponseToAnimeList(data.entries);
     },
     staleTime: 60_000,
   });
@@ -67,8 +83,13 @@ export function ProfileCollectionSection() {
       else if (item.watchStatus === 'completed') map.completed += 1;
       else if (item.watchStatus === 'on_hold') map.on_hold += 1;
     }
+    for (const release of releases.data ?? []) {
+      map.all += 1;
+      const key = release.status === 'plan' ? 'planned' : release.status === 'watched' ? 'completed' : release.status;
+      map[key] += 1;
+    }
     return map;
-  }, [allItems]);
+  }, [allItems, releases.data]);
 
   const visibleItems = useMemo(() => {
     return allItems.filter((item) => {
@@ -80,6 +101,9 @@ export function ProfileCollectionSection() {
     });
   }, [allItems, filter]);
 
+  const releaseStatus = filter === 'planned' ? 'plan' : filter === 'completed' ? 'watched' : filter;
+  const visibleReleases = (releases.data ?? []).filter(r => filter === 'all' || r.status === releaseStatus);
+  const plans = allItems.filter(item => item.watchStatus === 'planned');
   const currentSeason = useMemo(() => getCurrentAnimeSeason(), []);
   const nextSeason = useMemo(() => getNextAnimeSeason(currentSeason), [currentSeason]);
   const seasonNames = isRu ? SEASON_LABELS_RU : SEASON_LABELS_EN;
@@ -102,7 +126,7 @@ export function ProfileCollectionSection() {
               {isRu ? 'Моя коллекция' : 'My collection'}
             </h2>
             <span className="rounded-[var(--radius-label)] bg-card px-2 py-0.5 text-xs font-bold text-muted-foreground">
-              {visibleItems.length}
+              {visibleItems.length + visibleReleases.length}
             </span>
           </div>
 
@@ -127,7 +151,7 @@ export function ProfileCollectionSection() {
               aria-pressed={filter === key}
               onClick={() => setFilter(key)}
               className={cn(
-                'min-h-10 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+                'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
                 filter === key
                   ? 'bg-accent text-[var(--iris)]'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -139,13 +163,13 @@ export function ProfileCollectionSection() {
         </div>
 
         {animeQuery.isLoading ? (
-          <StateBlock variant="loading-deck" skeletonCount={8} />
+          <StateBlock variant={viewMode === 'list' ? 'loading-rows' : 'loading-deck'} skeletonCount={8} />
         ) : animeQuery.error ? (
           <StateBlock
             variant="error"
             title={isRu ? 'Не удалось загрузить коллекцию' : 'Failed to load collection'}
           />
-        ) : visibleItems.length === 0 ? (
+        ) : visibleItems.length === 0 ? (visibleReleases.length || releases.isLoading || releases.error ? null : (
           <StateBlock
             variant="empty"
             title={isRu ? 'В этом разделе пока пусто' : 'Nothing here yet'}
@@ -155,9 +179,9 @@ export function ProfileCollectionSection() {
                 : 'Connect Shikimori, AniList, or MyAnimeList in integrations or try another filter.'
             }
           />
-        ) : viewMode === 'list' ? (
+        )) : viewMode === 'list' ? (
           <div className="rounded-[var(--radius-panel)] border border-border bg-card px-4 sm:px-5">
-            {visibleItems.slice(0, 24).map((item) => {
+            {visibleItems.map((item) => {
               const displayTitle = isRu
                 ? item.titleRussian || item.titleRomaji
                 : item.titleRomaji || item.titleRussian;
@@ -200,13 +224,13 @@ export function ProfileCollectionSection() {
         ) : (
           <div
             className={cn(
-              'grid gap-4',
+              'grid gap-2 sm:gap-4',
               viewMode === 'portraits'
                 ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+                : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
             )}
           >
-            {visibleItems.slice(0, 16).map((item) => {
+            {visibleItems.map((item) => {
               const displayTitle = isRu
                 ? item.titleRussian || item.titleRomaji
                 : item.titleRomaji || item.titleRussian;
@@ -225,6 +249,13 @@ export function ProfileCollectionSection() {
                   kind="anime"
                   mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
                   onOpen={() => setSelectedAnime(item)}
+                  footer={['watching', 'rewatching'].includes(item.watchStatus ?? '') &&
+                    item.watchedEpisodes < (item.episodesAired ?? item.totalEpisodes) ? (
+                      <Button type="button" className="min-h-11 w-full" disabled={markingId !== null}
+                        onClick={() => handleMarkEpisode(item, item.watchedEpisodes + 1, item.watchedEpisodes)}>
+                        {isRu ? 'Серия' : 'Episode'} {item.watchedEpisodes + 1} ✓
+                      </Button>
+                    ) : undefined}
                   stamp={
                     item.personalRating ? (
                       <>
@@ -262,6 +293,19 @@ export function ProfileCollectionSection() {
         )}
       </section>
 
+      {releases.isLoading && <StateBlock variant="loading-deck" skeletonCount={2} />}
+      {releases.isError && <button type="button" className="min-h-11 text-primary" onClick={() => void releases.refetch()}>
+        {isRu ? 'Не удалось загрузить релизы · Повторить' : 'Could not load releases · Retry'}
+      </button>}
+      {visibleReleases.length > 0 && <section className="space-y-4">
+        <h2 className="text-xl font-extrabold">{isRu ? 'Релизы' : 'Releases'} · {visibleReleases.length}</h2>
+        <div className={cn('grid gap-2 sm:gap-4', viewMode === 'list' ? 'grid-cols-1' : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4')}>
+          {visibleReleases.map(item => <ReleaseContentCard key={item.id} item={watchlistItemToCatalogItem(item)}
+            layout={viewMode === 'list' ? 'list' : viewMode === 'portraits' ? 'portraits' : 'frames'}
+            watchlistStatus={item.status} onOpen={openDetail}
+            onStatusChange={(_, status) => update.mutate({ id: item.id, status })} />)}
+        </div>
+      </section>}
       {/* Секция «В планах на сезоны» (как plannedSeasons() в демо) */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-2">
@@ -277,6 +321,11 @@ export function ProfileCollectionSection() {
           </Link>
         </div>
 
+        {plans.length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {plans.map(item => <MediaCard key={item.id} kind="anime" title={(isRu && item.titleRussian) || item.titleRomaji || item.titleRussian}
+            posterUrl={item.coverImage} onOpen={() => setSelectedAnime(item)} mode="frames"
+            metaLine={<span>{item.releaseYear ?? '—'}</span>} />)}
+        </div>}
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
           {[
             {
@@ -318,7 +367,7 @@ export function ProfileCollectionSection() {
           anime={selectedAnime}
           open={Boolean(selectedAnime)}
           onOpenChange={(open) => {
-            if (!open) setSelectedAnime(null);
+            if (!open) { setSelectedAnime(null); void animeQuery.refetch(); }
           }}
         />
       ) : null}

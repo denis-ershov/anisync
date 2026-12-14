@@ -49,7 +49,7 @@ paths:
         - $ref: '#/components/parameters/Timezone'
         - name: status
           in: query
-          description: Статусы через запятую (по умолчанию `watching,plan`). Допустимо `watching,plan,watched` (aliases `planned` → `plan`, `completed` → `watched`).
+          description: Статусы через запятую (по умолчанию `watching,plan`). Допустимо `watching,plan,watched,on_hold` (aliases `planned` → `plan`, `completed` → `watched`).
           schema:
             type: string
         - name: type

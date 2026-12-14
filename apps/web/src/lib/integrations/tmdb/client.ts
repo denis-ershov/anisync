@@ -491,7 +491,7 @@ export async function getTrending(lang = "en") {
 }
 
 export type CatalogTypeFilter = "all" | "movie" | "show";
-export type CatalogSort = "popularity" | "releaseDate" | "rating";
+export type CatalogSort = "popularity" | "releaseDate" | "rating" | "title";
 
 export interface CatalogOptions {
   page?: number;
@@ -705,11 +705,13 @@ function clampGenreId(value: number | undefined): number | null {
   return Math.floor(value);
 }
 
-function compareCatalogItems(sort: CatalogSort) {
+function compareCatalogItems(sort: CatalogSort, lang: string) {
   return (a: NormalizedItem, b: NormalizedItem) => {
     if (sort === "releaseDate") {
       const dateCompare = (a.releaseDate ?? "9999").localeCompare(b.releaseDate ?? "9999");
       if (dateCompare !== 0) return dateCompare;
+    } else if (sort === "title") {
+      return ((lang === 'ru' && a.titleRu) || a.title).localeCompare((lang === 'ru' && b.titleRu) || b.title, lang);
     } else if (sort === "rating") {
       const ratingCompare = (b.rating ?? 0) - (a.rating ?? 0);
       if (ratingCompare !== 0) return ratingCompare;
@@ -1109,7 +1111,7 @@ async function loadUpcoming(lang: string, options: CatalogOptions, budgetMs: num
   const sortedItems = [
     ...movieData.movies,
     ...shows,
-  ].sort(compareCatalogItems(sort));
+  ].sort(compareCatalogItems(sort, lang));
   const items = paginateCatalogItems(sortedItems, page, pageSize);
   const hasNextPage = sortedItems.length > pageEnd;
   const hasPreviousPage = page > 1;
@@ -1251,21 +1253,8 @@ export function resolveSeasonAwareShowMetadata(
   };
 }
 
-export async function getContentDetail(
-  tmdbId: number,
-  type: "movie" | "show",
-  lang = "en",
-  options?: { useSeasonMetadata?: boolean; targetSeason?: number | null },
-) {
-  const tmdbLang = lang === "ru" ? "ru-RU" : "en-US";
-  const endpoint = type === "movie" ? `/movie/${tmdbId}` : `/tv/${tmdbId}`;
-  const [detail, detailEn] = await Promise.all([
-    get<TmdbDetail>(endpoint, { language: tmdbLang, append_to_response: "credits,videos" }),
-    lang !== "en"
-      ? get<TmdbDetail>(endpoint, { language: "en-US", append_to_response: "credits,videos" })
-      : Promise.resolve(null as TmdbDetail | null),
-  ]);
-
+export async function resolveImdbId(tmdbId: number, type: 'movie' | 'show') {
+  const endpoint = type === 'movie' ? '/movie/' + tmdbId : '/tv/' + tmdbId;
   const cachedExternal = await MediaExternalIdsService.findOne({
     mediaType: type === 'movie' ? 'movie' : 'show',
     tmdbId: String(tmdbId),
@@ -1287,6 +1276,26 @@ export async function getContentDetail(
       log.error({ err: e, tmdbId, type }, 'Failed to load external ids');
     }
   }
+
+  return imdbId;
+}
+
+export async function getContentDetail(
+  tmdbId: number,
+  type: "movie" | "show",
+  lang = "en",
+  options?: { useSeasonMetadata?: boolean; targetSeason?: number | null },
+) {
+  const tmdbLang = lang === "ru" ? "ru-RU" : "en-US";
+  const endpoint = type === "movie" ? `/movie/${tmdbId}` : `/tv/${tmdbId}`;
+  const [detail, detailEn] = await Promise.all([
+    get<TmdbDetail>(endpoint, { language: tmdbLang, append_to_response: "credits,videos" }),
+    lang !== "en"
+      ? get<TmdbDetail>(endpoint, { language: "en-US", append_to_response: "credits,videos" })
+      : Promise.resolve(null as TmdbDetail | null),
+  ]);
+
+  const imdbId = await resolveImdbId(tmdbId, type);
 
   const title = (type === "movie" ? detail.title : detail.name) ?? "";
   const titleEn = detailEn ? (type === "movie" ? detailEn.title : detailEn.name) ?? title : title;

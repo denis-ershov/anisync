@@ -169,3 +169,34 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Действия зависят от ширины карточки, включая узкие колонки на десктопе. */
+.torrent-actions > div { min-width: 0; flex: 1 1 126px; }
+.torrent-actions, .release-actions { justify-content: center; }
+@container card (max-width: 300px) {
+  .torrent-actions > div { flex-basis: 100%; }
+  .torrent-actions > button { flex: 1 0 44px; }
+  .media-body { gap: 10px; padding: 10px; }
+  .media-body > div { min-width: 0; flex-wrap: wrap; }
+  .media-actions button { min-height: 44px; white-space: normal; height: auto; padding: 6px; }
+}
+@container card (max-width: 210px) {
+  .media-body { padding: 8px; gap: 8px; }
+  .media-body > * { overflow-wrap: anywhere; }
+  .media-actions button { font-size: 12px; }
+  .release-actions > a { flex: 1 0 100%; justify-content: center; }
+  .release-actions > button { flex: 1 0 44%; }
+  .torrent-actions { gap: 2px; }
+  .torrent-actions > div button { height: auto; }
+  button > span.absolute.bottom-0 { padding: 32px 8px 8px; }
+  button > span.absolute.bottom-0 strong { font-size: 14px; }
+  button > span.absolute.left-2\.5 { top: 5px; left: 5px; font-size: 11px; padding-inline: 5px; }
+}
+@media (max-width: 639px) {
+  .compact-tools { gap: 6px; }
+  .compact-tools > div:first-child { min-width: 0; }
+  .compact-tools button { min-width: 44px; padding-inline: 0; }
+  .compact-tools button > span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+}

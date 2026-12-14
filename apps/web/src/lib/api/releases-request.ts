@@ -16,10 +16,10 @@ export function parseCatalogOptions(request: NextRequest): CatalogOptions {
   const sort = searchParams.get('sort');
 
   return {
-    page: Number.isFinite(page) ? page : undefined,
-    pageSize: Number.isFinite(pageSize) ? pageSize : undefined,
-    genreId: Number.isFinite(genreId) ? genreId : undefined,
+    page: Number.isSafeInteger(page) && page > 0 ? page : undefined,
+    pageSize: Number.isSafeInteger(pageSize) && pageSize > 0 ? pageSize : undefined,
+    genreId: Number.isSafeInteger(genreId) && genreId > 0 ? genreId : undefined,
     type: type === 'movie' || type === 'show' || type === 'all' ? type : undefined,
-    sort: sort === 'popularity' || sort === 'releaseDate' || sort === 'rating' ? (sort as CatalogSort) : undefined,
+    sort: sort === 'popularity' || sort === 'releaseDate' || sort === 'rating' || sort === 'title' ? (sort as CatalogSort) : undefined,
   };
 }

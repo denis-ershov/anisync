@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
 import Image from 'next/image';
 import { useTranslations } from 'next-intl';
 import {
@@ -208,8 +209,8 @@ export function AddAnimeDialog({ primaryService, onAdded }: AddAnimeDialogProps)
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm">
-          {t('button')}
+        <Button type="button" variant="outline" size="sm" className="min-h-11 min-w-11" aria-label={t('button')}>
+          <Plus className="size-4" /><span className="hidden sm:inline">{t('button')}</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[85vh] w-[min(100vw-1rem,32rem)] overflow-hidden sm:max-w-lg">

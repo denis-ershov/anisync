@@ -18,15 +18,19 @@ import {
   type CatalogViewMode,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
-import { ToastAction } from '@/components/ui/toast';
-import { useToast } from '@/hooks/use-toast';
+import { useMarkEpisode } from '@/hooks/use-mark-episode';
+import { useAuth } from '@/contexts/auth-context';
 import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
 import { mapLibraryResponseToAnimeList } from '@/lib/anime-api-mapper';
 import { isClientFeatureEnabled } from '@/lib/feature-flags';
 import type { ReleaseWatchlistItem } from '@/lib/releases/types';
 import type { Anime } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { Link, useRouter } from '@/navigation';
+import { useReleaseWatchlist } from '@/lib/releases/hooks';
+import { watchlistItemToCatalogItem } from '@/lib/releases/utils';
+import { ReleaseScope } from '@/components/releases/release-scope';
+import { useReleasesModule } from '@/components/releases/releases-module-context';
+import { useRouter } from '@/navigation';
 
 const TMDB_POSTER_BASE = 'https://image.tmdb.org/t/p/w342';
 
@@ -251,17 +255,21 @@ function HeroFeatureCard({
 }
 
 export function MyWeekView() {
+  return <ReleaseScope><WeekContent /></ReleaseScope>;
+}
+
+function WeekContent() {
   const t = useTranslations('MyWeek');
   const locale = useLocale();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { toast } = useToast();
+  const { user } = useAuth();
 
-  const [mode, setMode] = useState<CatalogViewMode>('focus');
+  const [mode, setMode] = useState<CatalogViewMode>('frames');
   const [selectedDay, setSelectedDay] = useState<number>(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailAnime, setDetailAnime] = useState<Anime | null>(null);
-  const [markingId, setMarkingId] = useState<string | null>(null);
+  const { markingId, handleMarkEpisode } = useMarkEpisode();
 
   const releasesEnabled = isClientFeatureEnabled('releases');
   const lang = locale === 'ru' ? 'ru' : 'en';
@@ -269,6 +277,7 @@ export function MyWeekView() {
 
   const animeQuery = useQuery<Anime[]>({
     queryKey: ['my-week', 'anime'],
+    enabled: Boolean(user?.settings?.primaryService),
     queryFn: async () => {
       const res = await fetch('/api/user/anime', { credentials: 'include' });
       if (!res.ok) throw new Error('Failed to load anime schedule');
@@ -278,19 +287,8 @@ export function MyWeekView() {
     staleTime: 60_000,
   });
 
-  const releasesQuery = useQuery<ReleaseWatchlistItem[]>({
-    queryKey: ['my-week', 'releases', lang],
-    enabled: releasesEnabled,
-    queryFn: async () => {
-      const res = await fetch(`/api/releases/watchlist?lang=${lang}`, {
-        credentials: 'include',
-      });
-      if (!res.ok) throw new Error('Failed to load releases watchlist');
-      const data = (await res.json()) as { items?: ReleaseWatchlistItem[] } | ReleaseWatchlistItem[];
-      return Array.isArray(data) ? data : data.items ?? [];
-    },
-    staleTime: 60_000,
-  });
+  const releasesQuery = useReleaseWatchlist(lang, releasesEnabled);
+  const { openDetail } = useReleasesModule();
 
   const today = useMemo(() => startOfLocalDay(new Date()), []);
   const weekDays = useMemo(
@@ -367,7 +365,7 @@ export function MyWeekView() {
     }
 
     for (const rel of releaseList) {
-      if (rel.status === 'watched') continue;
+      if (rel.status === 'watched' || rel.status === 'on_hold') continue;
       const dateIso = rel.type === 'show' ? rel.nextEpisodeDate : rel.releaseDate;
       const dayOffset = getDayOffsetForIsoDate(dateIso, today);
       if (dayOffset === null) continue;
@@ -394,9 +392,10 @@ export function MyWeekView() {
                 episode: rel.nextEpisodeNumber,
               })
             : t('digitalRelease'),
-        watchedEpisodes: 0,
+        watchedEpisodes: rel.watchedEpisodes ?? 0,
         totalEpisodes: 0,
-        airedEpisodes: null,
+        airedEpisodes: rel.nextEpisodeNumber && (!rel.watchedSeason || rel.watchedSeason === rel.nextEpisodeSeason)
+          ? rel.nextEpisodeNumber - 1 : null,
         release: rel,
       });
     }
@@ -435,6 +434,20 @@ export function MyWeekView() {
       }
     }
 
+    for (const rel of releaseList) {
+      if (rel.type !== 'show' || rel.status !== 'watching') continue;
+      const seen = rel.watchedEpisodes ?? 0;
+      const aired = rel.nextEpisodeNumber && (!rel.watchedSeason || rel.watchedSeason === rel.nextEpisodeSeason)
+        ? rel.nextEpisodeNumber - 1 : null;
+      if (aired !== null && seen >= aired) continue;
+      queue.push({
+        key: 'continue:' + rel.id, kind: 'show', dayOffset: 0,
+        title: locale === 'ru' && rel.titleRu ? rel.titleRu : rel.title,
+        originalTitle: rel.title, posterUrl: rel.posterPath ? TMDB_POSTER_BASE + rel.posterPath : null,
+        tmdbId: rel.tmdbId, rating: rel.rating, genre: rel.genre, studio: null, timeLabel: null,
+        eventLabel: '', watchedEpisodes: seen, totalEpisodes: 0, airedEpisodes: aired, release: rel,
+      });
+    }
     return { eventsByDay: buckets, continueWatching: queue };
   }, [animeQuery.data, releasesQuery.data, today, intlLocale, locale, t]);
 
@@ -444,52 +457,11 @@ export function MyWeekView() {
   const activeFeature =
     dayEvents.find((item) => item.key === selectedKey) ?? dayEvents[0] ?? null;
 
-  const handleMarkEpisode = async (anime: Anime, nextEpisode: number, prevEpisode: number) => {
-    setMarkingId(String(anime.id));
-    try {
-      const res = await fetch(`/api/user/anime/${anime.id}/episodes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ episode: nextEpisode }),
-      });
-      if (!res.ok) throw new Error('Failed to update episode');
-      await queryClient.invalidateQueries({ queryKey: ['my-week', 'anime'] });
-
-      const animeTitle =
-        locale === 'ru' && anime.titleRussian ? anime.titleRussian : anime.titleRomaji || anime.titleRussian;
-      toast({
-        title: t('episodeMarked', {
-          title: animeTitle,
-          watched: nextEpisode,
-          total: anime.totalEpisodes || '?',
-        }),
-        action: (
-          <ToastAction
-            altText={t('undo')}
-            onClick={() => {
-              void fetch(`/api/user/anime/${anime.id}/episodes`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ episode: prevEpisode }),
-              }).then(() => queryClient.invalidateQueries({ queryKey: ['my-week', 'anime'] }));
-            }}
-          >
-            {t('undo')}
-          </ToastAction>
-        ),
-      });
-    } finally {
-      setMarkingId(null);
-    }
-  };
-
   const handleOpenEvent = (event: WeekEvent) => {
     if (event.anime) {
       setDetailAnime(event.anime);
     } else {
-      router.push('/releases/watchlist');
+      if (event.release) openDetail(watchlistItemToCatalogItem(event.release));
     }
   };
 
@@ -546,14 +518,14 @@ export function MyWeekView() {
                 setSelectedKey(null);
               }}
               className={cn(
-                'flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-[var(--radius-control)] border px-1 py-2 text-xs font-bold transition-colors sm:flex-row sm:justify-between sm:px-3.5 sm:text-sm',
+                'flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-[var(--radius-control)] border px-1 py-2 text-xs font-bold transition-colors xl:flex-row xl:justify-between xl:px-3.5 sm:text-sm',
                 active
                   ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
                   : 'border-border bg-card text-muted-foreground hover:border-[var(--iris)]/50 hover:text-foreground',
               )}
             >
               <span className="truncate capitalize">
-                {d.offset === 0 ? t('today') : d.weekdayShort}
+                {d.offset === 0 ? <><span className="lg:hidden">{d.weekdayShort}</span><span className="hidden lg:inline">{t('today')}</span></> : d.weekdayShort}
               </span>
               <b className="text-lg font-extrabold text-foreground sm:text-xl">{d.dayNum}</b>
               <span className="flex items-center gap-1" aria-hidden="true">
@@ -574,7 +546,7 @@ export function MyWeekView() {
 
       {/* Основной контент дня */}
       {isLoading ? (
-        <StateBlock variant={mode === 'focus' ? 'loading-hero' : 'loading-deck'} />
+        <StateBlock variant={mode === 'focus' ? 'loading-hero' : mode === 'list' ? 'loading-rows' : 'loading-deck'} />
       ) : isAllError ? (
         <StateBlock
           variant="error"
@@ -737,8 +709,8 @@ export function MyWeekView() {
                     {t('markNextShort')}
                   </Button>
                 ) : (
-                  <Button asChild size="sm" variant="secondary" className="min-h-11 font-bold">
-                    <Link href="/releases/watchlist">{t('details')}</Link>
+                  <Button onClick={() => handleOpenEvent(ev)} size="sm" variant="secondary" className="min-h-11 font-bold">
+                    {t('details')}
                   </Button>
                 )
               }
@@ -748,10 +720,10 @@ export function MyWeekView() {
       ) : (
         <div
           className={cn(
-            'grid gap-4',
+            'grid gap-2 sm:gap-4',
             mode === 'portraits'
               ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+              : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
           )}
         >
           {dayEvents.map((ev) => (
@@ -805,8 +777,8 @@ export function MyWeekView() {
                     {t('markNext', { episode: ev.watchedEpisodes + 1 })}
                   </Button>
                 ) : (
-                  <Button asChild size="sm" variant="secondary" className="min-h-11 w-full font-bold">
-                    <Link href="/releases/watchlist">{t('details')}</Link>
+                  <Button onClick={() => handleOpenEvent(ev)} size="sm" variant="secondary" className="min-h-11 w-full font-bold">
+                    {t('details')}
                   </Button>
                 )
               }
@@ -850,13 +822,13 @@ export function MyWeekView() {
 
           <div
             className={cn(
-              'grid gap-4',
+              'grid gap-2 sm:gap-4',
               mode === 'portraits'
                 ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+                : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
             )}
           >
-            {continueWatching.slice(0, 8).map((ev) => {
+            {continueWatching.map((ev) => {
               const unwatched =
                 ev.airedEpisodes != null ? Math.max(0, ev.airedEpisodes - ev.watchedEpisodes) : 0;
               return (
@@ -870,9 +842,9 @@ export function MyWeekView() {
                     title: ev.originalTitle || ev.title,
                     altTitle: ev.title,
                     mediaType: 'tv',
-                    isAnime: true,
+                    isAnime: Boolean(ev.anime),
                   }}
-                  kind="anime"
+                  kind={ev.kind}
                   mode={mode === 'portraits' ? 'portraits' : 'frames'}
                   onOpen={() => handleOpenEvent(ev)}
                   stamp={
@@ -887,7 +859,7 @@ export function MyWeekView() {
                   }
                   metaLine={
                     <>
-                      <span>{ev.studio || t('animeLabel')}</span>
+                      <span>{ev.studio || (ev.release ? 'S' + (ev.release.watchedSeason ?? ev.release.nextEpisodeSeason ?? 1) : t('animeLabel'))}</span>
                       <span>{t('airedCount', { aired: ev.airedEpisodes ?? 0 })}</span>
                     </>
                   }
@@ -908,7 +880,7 @@ export function MyWeekView() {
                       >
                         {t('markNext', { episode: ev.watchedEpisodes + 1 })}
                       </Button>
-                    ) : null
+                    ) : <Button className="w-full min-h-11" onClick={() => handleOpenEvent(ev)}>{t('details')}</Button>
                   }
                 >
                   <div className="space-y-1.5">
@@ -917,7 +889,7 @@ export function MyWeekView() {
                         {ev.watchedEpisodes} / {ev.totalEpisodes || '?'}
                       </span>
                       <span className="text-[var(--iris)]">
-                        {t('availableCount', { count: unwatched })}
+                        {ev.airedEpisodes == null ? '—' : t('availableCount', { count: unwatched })}
                       </span>
                     </div>
                     <EpisodeProgressMeter

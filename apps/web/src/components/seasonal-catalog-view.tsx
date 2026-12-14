@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useRef, useEffect, useMemo, useState } from 'react';
 import {
   BookmarkPlus,
   CalendarDays,
@@ -13,6 +13,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 
 import {
@@ -34,6 +35,7 @@ import {
   ANIME_SEASONS,
   getCurrentAnimeSeason,
   getNextAnimeSeason,
+  parseAnimeSeasonParams,
   getPrevAnimeSeason,
   type AnimeSeasonName,
   type AnimeSeasonRef,
@@ -79,12 +81,19 @@ export function SeasonalCatalogView() {
   const currentSeason = useMemo(() => getCurrentAnimeSeason(), []);
   const nextSeason = useMemo(() => getNextAnimeSeason(currentSeason), [currentSeason]);
 
-  const [selected, setSelected] = useState<AnimeSeasonRef>(nextSeason);
+  const router = useRouter();
+  const params = useSearchParams();
+  const selected = useMemo(() => parseAnimeSeasonParams(params.get('season'), params.get('year'), nextSeason), [params, nextSeason]);
+  const setSelected = (ref: AnimeSeasonRef) => {
+    if (ref.year < 1980 || ref.year > 2035) return;
+    router.push(`/seasons?season=${ref.season}&year=${ref.year}`, { scroll: false });
+  };
   const [data, setData] = useState<SeasonCatalogResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
+  const [filtersVisible, setFiltersVisible] = useState(false);
   const [hideDropped, setHideDropped] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [addingId, setAddingId] = useState<string | null>(null);
@@ -101,8 +110,10 @@ export function SeasonalCatalogView() {
     isAnime: true,
   });
 
+  const requestId = useRef(0);
   const loadSeason = useCallback(
     async (ref: AnimeSeasonRef, options?: { force?: boolean }) => {
+      const request = ++requestId.current;
       try {
         if (options?.force) {
           setRefreshing(true);
@@ -130,12 +141,11 @@ export function SeasonalCatalogView() {
         }
 
         const json = (await res.json()) as SeasonCatalogResponse;
-        setData(json);
+        if (request === requestId.current) setData(json);
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('loadError'));
+        if (request === requestId.current) setError(err instanceof Error ? err.message : t('loadError'));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (request === requestId.current) { setLoading(false); setRefreshing(false); }
       }
     },
     [t],
@@ -145,80 +155,41 @@ export function SeasonalCatalogView() {
     void loadSeason(selected);
   }, [selected, loadSeason]);
 
-  const handleAddPlanned = async (item: SeasonalAnimeItem) => {
+  const changeSeasonStatus = async (item: SeasonalAnimeItem, watchStatus: string) => {
     if (addingId) return;
+    const id = item.userEntry?.entryId;
     setAddingId(item.externalAnimeId);
     try {
-      const res = await fetch('/api/user/library', {
-        method: 'POST',
-        credentials: 'include',
+      const response = await fetch(id ? '/api/user/library/' + id : '/api/user/library', {
+        method: id ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          service: item.service,
-          externalAnimeId: item.externalAnimeId,
-          watchStatus: 'planned',
-          watchedEpisodes: 0,
+        body: JSON.stringify(id ? { watchStatus } : {
+          service: item.service, externalAnimeId: item.externalAnimeId,
+          watchStatus, watchedEpisodes: item.userEntry?.watchedEpisodes ?? 0,
         }),
       });
-
-      if (!res.ok) {
-        const payload = await res.json().catch(() => ({}));
-        throw new Error(payload.message || payload.error || t('addError'));
-      }
-
-      setData((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          counts: {
-            ...prev.counts,
-            planned: prev.counts.planned + 1,
-          },
-          items: prev.items.map((entry) =>
-            entry.externalAnimeId === item.externalAnimeId
-              ? {
-                  ...entry,
-                  userEntry: {
-                    watchStatus: 'planned',
-                    watchedEpisodes: 0,
-                    totalEpisodes: entry.episodes,
-                    personalRating: null,
-                    isContinuing: false,
-                    isOnHold: false,
-                  },
-                }
-              : entry,
-          ),
-        };
-      });
-
-      setDetailItem((prev) =>
-        prev && prev.externalAnimeId === item.externalAnimeId
-          ? {
-              ...prev,
-              userEntry: {
-                watchStatus: 'planned',
-                watchedEpisodes: 0,
-                totalEpisodes: prev.episodes,
-                personalRating: null,
-                isContinuing: false,
-                isOnHold: false,
-              },
-            }
-          : prev,
-      );
-
-      toast({ title: t('addedToPlanned', { title: item.title }) });
-    } catch (err) {
-      toast({
-        variant: 'destructive',
-        title: t('addError'),
-        description: err instanceof Error ? err.message : undefined,
-      });
+      if (!response.ok) throw new Error(t('addError'));
+      setDetailItem(null);
+      toast({ title: item.title, description: tCard(`watchStatus.${watchStatus}`) });
+      await loadSeason(selected, { force: true });
+    } catch {
+      toast({ variant: 'destructive', title: t('addError') });
     } finally {
       setAddingId(null);
     }
   };
+
+  const statusControl = (item: SeasonalAnimeItem) => (
+    <select className="min-h-11 w-full min-w-0 rounded-[var(--radius-control)] border bg-card px-2 text-sm font-bold"
+      aria-label={item.title} disabled={Boolean(addingId)} value={item.userEntry?.watchStatus}
+      onChange={event => void changeSeasonStatus(item, event.target.value)}>
+      {['planned', 'watching', 'completed', 'on_hold', 'dropped', 'rewatching', 'not_interested'].map(status => (
+        <option value={status} key={status}>{tCard(`watchStatus.${status}`)}
+          {status === item.userEntry?.watchStatus && item.userEntry.personalRating ? ' · ★ ' + item.userEntry.personalRating : ''}
+        </option>
+      ))}
+    </select>
+  );
 
   const filteredItems = useMemo(() => {
     const items = data?.items ?? [];
@@ -325,7 +296,7 @@ export function SeasonalCatalogView() {
         <div className="flex items-center gap-1.5 rounded-[var(--radius-panel)] border border-border bg-card p-1.5">
           <button
             type="button"
-            onClick={() => setSelected((prev) => getPrevAnimeSeason(prev))}
+            onClick={() => setSelected(getPrevAnimeSeason(selected))}
             aria-label={t('prevSeason')}
             className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
@@ -339,9 +310,9 @@ export function SeasonalCatalogView() {
                 key={seasonKey}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setSelected((prev) => ({ ...prev, season: seasonKey }))}
+                onClick={() => setSelected({ ...selected, season: seasonKey })}
                 className={cn(
-                  'min-h-11 flex-1 rounded-[var(--radius-control)] px-2 text-xs font-bold transition-colors sm:text-sm',
+                  'min-h-11 flex-1 rounded-[var(--radius-control)] px-0 text-[11px] font-bold transition-colors sm:px-2 sm:text-sm',
                   active
                     ? 'bg-accent text-[var(--iris)]'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -354,7 +325,7 @@ export function SeasonalCatalogView() {
 
           <button
             type="button"
-            onClick={() => setSelected((prev) => getNextAnimeSeason(prev))}
+            onClick={() => setSelected(getNextAnimeSeason(selected))}
             aria-label={t('nextSeasonShort')}
             className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
@@ -363,7 +334,7 @@ export function SeasonalCatalogView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[200px] flex-1">
+          <div className="relative min-w-0 flex-1">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
               aria-hidden
@@ -380,14 +351,16 @@ export function SeasonalCatalogView() {
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label={t('clearSearch')}
-                className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="absolute right-1.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <X className="h-3.5 w-3.5" aria-hidden />
               </button>
             ) : null}
           </div>
 
-          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-bold text-foreground">
+          <Button className="min-h-11 sm:hidden" variant="secondary" aria-expanded={filtersVisible}
+            onClick={() => setFiltersVisible(v => !v)}>{locale === 'ru' ? 'Фильтры' : 'Filters'}</Button>
+          <label className={cn('min-h-11 cursor-pointer items-center gap-2 text-sm font-bold sm:inline-flex', filtersVisible ? 'inline-flex' : 'hidden')}>
             <input
               type="checkbox"
               checked={hideDropped}
@@ -400,7 +373,7 @@ export function SeasonalCatalogView() {
       </div>
 
       {/* Быстрые фильтры */}
-      <div className="mb-5 flex flex-wrap items-center gap-1.5">
+      <div className={cn('mb-5 flex-wrap items-center gap-1.5 sm:flex', filtersVisible ? 'flex' : 'hidden')}>
         {(
           [
             ['all', t('filters.all', { count: data?.counts.total ?? 0 })],
@@ -418,7 +391,7 @@ export function SeasonalCatalogView() {
               aria-pressed={active}
               onClick={() => setQuickFilter(key)}
               className={cn(
-                'min-h-10 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+                'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
                 active
                   ? 'bg-accent text-[var(--iris)]'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -445,10 +418,10 @@ export function SeasonalCatalogView() {
       ) : (
         <div
           className={cn(
-            'grid gap-4',
+            'grid gap-2 sm:gap-4',
             viewMode === 'portraits'
               ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+              : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
           )}
         >
           {filteredItems.map((item) => {
@@ -513,7 +486,7 @@ export function SeasonalCatalogView() {
                       type="button"
                       size="sm"
                       disabled={isAdding}
-                      onClick={() => void handleAddPlanned(item)}
+                      onClick={() => void changeSeasonStatus(item, 'planned')}
                       className="min-h-11 w-full gap-1.5 font-bold"
                     >
                       {isAdding ? (
@@ -524,12 +497,7 @@ export function SeasonalCatalogView() {
                       <span>{t('addToPlanned')}</span>
                     </Button>
                   ) : (
-                    <div className="flex min-h-11 w-full items-center justify-center rounded-[var(--radius-control)] border border-border bg-accent/60 px-3 text-xs font-extrabold text-[var(--iris)]">
-                      {tCard(`status.${item.userEntry.watchStatus}`)}
-                      {item.userEntry.personalRating
-                        ? ` · ★ ${item.userEntry.personalRating}/10`
-                        : ''}
-                    </div>
+                    statusControl(item)
                   )
                 }
               >
@@ -550,7 +518,7 @@ export function SeasonalCatalogView() {
                         {prequel.prequelTitle} ↗
                       </span>
                       <b className="col-start-1 font-extrabold">
-                        {t(`prequel.${prequel.state}`)}
+                        {t(`prequel.${prequel.state}`, { status: tCard(`watchStatus.${prequel.watchStatus}`) })}
                       </b>
                       {prequel.personalRating != null && prequel.personalRating > 0 ? (
                         <em className="col-start-2 row-span-2 row-start-1 font-extrabold not-italic">
@@ -567,7 +535,7 @@ export function SeasonalCatalogView() {
                     >
                       <span className="truncate text-muted-foreground">{prequel.prequelTitle}</span>
                       <b className="col-start-1 font-extrabold">
-                        {t(`prequel.${prequel.state}`)}
+                        {t(`prequel.${prequel.state}`, { status: tCard(`watchStatus.${prequel.watchStatus}`) })}
                       </b>
                       {prequel.personalRating != null && prequel.personalRating > 0 ? (
                         <em className="col-start-2 row-span-2 row-start-1 font-extrabold not-italic">
@@ -591,7 +559,7 @@ export function SeasonalCatalogView() {
 
                 {/* Кликабельные чипы источников (Shikimori / AniList / MAL) */}
                 {sources.length > 0 ? (
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(44px,1fr))] gap-1">
                     {sources.map((src) => {
                       const href = item.urls?.[src] ?? (src === item.service ? item.url : null);
                       const shortLabel =
@@ -604,14 +572,14 @@ export function SeasonalCatalogView() {
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
                           title={tCard(`source.${src}`)}
-                          className="inline-flex min-h-9 items-center justify-center rounded-[var(--radius-control)] bg-[var(--iris)]/12 px-1.5 text-xs font-extrabold text-[var(--iris)] transition-colors hover:bg-[var(--iris)]/24"
+                          className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] bg-[var(--iris)]/12 px-1.5 text-xs font-extrabold text-[var(--iris)] transition-colors hover:bg-[var(--iris)]/24"
                         >
                           {shortLabel}
                         </a>
                       ) : (
                         <span
                           key={src}
-                          className="inline-flex min-h-9 items-center justify-center rounded-[var(--radius-control)] bg-muted px-1.5 text-xs font-bold text-muted-foreground"
+                          className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] bg-muted px-1.5 text-xs font-bold text-muted-foreground"
                         >
                           {shortLabel}
                         </span>
@@ -641,7 +609,7 @@ export function SeasonalCatalogView() {
           badges={[
             formatKindLabel(detailItem.kind) || 'TV',
             detailItem.userEntry
-              ? tCard(`status.${detailItem.userEntry.watchStatus}`)
+              ? tCard(`watchStatus.${detailItem.userEntry.watchStatus}`)
               : `${t(`seasonNames.${selected.season}`)} ${selected.year}`,
           ]}
           tags={[
@@ -715,7 +683,7 @@ export function SeasonalCatalogView() {
                     </div>
                   )}
                   <div className="text-xs text-muted-foreground">
-                    {t(`prequel.${detailItem.prequelMatch.state}`)}
+                    {t(`prequel.${detailItem.prequelMatch.state}`, { status: tCard(`watchStatus.${detailItem.prequelMatch.watchStatus}`) })}
                     {detailItem.prequelMatch.personalRating
                       ? ` · ★ ${detailItem.prequelMatch.personalRating}/10`
                       : ''}
@@ -744,21 +712,14 @@ export function SeasonalCatalogView() {
               <Button
                 type="button"
                 disabled={addingId === detailItem.externalAnimeId}
-                onClick={() => void handleAddPlanned(detailItem)}
+                onClick={() => void changeSeasonStatus(detailItem, 'planned')}
                 className="min-h-11 gap-1.5 font-extrabold"
               >
                 <BookmarkPlus className="h-4 w-4" />
                 <span>{t('addToPlanned')}</span>
               </Button>
             ) : (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setDetailItem(null)}
-                className="min-h-11 font-bold"
-              >
-                {tCard(`status.${detailItem.userEntry.watchStatus}`)}
-              </Button>
+              statusControl(detailItem)
             )
           }
         />

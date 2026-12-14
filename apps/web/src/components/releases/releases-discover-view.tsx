@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
@@ -36,10 +37,8 @@ import {
   useReleaseSearch,
   useReleaseUpcomingCatalog,
   useReleaseWatchlist,
-  useUpdateReleaseWatchlistItem,
 } from '@/lib/releases/hooks';
 import type { ReleaseCatalogItem, ReleaseWatchlistItem } from '@/lib/releases/types';
-import { getNextWatchlistStatus } from '@/lib/releases/utils';
 import {
   DEFAULT_CATALOG_PAGE_SIZE,
   type CatalogPageSize,
@@ -47,7 +46,7 @@ import {
 import { cn } from '@/lib/utils';
 
 type CatalogType = 'all' | 'movie' | 'show';
-type CatalogSort = 'popularity' | 'releaseDate' | 'rating';
+type CatalogSort = 'popularity' | 'releaseDate' | 'rating' | 'title';
 
 function CatalogFilters({
   type,
@@ -92,6 +91,7 @@ function CatalogFilters({
         <SelectContent>
           <SelectItem value="popularity">{t('filters.sortPopularity')}</SelectItem>
           <SelectItem value="releaseDate">{t('filters.sortReleaseDate')}</SelectItem>
+          <SelectItem value="title">{t('filters.sortTitle')}</SelectItem>
           <SelectItem value="rating">{t('filters.sortRating')}</SelectItem>
         </SelectContent>
       </Select>
@@ -118,8 +118,16 @@ export function ReleasesDiscoverView() {
   const lang = locale === 'ru' ? 'ru' : 'en';
   const { openDetail } = useReleasesModule();
 
-  const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const params = useSearchParams();
+  const initialQuery = params.get('q') ?? '';
+  const [query, setQuery] = useState(initialQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery.trim());
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    setQuery(initialQuery);
+    setDebouncedQuery(initialQuery.trim());
+    opened.current = null;
+  }, [initialQuery, params]);
   const [type, setType] = useState<CatalogType>('all');
   const [sort, setSort] = useState<CatalogSort>('popularity');
   const [genreId, setGenreId] = useState<string>('all');
@@ -175,7 +183,6 @@ export function ReleasesDiscoverView() {
   } = useReleaseUpcomingCatalog(lang, catalogParams, !isSearchMode);
 
   const addMutation = useAddToReleaseWatchlist();
-  const updateMutation = useUpdateReleaseWatchlistItem();
 
   const loading = isSearchMode ? searchLoading : catalogLoading;
   const fetchError = isSearchMode ? searchError : catalogError;
@@ -204,6 +211,16 @@ export function ReleasesDiscoverView() {
   const hasPreviousPage = isSearchMode ? false : (catalog?.hasPreviousPage ?? false);
   const totalPages = isSearchMode ? undefined : catalog?.totalPages;
 
+  useEffect(() => {
+    const target = params.get('selected');
+    if (!target || opened.current === target || debouncedQuery !== initialQuery.trim()) return;
+    const match = searchItems.find(item => `${item.type}:${item.tmdbId}` === target);
+    if (match) {
+      opened.current = target;
+      openDetail(match);
+    }
+  }, [params, searchItems, openDetail, initialQuery, debouncedQuery]);
+
   const watchlistMap = useMemo(() => {
     const map = new Map<string, ReleaseWatchlistItem>();
     for (const item of watchlist) {
@@ -215,22 +232,16 @@ export function ReleasesDiscoverView() {
   const handleStatusClick = async (item: ReleaseCatalogItem) => {
     const key = `${item.tmdbId}:${item.type}`;
     const existing = watchlistMap.get(key);
-    const nextStatus = getNextWatchlistStatus(existing?.status ?? null);
-
-    if (!nextStatus) {
+    if (existing) {
+      openDetail(item);
       return;
     }
-
     setActionError(null);
-
     try {
-      if (existing) {
-        await updateMutation.mutateAsync({ id: existing.id, status: nextStatus });
-      } else {
         await addMutation.mutateAsync({
           tmdbId: item.tmdbId,
           type: item.type,
-          status: nextStatus,
+          status: 'plan',
           title: item.title,
           titleRu: item.titleRu,
           rating: item.rating,
@@ -244,7 +255,6 @@ export function ReleasesDiscoverView() {
           nextEpisodeNumber: item.nextEpisode?.episode ?? null,
           nextEpisodeDate: item.nextEpisode?.airDate ?? null,
         });
-      }
     } catch (actionErr) {
       setActionError(actionErr instanceof Error ? actionErr.message : t('errors.watchlistFailed'));
     }
@@ -268,7 +278,7 @@ export function ReleasesDiscoverView() {
   };
 
   return (
-    <div className="mx-auto w-[min(1280px,93%)] space-y-5 pb-10">
+    <div className="mx-auto w-[min(1280px,93%)] space-y-3 pb-10 sm:space-y-5">
       <PageHeading
         title={locale === 'ru' ? 'Каталог релизов' : 'Release catalog'}
         actions={
@@ -407,7 +417,7 @@ export function ReleasesDiscoverView() {
       ) : null}
 
       {loading ? (
-        <StateBlock variant="loading-deck" skeletonCount={8} />
+        <StateBlock variant={viewMode === 'list' ? 'loading-rows' : 'loading-deck'} skeletonCount={8} />
       ) : items.length === 0 && !fetchError ? (
         <StateBlock variant="empty" title={t('emptyCatalog')} />
       ) : items.length > 0 ? (
@@ -416,10 +426,10 @@ export function ReleasesDiscoverView() {
             viewMode === 'list'
               ? 'space-y-2.5'
               : cn(
-                  'grid gap-4',
+                  'grid gap-2 sm:gap-4',
                   viewMode === 'portraits'
                     ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+                    : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
                 )
           }
         >

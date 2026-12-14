@@ -24,6 +24,8 @@ export type ReleaseWatchlistItemDto = {
   nextEpisodeSeason: number | null;
   nextEpisodeNumber: number | null;
   nextEpisodeDate: string | null;
+  watchedSeason: number | null;
+  watchedEpisodes: number;
   addedAt: string;
 };
 
@@ -48,6 +50,8 @@ export type AddReleaseWatchlistInput = {
 function toDto(entry: ReleaseWatchlistEntry): ReleaseWatchlistItemDto {
   return {
     id: entry.id,
+    watchedSeason: entry.watchedSeason,
+    watchedEpisodes: entry.watchedEpisodes,
     tmdbId: entry.tmdbId,
     type: entry.type,
     title: entry.title,
@@ -101,6 +105,7 @@ export class ReleaseWatchlistService {
       total: items.length,
       watching: items.filter((item) => item.status === 'watching').length,
       plan: items.filter((item) => item.status === 'plan').length,
+      on_hold: items.filter((item) => item.status === 'on_hold').length,
       watched: items.filter((item) => item.status === 'watched').length,
       movies: items.filter((item) => item.type === 'movie').length,
       shows: items.filter((item) => item.type === 'show').length,
@@ -166,6 +171,15 @@ export class ReleaseWatchlistService {
     }
 
     return { conflict: false as const, item: inserted ? toDto(inserted) : null };
+  }
+
+  static async updateProgress(userId: number, id: number, watchedSeason: number, watchedEpisodes: number) {
+    const [row] = await db.update(releaseWatchlistEntries)
+      .set({ watchedSeason, watchedEpisodes })
+      .where(and(eq(releaseWatchlistEntries.userId, userId), eq(releaseWatchlistEntries.id, id),
+        eq(releaseWatchlistEntries.type, 'show')))
+      .returning();
+    return row ? toDto(row) : null;
   }
 
   static async updateStatus(userId: number, id: number, status: ReleaseWatchlistStatus) {

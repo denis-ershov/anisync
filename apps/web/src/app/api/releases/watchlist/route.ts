@@ -53,7 +53,7 @@ async function postHandler(request: NextRequest) {
       !body ||
       typeof body.tmdbId !== 'number' ||
       (body.type !== 'movie' && body.type !== 'show') ||
-      (body.status !== 'watching' && body.status !== 'plan' && body.status !== 'watched') ||
+      (body.status !== 'watching' && body.status !== 'plan' && body.status !== 'watched' && body.status !== 'on_hold') ||
       typeof body.title !== 'string'
     ) {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });

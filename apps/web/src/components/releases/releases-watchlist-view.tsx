@@ -36,7 +36,7 @@ import { cn } from '@/lib/utils';
 
 type StatusFilter = 'all' | ReleaseWatchlistStatus;
 type TypeFilter = 'all' | 'movie' | 'show';
-type SortMode = 'releaseDate' | 'popularity' | 'rating';
+type SortMode = 'title' | 'releaseDate' | 'popularity' | 'rating';
 
 export function ReleasesWatchlistView() {
   const locale = useLocale();
@@ -46,6 +46,7 @@ export function ReleasesWatchlistView() {
   const { openDetail } = useReleasesModule();
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [genre, setGenre] = useState('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
   const [sort, setSort] = useState<SortMode>('releaseDate');
@@ -56,6 +57,7 @@ export function ReleasesWatchlistView() {
   const {
     data: items = [],
     isLoading: watchlistLoading,
+    refetch: retryItems,
     error: watchlistError,
   } = useReleaseWatchlist(lang);
   const updateMutation = useUpdateReleaseWatchlistItem();
@@ -63,6 +65,7 @@ export function ReleasesWatchlistView() {
   const {
     data: stats = { total: 0, watching: 0, plan: 0, watched: 0, movies: 0, shows: 0 },
     isLoading: statsLoading,
+    refetch: retryStats,
     error: statsError,
   } = useReleaseWatchlistStats();
 
@@ -83,9 +86,10 @@ export function ReleasesWatchlistView() {
             .join(' ')
             .toLowerCase()
             .includes(q);
-        return statusOk && typeOk && queryOk;
+        return (genre === 'all' || ((isRu ? item.genreRu : item.genre) || item.genre || item.genreRu || '').split(',').some(g => g.trim() === genre)) && statusOk && typeOk && queryOk;
       })
       .sort((a, b) => {
+        if (sort === 'title') return ((isRu && a.titleRu) || a.title).localeCompare((isRu && b.titleRu) || b.title, locale);
         if (sort === 'rating') return (b.rating ?? 0) - (a.rating ?? 0);
         if (sort === 'popularity') return (b.popularity ?? 0) - (a.popularity ?? 0);
         const dateA = a.type === 'show' ? a.nextEpisodeDate ?? a.releaseDate : a.releaseDate;
@@ -95,12 +99,12 @@ export function ReleasesWatchlistView() {
         if (!dateB) return -1;
         return dateA.localeCompare(dateB);
       });
-  }, [items, sort, statusFilter, typeFilter, query]);
+  }, [items, locale, isRu, sort, statusFilter, genre, typeFilter, query]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const pageItems = filteredItems.slice((page - 1) * pageSize, page * pageSize);
 
-  useEffect(() => setPage(1), [statusFilter, typeFilter, sort, pageSize, query]);
+  useEffect(() => setPage(1), [statusFilter, genre, typeFilter, sort, pageSize, query]);
   useEffect(() => setPage((value) => Math.min(value, totalPages)), [totalPages]);
 
   const handleStatusChange = async (
@@ -111,11 +115,7 @@ export function ReleasesWatchlistView() {
       (entry) => entry.tmdbId === catalogItem.tmdbId && entry.type === catalogItem.type,
     );
     if (!watchlistItem || watchlistItem.status === status) return;
-    try {
-      await updateMutation.mutateAsync({ id: watchlistItem.id, status });
-    } catch {
-      // handled by query invalidation
-    }
+    updateMutation.mutate({ id: watchlistItem.id, status });
   };
 
   const handlePageSizeChange = (nextSize: CatalogPageSize) => {
@@ -127,11 +127,12 @@ export function ReleasesWatchlistView() {
     ['all', t('filters.allStatuses'), stats.total],
     ['watching', t('status.watching'), stats.watching],
     ['plan', t('status.plan'), stats.plan],
+    ['on_hold', t('status.on_hold'), stats.on_hold ?? 0],
     ['watched', t('status.watched'), stats.watched],
   ];
 
   return (
-    <div className="mx-auto w-[min(1280px,93%)] space-y-5 pb-10">
+    <div className="mx-auto w-[min(1280px,93%)] space-y-3 pb-10 sm:space-y-5">
       <PageHeading
         title={isRu ? 'Мой список' : 'My list'}
         actions={
@@ -176,6 +177,14 @@ export function ReleasesWatchlistView() {
           </SelectContent>
         </Select>
 
+        <Select value={genre} onValueChange={setGenre}>
+          <SelectTrigger className="min-h-11 w-full md:w-40"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t('filters.allGenres')}</SelectItem>
+            {[...new Set(items.flatMap(item => ((isRu ? item.genreRu : item.genre) || item.genre || item.genreRu || '').split(',').map(g => g.trim()).filter(Boolean)))].sort().map(g =>
+              <SelectItem key={g} value={g}>{g}</SelectItem>)}
+          </SelectContent>
+        </Select>
         <Select value={sort} onValueChange={(value) => setSort(value as SortMode)}>
           <SelectTrigger className="min-h-11 w-full bg-card sm:w-48">
             <SelectValue placeholder={t('filters.sort')} />
@@ -183,7 +192,8 @@ export function ReleasesWatchlistView() {
           <SelectContent>
             <SelectItem value="releaseDate">{t('filters.sortReleaseDate')}</SelectItem>
             <SelectItem value="popularity">{t('filters.sortPopularity')}</SelectItem>
-            <SelectItem value="rating">{t('filters.sortRating')}</SelectItem>
+            <SelectItem value="title">{t('filters.sortTitle')}</SelectItem>
+          <SelectItem value="rating">{t('filters.sortRating')}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -197,7 +207,7 @@ export function ReleasesWatchlistView() {
             aria-pressed={statusFilter === key}
             onClick={() => setStatusFilter(key)}
             className={cn(
-              'min-h-10 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+              'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
               statusFilter === key
                 ? 'bg-accent text-[var(--iris)]'
                 : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -209,9 +219,9 @@ export function ReleasesWatchlistView() {
       </div>
 
       {loading ? (
-        <StateBlock variant="loading-deck" skeletonCount={8} />
+        <StateBlock variant={viewMode === 'list' ? 'loading-rows' : 'loading-deck'} skeletonCount={8} />
       ) : errorMessage ? (
-        <StateBlock variant="error" title={errorMessage} />
+        <StateBlock variant="error" title={errorMessage} actionLabel={isRu ? 'Повторить' : 'Retry'} onAction={() => { void retryItems(); void retryStats(); }} />
       ) : filteredItems.length === 0 ? (
         <StateBlock variant="empty" title={t('emptyWatchlist')} />
       ) : viewMode === 'list' ? (
@@ -230,10 +240,10 @@ export function ReleasesWatchlistView() {
       ) : (
         <div
           className={cn(
-            'grid gap-4',
+            'grid gap-2 sm:gap-4',
             viewMode === 'portraits'
               ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+              : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
           )}
         >
           {pageItems.map((item) => (

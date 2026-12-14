@@ -1,5 +1,6 @@
 'use client';
 
+import { useLocale } from 'next-intl';
 import type { CSSProperties } from 'react';
 
 import {
@@ -44,6 +45,7 @@ export function EpisodeProgressMeter({
   className,
   ariaLabel,
 }: EpisodeProgressMeterProps) {
+  const locale = useLocale();
   const meta = getAnimeEpisodeProgressMeta({
     watchedEpisodes,
     totalEpisodes,
@@ -57,7 +59,7 @@ export function EpisodeProgressMeter({
   const aired = meta.airedEpisodes ?? 0;
   const isContinuous = total === 0 || total > 26;
 
-  const defaultLabel = `${watched} / ${total || '?'} (aired: ${meta.airedEpisodes ?? '—'})`;
+  const defaultLabel = `${watched} / ${total || '?'} (${locale === 'ru' ? 'вышло' : 'aired'}: ${meta.airedEpisodes ?? '—'})`;
 
   if (isContinuous) {
     const seenPct = Math.min(100, Math.max(0, meta.watchedPercent));

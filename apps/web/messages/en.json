@@ -612,12 +612,14 @@
       "show": "Series"
     },
     "status": {
+      "on_hold": "On hold",
       "add": "Add",
       "plan": "Plan",
       "watching": "Watching",
       "watched": "Watched"
     },
     "filters": {
+      "sortTitle": "Title",
       "title": "Filters",
       "description": "Refine the upcoming catalog.",
       "open": "Open filters",

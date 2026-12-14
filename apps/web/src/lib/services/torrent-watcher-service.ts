@@ -282,6 +282,9 @@ async function notifyChannels(input: {
   /** Для ручной отправки: не писать in-app, если Telegram не сконфигурирован — всё равно логируем. */
   manual?: boolean;
 }) {
+  const [settings] = await db.select({ prefs: userSettings.notificationPreferences })
+    .from(userSettings).where(eq(userSettings.userId, input.userId)).limit(1);
+  if (!input.manual && settings?.prefs.torrents === false) return false;
   const links = resolveReleaseLinks(input.release);
   let plot = input.item.plot;
   if (!plot && input.item.imdbId) {
@@ -317,7 +320,7 @@ async function notifyChannels(input: {
     links,
   });
 
-  const telegramOk = await sendTelegramMessage({
+  const telegramOk = settings?.prefs.telegram !== false && await sendTelegramMessage({
     text,
     chatId: input.item.telegramChatId,
     photoUrl: input.item.posterUrl,

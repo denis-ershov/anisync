@@ -68,7 +68,7 @@ export function ReleasesDashboardView() {
       (i) => i.tmdbId === catalogItem.tmdbId && i.type === catalogItem.type,
     );
     if (!found) return;
-    await updateMutation.mutateAsync({ id: found.id, status: nextStatus });
+    updateMutation.mutate({ id: found.id, status: nextStatus });
   };
 
   const filteredDays = useMemo(() => {
@@ -96,7 +96,7 @@ export function ReleasesDashboardView() {
   );
 
   return (
-    <div className="mx-auto w-[min(1280px,93%)] space-y-5 pb-10">
+    <div className="mx-auto w-[min(1280px,93%)] space-y-3 pb-10 sm:space-y-5">
       <PageHeading
         title={isRu ? 'Расписание релизов' : 'Release schedule'}
         actions={
@@ -144,13 +144,13 @@ export function ReleasesDashboardView() {
       </div>
 
       {/* DateRail: 8 кнопок (Все дни + 7 дней недели) */}
-      <div className="flex items-stretch gap-1.5 overflow-x-auto pb-1">
+      <div className="grid grid-cols-4 gap-1.5 pb-1 lg:grid-cols-8">
         <button
           type="button"
           aria-pressed={selectedDay === 'all'}
           onClick={() => setSelectedDay('all')}
           className={cn(
-            'flex min-h-[58px] min-w-[84px] shrink-0 flex-col items-center justify-center rounded-[var(--radius-panel)] border px-3 py-2 text-xs font-bold transition-colors',
+            'flex min-h-[58px] min-w-0 flex-col items-center justify-center rounded-[var(--radius-panel)] border px-0.5 py-2 text-xs font-bold transition-colors',
             selectedDay === 'all'
               ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
               : 'border-border bg-card text-muted-foreground hover:border-[var(--iris)]/50 hover:text-foreground',
@@ -169,7 +169,7 @@ export function ReleasesDashboardView() {
               aria-pressed={active}
               onClick={() => setSelectedDay(day.dateKey)}
               className={cn(
-                'flex min-h-[58px] min-w-[92px] flex-1 shrink-0 flex-col items-center justify-center rounded-[var(--radius-panel)] border px-3 py-2 text-xs font-bold transition-colors',
+                'flex min-h-[58px] min-w-0 flex-col items-center justify-center rounded-[var(--radius-panel)] border px-0.5 py-2 text-xs font-bold transition-colors',
                 active
                   ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
                   : 'border-border bg-card text-muted-foreground hover:border-[var(--iris)]/50 hover:text-foreground',
@@ -180,7 +180,7 @@ export function ReleasesDashboardView() {
                   ? t('dashboard.today')
                   : t(`dashboard.weekdays.${weekdayKeys[day.weekday]}`)}
                 {day.items.length > 0 ? (
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--mint)]" aria-hidden />
+                  <span className="hidden h-1.5 w-1.5 rounded-full bg-[var(--mint)] sm:block" aria-hidden />
                 ) : null}
               </span>
               <span className="mt-0.5 text-[11px] font-medium opacity-80">
@@ -192,9 +192,9 @@ export function ReleasesDashboardView() {
       </div>
 
       {isLoading ? (
-        <StateBlock variant="loading-deck" skeletonCount={8} />
+        <StateBlock variant={viewMode === 'list' ? 'loading-rows' : 'loading-deck'} skeletonCount={8} />
       ) : errorMessage ? (
-        <StateBlock variant="error" title={errorMessage} />
+        <StateBlock variant="error" title={errorMessage} actionLabel={isRu ? 'Повторить' : 'Retry'} onAction={() => void refetch()} />
       ) : filteredDays.every((d) => d.items.length === 0) ? (
         <StateBlock
           variant="empty"
@@ -238,10 +238,10 @@ export function ReleasesDashboardView() {
               ) : (
                 <div
                   className={cn(
-                    'grid gap-4',
+                    'grid gap-2 sm:gap-4',
                     viewMode === 'portraits'
                       ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+                      : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
                   )}
                 >
                   {day.items.map((item) => {

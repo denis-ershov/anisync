@@ -29,7 +29,7 @@ export async function fetchUpcomingCatalog(
     page?: number;
     pageSize?: number;
     type?: 'all' | 'movie' | 'show';
-    sort?: 'popularity' | 'releaseDate' | 'rating';
+    sort?: 'popularity' | 'releaseDate' | 'rating' | 'title';
     genreId?: number | null;
   },
   signal?: AbortSignal,
@@ -110,12 +110,12 @@ export async function addToReleaseWatchlist(payload: Record<string, unknown>) {
   return parseJson<ReleaseWatchlistItem>(response);
 }
 
-export async function updateReleaseWatchlistItem(id: number, status: ReleaseWatchlistStatus) {
+export async function updateReleaseWatchlistItem(id: number, status: ReleaseWatchlistStatus | { watchedSeason: number; watchedEpisodes: number }) {
   const response = await fetch(`/api/releases/watchlist/${id}`, {
     method: 'PATCH',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(typeof status === 'string' ? { status } : status),
   });
   return parseJson<ReleaseWatchlistItem>(response);
 }

@@ -1,4 +1,4 @@
-import type { ReleaseCatalogItem, ReleaseWatchlistItem, ReleaseWatchlistStatus } from '@/lib/releases/types';
+import type { ReleaseCatalogItem, ReleaseWatchlistItem } from '@/lib/releases/types';
 import { addDaysToDateKey, resolveTimeZone, zonedDateKey } from '@/lib/timezone';
 
 /** @deprecated Prefer zonedDateKey — kept for callers/tests without explicit TZ. */
@@ -75,25 +75,14 @@ export function scheduleDateOf(
   return raw.slice(0, 10);
 }
 
-export function getNextWatchlistStatus(current: ReleaseWatchlistStatus | null): ReleaseWatchlistStatus | null {
-  if (!current) {
-    return 'plan';
-  }
-  if (current === 'plan') {
-    return 'watching';
-  }
-  if (current === 'watching') {
-    return 'watched';
-  }
-  return null;
-}
-
 export function isScheduleSource(item: ReleaseWatchlistItem) {
   return item.status === 'watching' || item.status === 'plan';
 }
 
 export function watchlistItemToCatalogItem(item: ReleaseWatchlistItem): ReleaseCatalogItem {
   return {
+    watchedSeason: item.watchedSeason,
+    watchedEpisodes: item.watchedEpisodes,
     tmdbId: item.tmdbId,
     type: item.type,
     title: item.title,

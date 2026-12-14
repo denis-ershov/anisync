@@ -23,6 +23,9 @@ import { TorrentPreferencesDialog } from '@/components/torrents/torrent-preferen
 import { TorrentWatchlistDetailModal } from '@/components/torrents/torrent-watchlist-detail-modal';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/auth-context';
+import { useUndoToast } from '@/hooks/use-undo-toast';
+import { fetchTorrentWatchlist, toggleTorrentWatchlistItem } from '@/lib/torrents/api';
+import { useInvalidateTorrentWatchlist } from '@/lib/torrents/hooks';
 import { useToast } from '@/hooks/use-toast';
 import { getTorrentEpisodeProgress } from '@/lib/torrents/episode-progress';
 import {
@@ -44,6 +47,8 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
   const locale = useLocale();
   const { user } = useAuth();
   const { toast } = useToast();
+  const notify = useUndoToast();
+  const invalidate = useInvalidateTorrentWatchlist();
   const [detailOpen, setDetailOpen] = useState(false);
 
   const toggleMutation = useToggleTorrentWatchlistItem();
@@ -61,7 +66,12 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
   const handleToggleEnabled = async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      await toggleMutation.mutateAsync(item.id);
+      const updated = await toggleMutation.mutateAsync(item.id);
+      notify(updated.enabled ? t('card.active') : t('card.paused'), async () => {
+        const current = (await fetchTorrentWatchlist()).find(row => row.id === item.id);
+        if (current?.enabled === updated.enabled) await toggleTorrentWatchlistItem(item.id);
+        invalidate();
+      }, t('errors.actionFailed'));
     } catch {
       toast({ title: t('errors.actionFailed'), variant: 'destructive' });
     }
@@ -84,6 +94,7 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
   const handleDelete = async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
+      if (!window.confirm(locale === 'ru' ? 'Удалить из мониторинга «' + item.title + '»?' : 'Stop monitoring ' + item.title + '?')) return;
       await deleteMutation.mutateAsync(item.id);
     } catch {
       toast({ title: t('errors.actionFailed'), variant: 'destructive' });
@@ -100,7 +111,7 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
 
   const actionsBar = (
     <div
-      className="flex w-full items-center gap-1.5"
+      className="torrent-actions flex w-full flex-wrap items-center gap-1.5"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex-1">
@@ -110,7 +121,7 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
         type="button"
         variant="secondary"
         size="icon"
-        className="h-10 w-10 shrink-0"
+        className="h-11 w-11 shrink-0"
         disabled={busy}
         onClick={handleToggleEnabled}
         title={item.enabled ? t('card.pause') : t('card.resume')}
@@ -128,7 +139,7 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
         type="button"
         variant="secondary"
         size="icon"
-        className="h-10 w-10 shrink-0"
+        className="h-11 w-11 shrink-0"
         disabled={busy}
         onClick={handleRefresh}
         title={t('card.refresh')}
@@ -144,7 +155,7 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
         type="button"
         variant="ghost"
         size="icon"
-        className="h-10 w-10 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+        className="h-11 w-11 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
         disabled={busy}
         onClick={handleDelete}
         title={t('card.delete')}

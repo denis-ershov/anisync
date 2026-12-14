@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarDays, CheckCircle2, Clock, Eye, Plus, Star } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Clock, Pause, Eye, Bookmark, Star } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { MediaCard, MediaRow, SourceChip } from '@/components/shared';
@@ -10,9 +10,10 @@ import { formatReleaseDateLabel, isSeasonPremiere } from '@/modules/releases/uti
 
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w342';
 
-const STATUS_OPTIONS: ReleaseWatchlistStatus[] = ['plan', 'watching', 'watched'];
+const STATUS_OPTIONS: ReleaseWatchlistStatus[] = ['plan', 'watching', 'watched', 'on_hold'];
 
 const STATUS_ICONS = {
+  on_hold: Pause,
   plan: Clock,
   watching: Eye,
   watched: CheckCircle2,
@@ -44,8 +45,12 @@ export function ReleaseContentCard({
   const genre = locale === 'ru' && item.genreRu ? item.genreRu : item.genre;
   const posterUrl = item.posterPath ? `${TMDB_IMAGE_BASE}${item.posterPath}` : null;
 
+  const imdbLink = item.imdbId ? 'https://www.imdb.com/title/' + item.imdbId + '/'
+    : '/api/releases/content/imdb?' + new URLSearchParams({
+        type: item.type, id: String(item.tmdbId), title: item.originalTitle || item.title,
+      });
   const statusLabel = watchlistStatus ? t(`status.${watchlistStatus}`) : t('status.add');
-  const StatusIcon = watchlistStatus ? STATUS_ICONS[watchlistStatus] : Plus;
+  const StatusIcon = watchlistStatus ? STATUS_ICONS[watchlistStatus] : Bookmark;
 
   const scheduleLabel = (() => {
     if (item.type === 'movie') {
@@ -74,7 +79,7 @@ export function ReleaseContentCard({
   })();
 
   const actionControls = onStatusChange ? (
-    <div className="flex w-full items-center gap-1.5" role="group" aria-label={t('filters.status')}>
+    <div className="release-actions flex w-full flex-wrap items-center gap-1.5" role="group" aria-label={t('filters.status')}>
       {STATUS_OPTIONS.map((status) => {
         const Icon = STATUS_ICONS[status];
         const active = watchlistStatus === status;
@@ -84,7 +89,8 @@ export function ReleaseContentCard({
             type="button"
             variant={active ? 'default' : 'secondary'}
             size="sm"
-            className="min-h-11 flex-1 px-2 font-bold"
+            className="min-h-11 min-w-11 flex-1 px-2 font-bold"
+            title={t(`status.${status}`)}
             aria-label={t(`status.${status}`)}
             aria-pressed={active}
             onClick={(event) => {
@@ -96,22 +102,22 @@ export function ReleaseContentCard({
           </Button>
         );
       })}
-      {item.imdbId ? (
+      {imdbLink ? (
         <SourceChip
-          href={`https://www.imdb.com/title/${item.imdbId}`}
+          href={imdbLink}
           label="IMDb"
           tone="imdb"
           className="min-h-11 shrink-0"
         />
       ) : null}
     </div>
-  ) : onStatusClick ? (
-    <div className="flex w-full items-center gap-1.5">
+  ) : onStatusClick && layout === 'list' ? (
+    <div className="flex w-full flex-wrap items-center gap-1.5">
       <Button
         type="button"
         variant={watchlistStatus ? 'secondary' : 'default'}
         size="sm"
-        className="min-h-11 flex-1 gap-1.5 font-bold"
+        className="min-h-11 min-w-0 flex-auto gap-1.5 font-bold"
         onClick={(event) => {
           event.stopPropagation();
           onStatusClick(item);
@@ -120,18 +126,18 @@ export function ReleaseContentCard({
         <StatusIcon className="h-4 w-4" />
         <span className="truncate">{statusLabel}</span>
       </Button>
-      {item.imdbId ? (
+      {imdbLink ? (
         <SourceChip
-          href={`https://www.imdb.com/title/${item.imdbId}`}
+          href={imdbLink}
           label="IMDb"
           tone="imdb"
           className="min-h-11 shrink-0"
         />
       ) : null}
     </div>
-  ) : item.imdbId ? (
+  ) : imdbLink ? (
     <SourceChip
-      href={`https://www.imdb.com/title/${item.imdbId}`}
+      href={imdbLink}
       label="IMDb"
       tone="imdb"
       className="min-h-11 w-full justify-center"
@@ -183,6 +189,12 @@ export function ReleaseContentCard({
       mode={layout === 'portraits' ? 'portraits' : 'frames'}
       onOpen={onOpen ? () => onOpen(item) : undefined}
       className={className}
+      corner={onStatusClick ? (
+        <button type="button" className="grid size-11 place-items-center rounded-md bg-black/75 text-white hover:bg-black"
+          aria-label={statusLabel} title={statusLabel} onClick={() => onStatusClick(item)}>
+          <StatusIcon className="size-5" />
+        </button>
+      ) : undefined}
       stamp={
         item.rating && item.rating > 0 ? (
           <>
@@ -201,6 +213,11 @@ export function ReleaseContentCard({
       }
       footer={actionControls}
     >
+      {item.type === 'show' && item.watchedSeason != null && (
+        <span className="text-xs font-semibold text-muted-foreground">
+          {locale === 'ru' ? 'Просмотрено' : 'Watched'} · S{item.watchedSeason}E{item.watchedEpisodes ?? 0}
+        </span>
+      )}
       {scheduleLabel ? (
         <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
           <CalendarDays className="h-3.5 w-3.5 shrink-0 text-[var(--iris)]" aria-hidden />

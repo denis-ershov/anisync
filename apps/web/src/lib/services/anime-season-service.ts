@@ -707,6 +707,7 @@ export class AnimeSeasonService {
     const mergedCandidates: LibraryMatchCandidate[] = [...providerRates];
     for (const entry of localEntries) {
       mergedCandidates.push({
+        entryId: Number(entry.id),
         externalAnimeId: String(
           entry.serviceLinks?.find((l) => l.service === effectivePrimaryService)?.externalAnimeId ??
             entry.id

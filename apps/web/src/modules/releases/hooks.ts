@@ -14,7 +14,10 @@ import {
   updateReleaseWatchlistItem,
 } from '@/lib/releases/api';
 import { releaseQueryKeys, type UpcomingCatalogParams } from '@/lib/releases/query-keys';
-import type { ReleaseWatchlistStatus } from '@/lib/releases/types';
+import { useLocale, useTranslations } from 'next-intl';
+import { useUndoToast } from '@/hooks/use-undo-toast';
+import { useToast } from '@/hooks/use-toast';
+import type { ReleaseWatchlistItem, ReleaseWatchlistStatus } from '@/lib/releases/types';
 
 const defaultQueryOptions = {
   retry: false,
@@ -38,9 +41,10 @@ export function useReleaseGenres(lang: string) {
   });
 }
 
-export function useReleaseWatchlist(lang: string) {
+export function useReleaseWatchlist(lang: string, enabled = true) {
   return useQuery({
     queryKey: releaseQueryKeys.watchlist.list(lang),
+    enabled,
     queryFn: () => fetchReleaseWatchlist(lang),
     ...defaultQueryOptions,
   });
@@ -99,11 +103,27 @@ export function useAddToReleaseWatchlist() {
 
 export function useUpdateReleaseWatchlistItem() {
   const invalidateWatchlist = useInvalidateReleaseWatchlist();
+  const client = useQueryClient();
+  const key = releaseQueryKeys.watchlist.list(useLocale() === 'ru' ? 'ru' : 'en');
+  const current = (id: number) => client.getQueryData<ReleaseWatchlistItem[]>(key)?.find(item => item.id === id);
+  const t = useTranslations('Releases');
+  const notify = useUndoToast();
+  const { toast } = useToast();
 
   return useMutation({
-    mutationFn: ({ id, status }: { id: number; status: ReleaseWatchlistStatus }) =>
+    mutationFn: ({ id, status }: { id: number; status: ReleaseWatchlistStatus | { watchedSeason: number; watchedEpisodes: number } }) =>
       updateReleaseWatchlistItem(id, status),
-    onSuccess: invalidateWatchlist,
+    onMutate: ({ id }) => current(id)?.status,
+    onSuccess: (_, { id, status }, previous) => {
+      invalidateWatchlist();
+      if (typeof status !== 'string' || !previous || previous === status) return;
+      notify(t('detail.statusUpdated'), async () => {
+        if (current(id)?.status !== status) return;
+        await updateReleaseWatchlistItem(id, previous);
+        invalidateWatchlist();
+      }, t('errors.actionFailed'));
+    },
+    onError: () => toast({ title: t('errors.actionFailed'), variant: 'destructive' }),
   });
 }
 

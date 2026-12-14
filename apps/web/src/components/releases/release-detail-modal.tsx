@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { CalendarDays, Clock, CheckCircle2, Eye, Loader2, Play, Trash2, Waves } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
+import { ReleaseProgress } from './release-progress';
 import { useReleasesModule } from '@/components/releases/releases-module-context';
 import { MediaDetailDialog, SourceChip, useCleanBackdrop } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -55,6 +56,7 @@ export function ReleaseDetailModal() {
     data: detail,
     isLoading: detailLoading,
     error: detailError,
+    refetch: retryDetail,
   } = useReleaseContentDetail(tmdbId, contentType, lang);
   const { data: watchlist = [] } = useReleaseWatchlist(lang);
 
@@ -72,19 +74,6 @@ export function ReleaseDetailModal() {
     }
     return watchlist.find((entry) => entry.tmdbId === selectedItem.tmdbId && entry.type === selectedItem.type) ?? null;
   }, [selectedItem, watchlist]);
-
-  useEffect(() => {
-    if (!detailError || !selectedItem) {
-      return;
-    }
-
-    toast({
-      variant: 'destructive',
-      title: t('detail.loadFailed'),
-      description: detailError instanceof Error ? detailError.message : undefined,
-    });
-    closeDetail();
-  }, [closeDetail, detailError, selectedItem, t, toast]);
 
   const display = detail ?? selectedItem;
   const imdbId = detail?.imdbId ?? null;
@@ -158,13 +147,11 @@ export function ReleaseDetailModal() {
       return;
     }
 
+    if (watchlistItem) {
+      if (watchlistItem.status !== status) updateMutation.mutate({ id: watchlistItem.id, status });
+      return;
+    }
     try {
-      if (watchlistItem) {
-        await updateMutation.mutateAsync({
-          id: watchlistItem.id,
-          status,
-        });
-      } else {
         await addMutation.mutateAsync({
           tmdbId: display.tmdbId,
           type: display.type,
@@ -182,7 +169,6 @@ export function ReleaseDetailModal() {
           nextEpisodeNumber: display.nextEpisode?.episode ?? null,
           nextEpisodeDate: display.nextEpisode?.airDate ?? null,
         });
-      }
 
       toast({
         title: t('detail.statusUpdated'),
@@ -263,6 +249,10 @@ export function ReleaseDetailModal() {
           </div>
         ) : (
           <>
+            {detailError && <div role="alert" className="space-y-2">
+              <p>{t('detail.loadFailed')}</p>
+              <Button variant="outline" onClick={() => void retryDetail()}>{locale === 'ru' ? 'Повторить' : 'Retry'}</Button>
+            </div>}
             {overview ? (
               <section className="space-y-2">
                 <h3 className="text-sm font-extrabold tracking-tight">{t('detail.overview')}</h3>
@@ -331,7 +321,7 @@ export function ReleaseDetailModal() {
 
           <section className="space-y-2.5">
             <h3 className="text-sm font-extrabold tracking-tight">{t('tabs.watchlist')}</h3>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Button
                 type="button"
                 variant={watchlistItem?.status === 'plan' ? 'default' : 'secondary'}
@@ -362,7 +352,11 @@ export function ReleaseDetailModal() {
                 <CheckCircle2 className="h-4 w-4" />
                 <span>{t('status.watched')}</span>
               </Button>
+              <Button type="button" className="min-h-11" disabled={actionLoading || detailLoading}
+                variant={watchlistItem?.status === 'on_hold' ? 'default' : 'secondary'}
+                onClick={() => void handleStatus('on_hold')}>{t('status.on_hold')}</Button>
             </div>
+            {watchlistItem?.type === 'show' && <ReleaseProgress key={watchlistItem.id} item={watchlistItem} />}
           </section>
         </>
       }

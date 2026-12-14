@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-12-14 · fix/demo-parity · Перенос действий из демо и исправления интерфейса
+
+- Выбор из общего поиска открывает нужный тайтл. Неделя и профиль объединяют аниме и релизы. Карточки адаптируют действия к доступной ширине. Расписание получило фильтры и планы, сезоны учитывают URL и позволяют менять статус.
+- Исправлены запросы отметки серии, перевод статусов и переполнение элементов управления. Добавлены отмена смены статуса релиза и паузы мониторинга, повтор загрузки, подтверждение удаления аккаунта и однократное раскрытие ключа в диалоге.
+- Добавлены статус «Отложено», сохранение последней серии и сезона, фильтр жанра, сортировка по названию, переход на IMDb, получение доступных раздач через сервер и настройки групп уведомлений.
+- Миграция `0014_release_progress.sql` применяется при штатном запуске web. Старые запросы смены статуса поддерживаются. Для отката вернуть предыдущую сборку, сохранив колонки. Перед откатом проверить наличие статуса `on_hold`, который старый интерфейс не распознаёт. Данные не удалять.
+
+Изменённые файлы
+
+- `apps/web/drizzle/0014_release_progress.sql`, `apps/web/drizzle/meta/_journal.json`, `apps/web/messages/en.json`
+- `apps/web/messages/ru.json`, `apps/web/public/offline.html`, `apps/web/src/app/api/releases/content/imdb/route.ts`
+- `apps/web/src/app/api/releases/watchlist/[id]/route.ts`, `apps/web/src/app/api/releases/watchlist/route.ts`, `apps/web/src/app/api/torrents/releases/[imdbId]/download/route.ts`
+- `apps/web/src/app/api/user/settings/route.ts`, `apps/web/src/app/globals.css`, `apps/web/src/app/settings/account/page.tsx`
+- `apps/web/src/app/settings/api-keys/page.tsx`, `apps/web/src/app/settings/integrations/page.tsx`, `apps/web/src/app/settings/notifications/page.tsx`
+- `apps/web/src/components/add-anime-dialog.tsx`, `apps/web/src/components/anime-detail-modal.tsx`, `apps/web/src/components/global-search-dialog.tsx`
+- `apps/web/src/components/profile/profile-collection-section.tsx`, `apps/web/src/components/releases/release-content-card.tsx`, `apps/web/src/components/releases/release-detail-modal.tsx`
+- `apps/web/src/components/releases/release-progress.tsx`, `apps/web/src/components/releases/release-scope.tsx`, `apps/web/src/components/releases/releases-dashboard-view.tsx`
+- `apps/web/src/components/releases/releases-discover-view.tsx`, `apps/web/src/components/releases/releases-watchlist-view.tsx`, `apps/web/src/components/schedule-filters.tsx`
+- `apps/web/src/components/schedule-view.tsx`, `apps/web/src/components/seasonal-catalog-view.tsx`, `apps/web/src/components/shared/episode-progress-meter.tsx`
+- `apps/web/src/components/shared/media-card.tsx`, `apps/web/src/components/shared/page-primitives.tsx`, `apps/web/src/components/sync-queue-panel.tsx`
+- `apps/web/src/components/torrents/torrent-preferences-dialog.tsx`, `apps/web/src/components/torrents/torrent-watchlist-card.tsx`, `apps/web/src/components/torrents/torrent-watchlist-detail-modal.tsx`
+- `apps/web/src/components/torrents/torrents-watchlist-view.tsx`, `apps/web/src/components/ui/dialog.tsx`, `apps/web/src/components/week/my-week-view.tsx`
+- `apps/web/src/hooks/use-mark-episode.tsx`, `apps/web/src/hooks/use-undo-toast.tsx`, `apps/web/src/lib/anime-seasons.ts`
+- `apps/web/src/lib/api/releases-request.ts`, `apps/web/src/lib/db/schema.ts`, `apps/web/src/lib/external-api/schedule-window.ts`
+- `apps/web/src/lib/integrations/tmdb/client.ts`, `apps/web/src/lib/services/anime-season-service.ts`, `apps/web/src/lib/services/notification-hub-service.ts`
+- `apps/web/src/lib/services/release-catalog-aggregator.ts`, `apps/web/src/lib/services/release-watchlist-service.ts`, `apps/web/src/lib/services/torrent-facade.ts`
+- `apps/web/src/lib/services/torrent-local-store.ts`, `apps/web/src/lib/services/torrent-watcher-service.ts`, `apps/web/src/lib/torrents/types.ts`
+- `apps/web/src/lib/types.ts`, `apps/web/src/modules/releases/api.ts`, `apps/web/src/modules/releases/hooks.ts`
+- `apps/web/src/modules/releases/query-keys.ts`, `apps/web/src/modules/releases/types.ts`, `apps/web/src/modules/releases/utils.ts`
+- `apps/web/tests/anime-seasons.test.ts`, `apps/web/tests/release-progress.test.ts`, `apps/web/tests/releases-loading.test.ts`
+- `docs/API_ARCHITECTURE.md`, `docs/CHANGELOG.md`, `docs/DB_ARCHITECTURE.md`
+- `docs/modules/ANIME_ARCHITECTURE.md`, `docs/modules/RELEASES_ARCHITECTURE.md`, `docs/modules/TORRENTS_ARCHITECTURE.md`
+- `docs/openapi/external-v1.yaml`, `docs/openapi/releases.yaml`
+
 ## 2026-12-14 (feat/unified-redesign-i18n-rich-tg: редизайн по единой системе, cookie i18n без /ru /en, фикс дедупликации сезонов, TMDB textless backdrops и Telegram Rich Messages)
 
 **Файлы:**

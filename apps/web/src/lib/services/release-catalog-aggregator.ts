@@ -105,8 +105,9 @@ function mapPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise
   return Promise.all(workers).then(() => results);
 }
 
-function compareCatalogItems(sort: NonNullable<CatalogOptions['sort']>) {
+function compareCatalogItems(sort: NonNullable<CatalogOptions['sort']>, lang: string) {
   return (a: NormalizedItem, b: NormalizedItem) => {
+    if (sort === 'title') return ((lang === 'ru' && a.titleRu) || a.title).localeCompare((lang === 'ru' && b.titleRu) || b.title, lang);
     if (sort === 'releaseDate') {
       const dateA = a.type === 'show' ? a.nextEpisode?.airDate ?? a.releaseDate : a.releaseDate;
       const dateB = b.type === 'show' ? b.nextEpisode?.airDate ?? b.releaseDate : b.releaseDate;
@@ -499,7 +500,7 @@ async function fetchMergedPool(
       return date >= from && date < toExclusive;
     });
 
-    merged.sort(compareCatalogItems(sort));
+    merged.sort(compareCatalogItems(sort, lang));
 
     // Последний успешный снимок доступен во время обновления и сбоев источников.
     if (!tmdb.partial && (merged.length > 0 || !cached)) {

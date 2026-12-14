@@ -15,11 +15,13 @@ import {
   ViewModeSwitch,
   type CatalogViewMode,
 } from '@/components/shared';
+import { ScheduleFilters } from './schedule-filters';
 import { AddAnimeDialog } from '@/components/add-anime-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/hooks/use-toast';
+import { mapLibraryEntryToAnime } from '@/lib/anime-api-mapper';
 import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
 import type { Anime } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -72,6 +74,7 @@ interface AnimeData {
   watch_status: string;
   personal_rating: number | null;
   user_rate_id?: string;
+  user_notes?: string;
   source: string;
   sourceService?: IntegrationServiceName;
   serviceLinks?: Array<{
@@ -102,6 +105,8 @@ async function reloadSchedule(
   }
 ) {
   const query = new URLSearchParams(searchParams.toString());
+  query.delete('search');
+  query.delete('entry');
   const response = await fetch(`/api/user/anime?${query.toString()}`, {
     credentials: 'include',
     cache: 'no-store',
@@ -122,6 +127,7 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export function ScheduleView() {
   const locale = useLocale();
   const t = useTranslations('Home');
+  const watchStatusLabel = useTranslations('AnimeCard.watchStatus');
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, isLoading: authLoading } = useAuth();
@@ -136,7 +142,22 @@ export function ScheduleView() {
   const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
   const [selectedDate, setSelectedDate] = useState<number>(-1); // -1 = вся неделя, -2 = Догоняю, 0..6 = день
   const [localQuery, setLocalQuery] = useState<string>(() => searchParams.get('search') || '');
+  const urlSearch = searchParams.get('search') ?? '';
+  useEffect(() => { setLocalQuery(urlSearch); }, [urlSearch]);
+  useEffect(() => { setSelectedDate(-1); }, [searchParams]);
   const [detailAnime, setDetailAnime] = useState<Anime | null>(null);
+  const selectedEntry = Number(searchParams.get('entry'));
+  useEffect(() => {
+    if (!user || !Number.isSafeInteger(selectedEntry) || selectedEntry <= 0) return;
+    const controller = new AbortController();
+    void fetch('/api/user/library/' + selectedEntry, { signal: controller.signal })
+      .then(async response => response.ok ? response.json() : null)
+      .then(data => {
+        if (data?.entry && !controller.signal.aborted) setDetailAnime(mapLibraryEntryToAnime(data.entry));
+      })
+      .catch(() => { /* При недоступной записи остаются результаты поиска по названию. */ });
+    return () => controller.abort();
+  }, [selectedEntry, user]);
   const [markingId, setMarkingId] = useState<string | null>(null);
   const { toast } = useToast();
 
@@ -169,6 +190,7 @@ export function ScheduleView() {
       return () => clearTimeout(timeoutId);
     }
 
+    const controller = new AbortController();
     const fetchAnime = async (options?: { force?: boolean; silent?: boolean }) => {
       try {
         if (!options?.silent) {
@@ -177,10 +199,13 @@ export function ScheduleView() {
         setError(null);
 
         const query = new URLSearchParams(searchParams.toString());
+        query.delete('search');
+        query.delete('entry');
         if (options?.force) {
           query.set('force', '1');
         }
         const response = await fetch(`/api/user/anime?${query.toString()}`, {
+          signal: controller.signal,
           credentials: 'include',
           cache: 'no-store'
         });
@@ -244,15 +269,15 @@ export function ScheduleView() {
           setPrimaryService(data.service as IntegrationServiceName);
         }
       } catch (err) {
-        console.error('Error fetching anime:', err);
+        if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Unknown error');
       } finally {
-        setLoading(false);
-        setIsRefreshing(false);
+        if (!controller.signal.aborted) { setLoading(false); setIsRefreshing(false); }
       }
     };
 
-    fetchAnime();
+    void fetchAnime();
+    return () => controller.abort();
   }, [user, authLoading, router, locale, searchParams]);
 
   useEffect(() => {
@@ -260,10 +285,14 @@ export function ScheduleView() {
       return;
     }
 
+    const controller = new AbortController();
     const intervalId = window.setInterval(async () => {
       try {
         const query = new URLSearchParams(searchParams.toString());
+        query.delete('search');
+        query.delete('entry');
         const response = await fetch(`/api/user/anime?${query.toString()}`, {
+          signal: controller.signal,
           credentials: 'include',
           cache: 'no-store',
         });
@@ -281,7 +310,7 @@ export function ScheduleView() {
       }
     }, 5000);
 
-    return () => window.clearInterval(intervalId);
+    return () => { controller.abort(); window.clearInterval(intervalId); };
   }, [syncStatus, searchParams]);
 
   const handleForceRefresh = async () => {
@@ -289,6 +318,8 @@ export function ScheduleView() {
     setSyncStatus('queued');
     try {
       const query = new URLSearchParams(searchParams.toString());
+      query.delete('search');
+      query.delete('entry');
       query.set('force', '1');
       const response = await fetch(`/api/user/anime?${query.toString()}`, {
         credentials: 'include',
@@ -373,6 +404,7 @@ export function ScheduleView() {
 
       return {
         day: displayDay,
+        shortDay: new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(labelDate),
         date: dateLabel,
         animes: animesForDay,
       };
@@ -383,7 +415,7 @@ export function ScheduleView() {
   if (authLoading || loading) {
     return (
       <div className="mx-auto w-[min(1280px,93%)] py-6">
-        <StateBlock variant="loading-deck" />
+        <StateBlock variant={viewMode === 'list' ? 'loading-rows' : 'loading-deck'} />
       </div>
     );
   }
@@ -545,7 +577,7 @@ export function ScheduleView() {
     status: anime.status as Anime['status'],
     watchStatus: anime.watch_status as Anime['watchStatus'],
     personalRating: anime.personal_rating,
-    userNotes: '',
+    userNotes: anime.user_notes ?? '',
     userRateId: anime.user_rate_id,
     sourceService: (anime.sourceService || anime.source) as IntegrationServiceName,
     serviceLinks: anime.serviceLinks,
@@ -564,11 +596,11 @@ export function ScheduleView() {
         ? `/api/user/library/${anime.user_rate_id}`
         : `/api/user/anime/${anime.id}/episodes`;
       const res = await fetch(endpoint, {
-        method: anime.user_rate_id ? 'PATCH' : 'POST',
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify(
-          anime.user_rate_id ? { watchedEpisodes: nextEp } : { episode: nextEp },
+          anime.user_rate_id ? { watchedEpisodes: nextEp } : { episodes: nextEp },
         ),
       });
       if (!res.ok) throw new Error('Failed to update episode');
@@ -585,11 +617,11 @@ export function ScheduleView() {
                 ),
               );
               void fetch(endpoint, {
-                method: anime.user_rate_id ? 'PATCH' : 'POST',
+                method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include',
                 body: JSON.stringify(
-                  anime.user_rate_id ? { watchedEpisodes: prevEp } : { episode: prevEp },
+                  anime.user_rate_id ? { watchedEpisodes: prevEp } : { episodes: prevEp },
                 ),
               });
             }}
@@ -614,14 +646,16 @@ export function ScheduleView() {
   const filteredCatchingUp = catchingUpAnime.filter(matchesLocalQuery);
 
   const allWeekItems = filteredByDay.flatMap((d) => d.animes);
-  const activeItems =
+  const statusFilter = searchParams.get('status');
+  const outsideSchedule = statusFilter && ['completed', 'on_hold', 'dropped'].includes(statusFilter);
+  const activeItems = outsideSchedule ? animeList.filter(matchesLocalQuery) :
     selectedDate === -2
       ? filteredCatchingUp
       : selectedDate === -1
         ? allWeekItems
         : filteredByDay[selectedDate]?.animes ?? [];
 
-  const activeSectionTitle =
+  const activeSectionTitle = outsideSchedule ? watchStatusLabel(statusFilter) :
     selectedDate === -2
       ? t('catchingUp')
       : selectedDate === -1
@@ -714,10 +748,10 @@ export function ScheduleView() {
     return (
       <div
         className={cn(
-          'grid gap-4',
+          'grid gap-2 sm:gap-4',
           viewMode === 'portraits'
             ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-            : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+            : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
         )}
       >
         {items.map((anime) => {
@@ -857,7 +891,7 @@ export function ScheduleView() {
       />
 
       {/* Панель инструментов .tools */}
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
+      <div className="compact-tools mb-4 flex flex-wrap items-center gap-2.5">
         <div className="relative min-w-[200px] flex-1 sm:max-w-[360px]">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -875,6 +909,7 @@ export function ScheduleView() {
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <ScheduleFilters />
           <AddAnimeDialog
             primaryService={primaryService}
             onAdded={() => {
@@ -888,7 +923,7 @@ export function ScheduleView() {
           <Button
             type="button"
             variant="secondary"
-            onClick={handleForceRefresh}
+            aria-label={t('refreshList')} onClick={handleForceRefresh}
             disabled={isRefreshing || syncStatus === 'running' || syncStatus === 'queued'}
             className="min-h-11 gap-1.5 font-bold"
           >
@@ -909,7 +944,7 @@ export function ScheduleView() {
       </div>
 
       {/* 8-кнопочная полоса DateRail (Неделя + 7 дней) */}
-      <div className="mb-5 grid grid-cols-4 gap-1.5 lg:grid-cols-8 lg:gap-2">
+      {!outsideSchedule && <div className="mb-5 grid grid-cols-4 gap-1.5 lg:grid-cols-8 lg:gap-2">
         <button
           type="button"
           aria-pressed={selectedDate === -1}
@@ -927,7 +962,7 @@ export function ScheduleView() {
 
         {filteredByDay.map((entry, idx) => {
           const active = selectedDate === idx;
-          const shortDay = entry.day.slice(0, 2);
+          const shortDay = entry.shortDay;
           const dayNum = entry.date.match(/\d+/)?.[0] ?? '';
           return (
             <button
@@ -950,16 +985,16 @@ export function ScheduleView() {
             </button>
           );
         })}
-      </div>
+      </div>}
 
       {/* Заголовок выбранного дня + кнопка «Догнать · N» */}
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
+      <div className="compact-tools mb-4 flex flex-wrap items-center gap-2.5">
         <h2 className="text-xl font-extrabold tracking-tight">{activeSectionTitle}</h2>
         <span className="rounded-[var(--radius-label)] bg-card px-2 py-0.5 text-xs font-bold text-muted-foreground">
           {activeItems.length}
         </span>
 
-        <button
+        {!outsideSchedule && <button
           type="button"
           aria-pressed={selectedDate === -2}
           onClick={() => setSelectedDate(selectedDate === -2 ? -1 : -2)}
@@ -975,10 +1010,16 @@ export function ScheduleView() {
               ? 'Все выходы'
               : 'All releases'
             : `${locale === 'ru' ? 'Догнать' : 'Catch up'} · ${filteredCatchingUp.length}`}
-        </button>
+        </button>}
       </div>
 
       {renderCards(activeItems)}
+      {selectedDate === -1 && animeList.some(a => a.watch_status === 'planned' && matchesLocalQuery(a)) && (
+        <section className="mt-7 space-y-3">
+          <h2 className="text-xl font-extrabold">{locale === 'ru' ? 'В планах' : 'Planned'}</h2>
+          {renderCards(animeList.filter(a => a.watch_status === 'planned' && matchesLocalQuery(a)))}
+        </section>
+      )}
 
       {detailAnime ? (
         <AnimeDetailModal

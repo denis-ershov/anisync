@@ -29,6 +29,9 @@ export {
 import type { TorrentMetadataRefreshField } from '@/lib/db/schema';
 
 export interface NotificationPreferences {
+  anime?: boolean;
+  releases?: boolean;
+  torrents?: boolean;
   inApp?: boolean;
   telegram?: boolean;
   email?: boolean;

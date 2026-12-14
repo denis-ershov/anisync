@@ -320,7 +320,7 @@ export function TorrentPreferencesDialog({
         ) : (
           <Button
             variant="outline"
-            className="min-h-11 flex-1 sm:flex-none"
+            className="min-h-11 w-full min-w-0 px-1 text-xs" aria-label={t('action')}
             onClick={(e) => e.stopPropagation()}
           >
             <Settings2 className="size-4" aria-hidden />
@@ -328,7 +328,7 @@ export function TorrentPreferencesDialog({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto max-sm:bottom-0 max-sm:top-auto max-sm:translate-y-0 max-sm:rounded-t-[var(--radius-dialog)]">
         <DialogHeader>
           <DialogTitle>{t('title', { title: item.title })}</DialogTitle>
           <DialogDescription>{t('description')}</DialogDescription>

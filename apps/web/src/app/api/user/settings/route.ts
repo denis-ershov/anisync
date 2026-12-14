@@ -34,6 +34,11 @@ export async function PUT(request: NextRequest) {
     }
 
     const body: UpdateUserSettingsData = await request.json();
+    const prefs = body?.notificationPreferences;
+    if (prefs && (['anime', 'releases', 'torrents'] as const)
+      .some(key => prefs[key] !== undefined && typeof prefs[key] !== 'boolean')) {
+      return NextResponse.json({ error: 'Invalid notification preference' }, { status: 400 });
+    }
     try {
       const updatedSettings = await UserSettingsService.updateUserSettings(userId, body);
       if (!updatedSettings) {

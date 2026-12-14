@@ -165,7 +165,7 @@ export function MediaCard({
         ) : null}
       </div>
 
-      <div className="flex flex-1 flex-col gap-3 p-3.5 sm:p-4">
+      <div className="media-body flex min-w-0 flex-1 flex-col gap-3 p-3.5 sm:p-4">
         {metaLine ? (
           <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs font-semibold text-muted-foreground">
             {metaLine}
@@ -175,7 +175,7 @@ export function MediaCard({
         {children}
 
         {footer ? (
-          <div className="mt-auto flex items-center gap-2 pt-0.5">{footer}</div>
+          <div className="media-actions mt-auto flex min-w-0 flex-wrap items-center gap-2 pt-0.5">{footer}</div>
         ) : null}
       </div>
     </article>
@@ -242,13 +242,13 @@ export function MediaRow({
       </button>
 
       {stat ? (
-        <div className="w-full text-xs text-muted-foreground sm:w-56 sm:shrink-0">
+        <div className="w-full text-xs text-muted-foreground sm:w-1/4 sm:shrink-0">
           {stat}
         </div>
       ) : null}
 
       {actions ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:max-w-[42%]">{actions}</div>
       ) : null}
     </article>
   );

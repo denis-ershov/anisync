@@ -38,8 +38,7 @@ export async function listTorrentReleases(
   userId: number,
   imdbId: string
 ): Promise<TorrentReleaseItem[]> {
-  void userId;
-  return TorrentLocalStore.listReleases(imdbId);
+  return TorrentLocalStore.listReleases(userId, imdbId);
 }
 
 export async function getTorrentHealth(): Promise<TorrentHealthSnapshot & { mode: 'local' }> {

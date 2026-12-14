@@ -324,7 +324,7 @@ export function AnimeDetailModal({
         ]}
         tags={[
           anime.releaseYear || null,
-          t(`AnimeStatus.${animeStatusKey}`),
+          t(animeStatusKey),
           anime.genres?.[0]?.name || null,
           anime.studio?.name || null,
         ]}
@@ -364,7 +364,7 @@ export function AnimeDetailModal({
               </div>
               <div className="border-t border-border pt-2.5">
                 <dt className="text-xs text-muted-foreground">{t('status')}</dt>
-                <dd className="mt-0.5 font-bold">{t(`AnimeStatus.${animeStatusKey}`)}</dd>
+                <dd className="mt-0.5 font-bold">{t(animeStatusKey)}</dd>
               </div>
               <div className="border-t border-border pt-2.5">
                 <dt className="text-xs text-muted-foreground">{t('rating')}</dt>
@@ -416,7 +416,7 @@ export function AnimeDetailModal({
                 <SelectContent>
                   {statuses.map((s) => (
                     <SelectItem key={s} value={s}>
-                      {t(`Status.${s}`)}
+                      {tAnimeCard(`watchStatus.${s}`)}
                     </SelectItem>
                   ))}
                 </SelectContent>

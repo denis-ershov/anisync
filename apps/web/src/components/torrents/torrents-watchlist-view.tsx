@@ -48,7 +48,7 @@ export function TorrentsWatchlistView() {
   const [addOpen, setAddOpen] = useState(false);
   const [fieldsOpen, setFieldsOpen] = useState(false);
 
-  const { data: items = [], isLoading, error } = useTorrentWatchlist();
+  const { data: items = [], isLoading, error, refetch } = useTorrentWatchlist();
   const refreshAllMutation = useRefreshAllTorrentWatchlist();
   const errorMessage =
     error instanceof Error ? error.message : error ? t('errors.loadFailed') : null;
@@ -112,7 +112,7 @@ export function TorrentsWatchlistView() {
   };
 
   return (
-    <div className="mx-auto w-[min(1280px,93%)] space-y-5 pb-10">
+    <div className="mx-auto w-[min(1280px,93%)] space-y-3 pb-10 sm:space-y-5">
       <PageHeading
         title={t('title')}
         actions={
@@ -133,7 +133,7 @@ export function TorrentsWatchlistView() {
       <TorrentsHealthBanner />
 
       {/* Тулбар как в демо: поиск + По IMDb ID + Обновить все + Автообновление */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="compact-tools flex flex-wrap items-center gap-2.5">
         <div className="relative min-w-[200px] flex-1 sm:max-w-[360px]">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -212,9 +212,9 @@ export function TorrentsWatchlistView() {
       </div>
 
       {isLoading ? (
-        <StateBlock variant="loading-deck" skeletonCount={8} />
+        <StateBlock variant={viewMode === 'list' ? 'loading-rows' : 'loading-deck'} skeletonCount={8} />
       ) : errorMessage ? (
-        <StateBlock variant="error" title={errorMessage} />
+        <StateBlock variant="error" title={errorMessage} actionLabel={locale === 'ru' ? 'Повторить' : 'Retry'} onAction={() => void refetch()} />
       ) : filteredItems.length === 0 ? (
         <StateBlock variant="empty" title={t('empty.title')} description={t('empty.description')} />
       ) : (
@@ -228,10 +228,10 @@ export function TorrentsWatchlistView() {
           ) : (
             <div
               className={cn(
-                'grid gap-4',
+                'grid gap-2 sm:gap-4',
                 viewMode === 'portraits'
                   ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+                  : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
               )}
             >
               {pageItems.map((item) => (

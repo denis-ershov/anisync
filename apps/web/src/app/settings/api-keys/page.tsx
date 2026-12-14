@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Check, Copy, KeyRound, Plus, ShieldAlert, Trash2 } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -193,7 +193,7 @@ export default function ApiKeysSettingsPage() {
     }
   };
 
-  const exampleToken = revealedKey ?? '<YOUR_API_KEY>';
+  const exampleToken = '<YOUR_API_KEY>';
   const examples = useMemo(
     () => ({
       watchlist: `curl -H "Authorization: Bearer ${exampleToken}" \\\n  "${origin}/api/v1/external/watchlist?period=week"`,
@@ -208,16 +208,17 @@ export default function ApiKeysSettingsPage() {
   return (
     <div className="space-y-5">
       {revealedKey && (
-        <Alert className="border-primary/40 bg-primary/5">
-          <ShieldAlert className="h-4 w-4" />
-          <AlertTitle>{t('createdTitle')}</AlertTitle>
-          <AlertDescription className="mt-2 space-y-3">
-            <p className="text-sm text-muted-foreground">{t('createdWarning')}</p>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Dialog open onOpenChange={open => { if (!open) setRevealedKey(null); }}>
+          <DialogContent className="max-h-[90dvh] overflow-y-auto">
+            <DialogHeader className="pr-6">
+              <DialogTitle><ShieldAlert className="mr-2 inline h-5 w-5" />{t('createdTitle')}</DialogTitle>
+              <DialogDescription>{t('createdWarning')}</DialogDescription>
+            </DialogHeader>
+            <div className="flex min-w-0 flex-col gap-3">
               <code className="block w-full break-all rounded-md border bg-background px-3 py-2.5 font-mono text-xs sm:text-sm">
                 {revealedKey}
               </code>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
@@ -248,8 +249,8 @@ export default function ApiKeysSettingsPage() {
                 </Button>
               </div>
             </div>
-          </AlertDescription>
-        </Alert>
+          </DialogContent>
+        </Dialog>
       )}
 
       <Card>
@@ -466,14 +467,14 @@ export default function ApiKeysSettingsPage() {
         </CardHeader>
         <CardContent>
           <Tabs defaultValue="watchlist" className="w-full">
-            <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="watchlist" className="min-h-10 text-xs sm:text-sm">
+            <TabsList className="grid h-auto w-full grid-cols-3">
+              <TabsTrigger value="watchlist" className="h-full min-h-11 whitespace-normal px-1 text-xs sm:text-sm">
                 {t('tabWatchlist')}
               </TabsTrigger>
-              <TabsTrigger value="anime" className="min-h-10 text-xs sm:text-sm">
+              <TabsTrigger value="anime" className="h-full min-h-11 whitespace-normal px-1 text-xs sm:text-sm">
                 {t('scopeAnime')}
               </TabsTrigger>
-              <TabsTrigger value="releases" className="min-h-10 text-xs sm:text-sm">
+              <TabsTrigger value="releases" className="h-full min-h-11 whitespace-normal px-1 text-xs sm:text-sm">
                 {t('scopeReleases')}
               </TabsTrigger>
             </TabsList>
@@ -481,7 +482,7 @@ export default function ApiKeysSettingsPage() {
             {(['watchlist', 'anime', 'releases'] as const).map((tabKey) => (
               <TabsContent key={tabKey} value={tabKey} className="mt-4 space-y-2">
                 <div className="relative">
-                  <pre className="overflow-x-auto rounded-lg border bg-muted/40 p-4 pr-14 font-mono text-xs leading-relaxed">
+                  <pre className="whitespace-pre-wrap break-all rounded-lg border bg-muted/40 p-4 pr-14 font-mono text-xs leading-relaxed">
                     <code>{examples[tabKey]}</code>
                   </pre>
                   <Button

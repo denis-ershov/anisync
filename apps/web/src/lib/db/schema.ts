@@ -32,7 +32,7 @@ const userRoles = ['user', 'admin'] as const;
 const platformModules = ['anime', 'releases', 'torrents'] as const;
 const mediaTypes = ['anime', 'movie', 'show'] as const;
 const releaseTypes = ['movie', 'show'] as const;
-const releaseWatchlistStatuses = ['watching', 'plan', 'watched'] as const;
+const releaseWatchlistStatuses = ['watching', 'plan', 'watched', 'on_hold'] as const;
 const userListTypes = ['favorite', 'not_interested'] as const;
 const torrentMediaTypes = ['movie', 'tv'] as const;
 export const apiKeyScopes = ['read:anime', 'read:releases'] as const;
@@ -57,6 +57,9 @@ export type PlatformModule = (typeof platformModules)[number];
 export type MediaType = (typeof mediaTypes)[number];
 
 export type NotificationPreferences = {
+  anime?: boolean;
+  releases?: boolean;
+  torrents?: boolean;
   inApp?: boolean;
   telegram?: boolean;
   email?: boolean;
@@ -457,6 +460,8 @@ export const releaseWatchlistEntries = pgTable(
     tmdbId: integer('tmdb_id').notNull(),
     type: text('type', { enum: releaseTypes }).notNull(),
     status: text('status', { enum: releaseWatchlistStatuses }).notNull(),
+    watchedSeason: integer('watched_season'),
+    watchedEpisodes: integer('watched_episodes').notNull().default(0),
     title: text('title').notNull(),
     titleRu: text('title_ru'),
     rating: doublePrecision('rating'),

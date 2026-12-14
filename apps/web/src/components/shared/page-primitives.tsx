@@ -30,9 +30,9 @@ export function PageHeading({
   className?: string;
 }) {
   return (
-    <div className={cn('flex flex-wrap items-center gap-3 py-5', className)}>
+    <div className={cn('flex flex-wrap items-center gap-2 py-3 sm:gap-3 sm:py-5', className)}>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h1 className="text-2xl font-extrabold tracking-[-0.04em] text-foreground sm:text-3xl">
+        <h1 className="text-xl font-extrabold tracking-[-0.04em] text-foreground sm:text-3xl">
           {title}
         </h1>
         {subtitle ? (
@@ -115,7 +115,7 @@ export function ViewModeSwitch({
             title={labels[mode]}
             onClick={() => onChange(mode)}
             className={cn(
-              'inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] transition-colors sm:h-10 sm:w-10',
+              'inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] transition-colors',
               active
                 ? 'bg-accent text-[var(--iris)]'
                 : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -147,7 +147,7 @@ export function SourceChip({
       rel="noopener noreferrer"
       onClick={(e) => e.stopPropagation()}
       className={cn(
-        'inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] px-2.5 text-xs font-bold transition-colors',
+        'inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-control)] px-2.5 text-xs font-bold transition-colors',
         tone === 'imdb'
           ? 'bg-amber-400/15 text-amber-500 hover:bg-amber-400/25 dark:text-amber-300'
           : 'bg-[var(--iris)]/12 text-[var(--iris)] hover:bg-[var(--iris)]/22',

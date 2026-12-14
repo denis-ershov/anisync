@@ -57,6 +57,7 @@ test('normalizeFranchiseBaseTitle strips common sequel markers', () => {
 test('matchSeasonalItemWithLibrary marks direct continuing and on_hold entries', () => {
   const index = buildLibraryMatchIndex([
     {
+      entryId: 712,
       externalAnimeId: '100',
       malId: 100,
       title: 'Ongoing Show',
@@ -82,6 +83,7 @@ test('matchSeasonalItemWithLibrary marks direct continuing and on_hold entries',
   );
   assert.equal(continuing.userEntry?.isContinuing, true);
   assert.equal(continuing.userEntry?.personalRating, 9);
+  assert.equal(continuing.userEntry?.entryId, 712);
 
   const onHold = matchSeasonalItemWithLibrary(
     makeRawAnime({ externalAnimeId: '200', malId: 200, title: 'Paused Show' }),

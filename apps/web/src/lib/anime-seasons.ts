@@ -42,6 +42,7 @@ export type SeasonalRawAnime = {
 };
 
 export type SeasonalUserEntry = {
+  entryId?: number;
   watchStatus: LibraryStatus;
   watchedEpisodes: number;
   totalEpisodes: number | null;
@@ -69,6 +70,7 @@ export type SeasonalAnimeItem = Omit<SeasonalRawAnime, 'prequels'> & {
 };
 
 export type LibraryMatchCandidate = {
+  entryId?: number;
   externalAnimeId?: string | null;
   malId?: number | null;
   title: string;
@@ -481,6 +483,7 @@ export function matchSeasonalItemWithLibrary(
 
   const userEntry: SeasonalUserEntry | null = direct
     ? {
+        entryId: direct.entryId,
         watchStatus: direct.watchStatus,
         watchedEpisodes: direct.watchedEpisodes,
         totalEpisodes: direct.totalEpisodes ?? item.episodes,
