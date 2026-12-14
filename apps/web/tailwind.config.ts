@@ -19,8 +19,8 @@ export default {
     },
     extend: {
       fontFamily: {
-        body: ['"Sofia Sans"', 'sans-serif'],
-        headline: ['"Sofia Sans"', 'sans-serif'],
+        body: ['var(--font-manrope)', 'Manrope', 'sans-serif'],
+        headline: ['var(--font-manrope)', 'Manrope', 'sans-serif'],
         code: ['monospace'],
       },
       colors: {
@@ -54,6 +54,8 @@ export default {
           DEFAULT: 'hsl(var(--destructive))',
           foreground: 'hsl(var(--destructive-foreground))',
         },
+        iris: 'var(--iris)',
+        mint: 'var(--mint)',
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',

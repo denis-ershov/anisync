@@ -550,12 +550,29 @@
     "updateErrorDescription": "Не удалось обновить профиль. Пожалуйста, попробуйте снова."
   },
   "PlatformNav": {
-    "ariaLabel": "Модули платформы",
-    "modules": "Модули",
+    "ariaLabel": "Разделы платформы",
+    "modules": "Разделы",
+    "week": "Моя неделя",
     "anime": "Аниме",
     "releases": "Релизы",
     "torrents": "Торренты",
-    "comingSoon": "Скоро"
+    "comingSoon": "Скоро",
+    "search": "Поиск",
+    "searchAria": "Поиск по всем разделам",
+    "searchTitle": "Быстрый поиск",
+    "searchPlaceholder": "Название, студия или сериал…",
+    "searchEmpty": "Совпадений нет",
+    "searchPrompt": "Введите минимум 2 символа для поиска по аниме и релизам",
+    "searchDegraded": "Часть источников временно недоступна",
+    "searchRetry": "Повторить",
+    "groupAnime": "Аниме в библиотеке",
+    "groupReleases": "Фильмы и сериалы",
+    "profile": "Мой профиль",
+    "settings": "Настройки",
+    "appearance": "Внешний вид",
+    "notifications": "Уведомления",
+    "logout": "Выйти",
+    "login": "Войти"
   },
   "PlatformModules": {
     "releases": {

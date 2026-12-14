@@ -2,79 +2,95 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: Arial, Helvetica, sans-serif;
-}
-
 @layer base {
   :root {
-    --background: 248 24% 97%;
-    --foreground: 248 10% 20%;
+    color-scheme: light;
+    --radius-label: 3px;
+    --radius-control: 5px;
+    --radius-panel: 8px;
+    --radius-dialog: 10px;
+    --radius: 8px;
+
+    /* Светлая тема из эталонного демо */
+    --background: 240 33% 97%;
+    --foreground: 248 28% 16%;
     --card: 0 0% 100%;
-    --card-foreground: 248 10% 20%;
+    --card-foreground: 248 28% 16%;
     --popover: 0 0% 100%;
-    --popover-foreground: 248 10% 20%;
-    --primary: 248 65% 59%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 248 30% 92%;
-    --secondary-foreground: 248 65% 59%;
-    --muted: 248 30% 95%;
-    --muted-foreground: 248 10% 45%;
-    --accent: 265 71% 60%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 248 20% 88%;
-    --input: 248 20% 88%;
-    --ring: 248 65% 59%;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
+    --popover-foreground: 248 28% 16%;
+    --primary: 253 46% 50%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 252 45% 93%;
+    --secondary-foreground: 253 46% 36%;
+    --muted: 246 24% 93%;
+    --muted-foreground: 248 12% 38%;
+    --accent: 253 55% 91%;
+    --accent-foreground: 253 46% 36%;
+    --destructive: 348 70% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 248 21% 87%;
+    --input: 248 21% 87%;
+    --ring: 253 46% 50%;
+
+    --iris: #5e45bb;
+    --mint: #207964;
+
+    --chart-1: 253 46% 50%;
+    --chart-2: 166 58% 30%;
     --chart-3: 197 37% 24%;
     --chart-4: 43 74% 66%;
     --chart-5: 27 87% 67%;
-    --radius: 0.5rem;
-    --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 240 5.9% 10%;
-    --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 240 4.8% 95.9%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 248 28% 16%;
+    --sidebar-primary: 253 46% 50%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 252 45% 93%;
+    --sidebar-accent-foreground: 253 46% 36%;
+    --sidebar-border: 248 21% 87%;
+    --sidebar-ring: 253 46% 50%;
   }
+
   .dark {
-    --background: 248 10% 10%;
-    --foreground: 248 24% 97%;
-    --card: 248 10% 15%;
-    --card-foreground: 248 24% 97%;
-    --popover: 248 10% 15%;
-    --popover-foreground: 248 24% 97%;
-    --primary: 248 24% 97%;
-    --primary-foreground: 248 65% 59%;
-    --secondary: 248 10% 25%;
-    --secondary-foreground: 248 24% 97%;
-    --muted: 248 10% 20%;
-    --muted-foreground: 248 20% 65%;
-    --accent: 265 71% 60%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 248 10% 25%;
-    --input: 248 10% 25%;
-    --ring: 265 71% 60%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
+    color-scheme: dark;
+    /* Тёмная тема Nocturnal Indigo из эталонного демо (#101016 / #1a1b24 / #30313e) */
+    --background: 240 16% 7%;
+    --foreground: 240 100% 98%;
+    --card: 234 16% 12%;
+    --card-foreground: 240 100% 98%;
+    --popover: 234 16% 12%;
+    --popover-foreground: 240 100% 98%;
+    --primary: 253 100% 83%;
+    --primary-foreground: 256 46% 14%;
+    --secondary: 247 16% 19%;
+    --secondary-foreground: 240 100% 98%;
+    --muted: 236 14% 16%;
+    --muted-foreground: 237 16% 73%;
+    --accent: 253 26% 24%;
+    --accent-foreground: 253 100% 86%;
+    --destructive: 348 64% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 236 13% 22%;
+    --input: 236 13% 26%;
+    --ring: 253 100% 83%;
+
+    --iris: #baa7ff;
+    --mint: #71e1c4;
+
+    --chart-1: 253 100% 83%;
+    --chart-2: 164 65% 66%;
     --chart-3: 30 80% 55%;
     --chart-4: 280 65% 60%;
     --chart-5: 340 75% 55%;
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 224.3 76.3% 48%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+
+    --sidebar-background: 236 18% 9%;
+    --sidebar-foreground: 240 100% 98%;
+    --sidebar-primary: 253 100% 83%;
+    --sidebar-primary-foreground: 256 46% 14%;
+    --sidebar-accent: 253 24% 19%;
+    --sidebar-accent-foreground: 253 100% 83%;
+    --sidebar-border: 236 13% 22%;
+    --sidebar-ring: 253 100% 83%;
   }
 }
 
@@ -84,5 +100,52 @@ body {
   }
   body {
     @apply bg-background text-foreground;
+    font-family: var(--font-manrope), Manrope, 'Segoe UI', sans-serif;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  :focus-visible {
+    outline: 2px solid var(--iris);
+    outline-offset: 2px;
+  }
+}
+
+/* Контейнер адаптивных медиа-карточек (Modern Web Guidance) */
+.anisync-card-container {
+  container: card / inline-size;
+}
+
+/* Скелетон-шиммер из эталонного демо */
+@keyframes anisync-shimmer {
+  to {
+    background-position: -230% 0;
+  }
+}
+
+.anisync-bone {
+  background: linear-gradient(
+    105deg,
+    hsl(var(--card)) 30%,
+    hsl(var(--border)) 50%,
+    hsl(var(--card)) 70%
+  );
+  background-size: 230% 100%;
+  border-radius: var(--radius-panel);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .anisync-bone {
+    animation: anisync-shimmer 1.6s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -1,5 +1,5 @@
 import type {Metadata, Viewport} from 'next';
-import { Sofia_Sans } from 'next/font/google';
+import { Manrope } from 'next/font/google';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster";
 import {NextIntlClientProvider} from 'next-intl';
@@ -7,13 +7,14 @@ import {getLocale, getMessages} from 'next-intl/server';
 import { AuthProvider } from '@/contexts/auth-context';
 import { QueryProvider } from '@/components/providers/query-provider';
 import { SerwistClientProvider } from '@/components/providers/serwist-provider';
+import { ThemeProvider } from '@/components/providers/theme-provider';
 import { PwaInstallPrompt } from '@/components/pwa/install-prompt';
 
-const sofiaSans = Sofia_Sans({
+const manrope = Manrope({
   subsets: ['latin', 'cyrillic'],
-  weight: ['400', '500', '600', '700'],
+  weight: ['400', '500', '600', '700', '800'],
   display: 'swap',
-  variable: '--font-sofia-sans',
+  variable: '--font-manrope',
 });
 
 export const metadata: Metadata = {
@@ -50,18 +51,20 @@ export default async function RootLayout({
   const locale = await getLocale();
   const messages = await getMessages();
   return (
-    <html lang={locale} className={`dark ${sofiaSans.className} ${sofiaSans.variable}`}>
+    <html lang={locale} className={`dark ${manrope.className} ${manrope.variable}`} suppressHydrationWarning>
       <body className="font-body antialiased">
         <NextIntlClientProvider locale={locale} messages={messages}>
-          <SerwistClientProvider>
-            <QueryProvider>
-              <AuthProvider>
-                {children}
-                <PwaInstallPrompt />
-                <Toaster />
-              </AuthProvider>
-            </QueryProvider>
-          </SerwistClientProvider>
+          <ThemeProvider>
+            <SerwistClientProvider>
+              <QueryProvider>
+                <AuthProvider>
+                  {children}
+                  <PwaInstallPrompt />
+                  <Toaster />
+                </AuthProvider>
+              </QueryProvider>
+            </SerwistClientProvider>
+          </ThemeProvider>
         </NextIntlClientProvider>
       </body>
     </html>

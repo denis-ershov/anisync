@@ -550,12 +550,29 @@
     "updateErrorDescription": "Failed to update profile. Please try again."
   },
   "PlatformNav": {
-    "ariaLabel": "Platform modules",
-    "modules": "Modules",
+    "ariaLabel": "Platform sections",
+    "modules": "Sections",
+    "week": "My Week",
     "anime": "Anime",
     "releases": "Releases",
     "torrents": "Torrents",
-    "comingSoon": "Coming soon"
+    "comingSoon": "Coming soon",
+    "search": "Search",
+    "searchAria": "Search across all sections",
+    "searchTitle": "Quick Search",
+    "searchPlaceholder": "Title, studio, or series…",
+    "searchEmpty": "No matches found",
+    "searchPrompt": "Type at least 2 characters to search anime and releases",
+    "searchDegraded": "Some sources are temporarily unavailable",
+    "searchRetry": "Retry",
+    "groupAnime": "Anime library",
+    "groupReleases": "Movies & TV",
+    "profile": "My Profile",
+    "settings": "Settings",
+    "appearance": "Appearance",
+    "notifications": "Notifications",
+    "logout": "Log out",
+    "login": "Sign in"
   },
   "PlatformModules": {
     "releases": {
