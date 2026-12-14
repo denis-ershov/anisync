@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +12,13 @@ import { useAuth } from "@/contexts/auth-context";
 import { UserIntegration } from "@/lib/types";
 import { SyncQueuePanel } from '@/components/sync-queue-panel';
 import { IntegrationServiceIcon } from '@/components/integration-service-icon';
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface IntegrationService {
   name: 'shikimori' | 'myanimelist' | 'anilist';
@@ -343,203 +348,201 @@ export default function IntegrationsPage() {
   const canCatalogSync = Boolean(primaryService) && secondaryCandidates.length > 0;
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-xl font-extrabold tracking-tight">{t('title')}</h2>
-        <p className="text-sm text-muted-foreground">
-          {t('description')}
-        </p>
-      </div>
+    <div className="space-y-5">
+      {/* Панель 1: Приоритет источников (как в демо — 2 выпадающих списка) */}
+      <section className="rounded-[var(--radius-panel)] border border-border bg-card p-6 space-y-5">
+        <div>
+          <h2 className="text-lg font-extrabold tracking-tight">{t('PrimaryService.title')}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t('PrimaryService.description')}</p>
+        </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('PrimaryService.title')}</CardTitle>
-          <CardDescription>
-            {t('PrimaryService.description')}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <RadioGroup value={primaryService || ''} onValueChange={handlePrimaryServiceChange}>
-            {connectedServices.map((service) => (
-              <div key={service.name} className="flex items-center space-x-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-4 transition-colors hover:border-[var(--iris)]/50">
-                <RadioGroupItem value={service.name} id={`primary-${service.name}`} />
-                <Label htmlFor={`primary-${service.name}`} className="flex items-center space-x-3 cursor-pointer w-full">
-                  <IntegrationServiceIcon service={service.name} size={32} />
-                  <div>
-                    <p className="font-medium">{service.displayName}</p>
-                    {primaryService === service.name && (
-                      <p className="text-xs text-muted-foreground">{t('PrimaryService.isPrimary')}</p>
-                    )}
-                  </div>
-                </Label>
-              </div>
-            ))}
-          </RadioGroup>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('SecondaryService.title')}</CardTitle>
-          <CardDescription>
-            {t('SecondaryService.description')}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <RadioGroup
-            value={secondaryService || '__none__'}
-            onValueChange={handleSecondaryServiceChange}
-            disabled={!primaryService || secondaryCandidates.length === 0}
-          >
-            <div className="flex items-center space-x-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-4 transition-colors hover:border-[var(--iris)]/50">
-              <RadioGroupItem value="__none__" id="secondary-none" />
-              <Label htmlFor="secondary-none" className="cursor-pointer w-full">
-                <p className="font-medium">{t('SecondaryService.none')}</p>
-                <p className="text-xs text-muted-foreground">{t('SecondaryService.noneHint')}</p>
-              </Label>
-            </div>
-            {secondaryCandidates.map((service) => (
-              <div key={service.name} className="flex items-center space-x-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-4 transition-colors hover:border-[var(--iris)]/50">
-                <RadioGroupItem value={service.name} id={`secondary-${service.name}`} />
-                <Label htmlFor={`secondary-${service.name}`} className="flex items-center space-x-3 cursor-pointer w-full">
-                  <IntegrationServiceIcon service={service.name} size={32} />
-                  <div>
-                    <p className="font-medium">{service.displayName}</p>
-                    {secondaryService === service.name && (
-                      <p className="text-xs text-muted-foreground">{t('SecondaryService.isSecondary')}</p>
-                    )}
-                  </div>
-                </Label>
-              </div>
-            ))}
-          </RadioGroup>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('SyncOptions.title')}</CardTitle>
-          <CardDescription>
-            {t('SyncOptions.description')}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex flex-wrap gap-3">
-            <Button onClick={handleManualSync} disabled={integrations.length === 0 || isSyncing}>
-              <RefreshCw className="mr-2 h-4 w-4" />
-              {t('SyncOptions.manualSyncButton')}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={handleCatalogSync}
-              disabled={!canCatalogSync || isSyncing}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="primary-service-select" className="text-sm font-bold">
+              {t('PrimaryService.title')}
+            </Label>
+            <Select
+              value={primaryService || ''}
+              onValueChange={handlePrimaryServiceChange}
+              disabled={connectedServices.length === 0}
             >
-              <RefreshCw className="mr-2 h-4 w-4" />
-              {t('SyncOptions.catalogSyncButton')}
-            </Button>
+              <SelectTrigger id="primary-service-select" className="min-h-11 bg-background">
+                <SelectValue placeholder="—" />
+              </SelectTrigger>
+              <SelectContent>
+                {connectedServices.map((service) => (
+                  <SelectItem key={service.name} value={service.name}>
+                    {service.displayName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-          <p className="text-sm text-muted-foreground">{t('SyncOptions.catalogSyncHint')}</p>
-          {syncJob && (
-            <div className="rounded-lg border p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium">{t('SyncOptions.lastSyncJob')}</span>
-                <Badge variant={syncJob.status === 'failed' ? 'destructive' : 'secondary'}>
-                  {syncJob.status}
-                </Badge>
-              </div>
-              {syncJob.direction && (
-                <p className="text-xs text-muted-foreground">{syncJob.direction}</p>
-              )}
-              <p className="text-sm text-muted-foreground">
-                #{syncJob.id} {syncJob.createdAt ? new Date(syncJob.createdAt).toLocaleString() : ''}
-              </p>
-              {typeof syncJob.summary?.imported === 'number' && (
-                <p className="text-sm text-muted-foreground">
-                  {t('SyncOptions.importedEntries', { count: Number(syncJob.summary.imported) })}
-                </p>
-              )}
-              {typeof syncJob.summary?.pushed === 'number' && (
-                <p className="text-sm text-muted-foreground">
-                  {t('SyncOptions.pushedEntries', { count: Number(syncJob.summary.pushed) })}
-                </p>
-              )}
-              {syncJob.error && (
-                <p className="text-sm text-destructive">{syncJob.error}</p>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
-      <SyncQueuePanel />
-      
-      <div className="space-y-4">
-        <h3 className="text-xl font-bold tracking-tight">{t('AvailableIntegrations.title')}</h3>
-        <div className="grid gap-6 md:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="secondary-service-select" className="text-sm font-bold">
+              {t('SecondaryService.title')}
+            </Label>
+            <Select
+              value={secondaryService || '__none__'}
+              onValueChange={handleSecondaryServiceChange}
+              disabled={!primaryService || secondaryCandidates.length === 0}
+            >
+              <SelectTrigger id="secondary-service-select" className="min-h-11 bg-background">
+                <SelectValue placeholder={t('SecondaryService.none')} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">{t('SecondaryService.none')}</SelectItem>
+                {secondaryCandidates.map((service) => (
+                  <SelectItem key={service.name} value={service.name}>
+                    {service.displayName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <Button
+            className="min-h-11 font-bold"
+            onClick={handleManualSync}
+            disabled={integrations.length === 0 || isSyncing}
+          >
+            <RefreshCw className={`mr-2 h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
+            {t('SyncOptions.manualSyncButton')}
+          </Button>
+          <Button
+            variant="secondary"
+            className="min-h-11 font-bold"
+            onClick={handleCatalogSync}
+            disabled={!canCatalogSync || isSyncing}
+          >
+            <RefreshCw className={`mr-2 h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
+            {t('SyncOptions.catalogSyncButton')}
+          </Button>
+        </div>
+
+        {syncJob && (
+          <div className="rounded-[var(--radius-control)] border border-border bg-muted/25 p-4 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                {t('SyncOptions.lastSyncJob')} #{syncJob.id}
+              </span>
+              <Badge variant={syncJob.status === 'failed' ? 'destructive' : 'secondary'}>
+                {syncJob.status}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {[
+                syncJob.direction,
+                syncJob.createdAt ? new Date(syncJob.createdAt).toLocaleString() : null,
+                typeof syncJob.summary?.imported === 'number'
+                  ? t('SyncOptions.importedEntries', { count: Number(syncJob.summary.imported) })
+                  : null,
+                typeof syncJob.summary?.pushed === 'number'
+                  ? t('SyncOptions.pushedEntries', { count: Number(syncJob.summary.pushed) })
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            {syncJob.error && <p className="text-xs text-destructive">{syncJob.error}</p>}
+          </div>
+        )}
+      </section>
+
+      {/* Панель 2: Подключения (.service строки как в демо) */}
+      <section className="rounded-[var(--radius-panel)] border border-border bg-card p-6 space-y-4">
+        <div>
+          <h2 className="text-lg font-extrabold tracking-tight">{t('AvailableIntegrations.title')}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t('description')}</p>
+        </div>
+
+        <div className="divide-y divide-border">
           {integrationServices.map((service) => {
             const integration = getIntegrationStatus(service.name);
             const isConnected = !!integration;
-            
+
             return (
-              <Card key={service.name}>
-                <CardHeader className="flex flex-row items-center justify-between">
-                  <div className="flex items-center space-x-4">
-                    <IntegrationServiceIcon service={service.name} size={40} />
-                    <div>
-                      <CardTitle className="text-xl">{service.displayName}</CardTitle>
-                      {isConnected && (
-                        <div className="flex items-center space-x-2 mt-1">
-                          <CheckCircle className="h-4 w-4 text-green-500" />
-                          <Badge variant="secondary" className="text-xs">
-                            {integration.username}
-                          </Badge>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    {isConnected ? (
-                      <Button 
-                        variant="outline" 
-                        onClick={() => handleDisconnect(service.name)}
-                      >
-                        <XCircle className="mr-2 h-4 w-4" />
-                        {t('disconnect')}
-                      </Button>
-                    ) : (
-                      <Button onClick={() => handleConnect(service.name)}>
-                        <ExternalLink className="mr-2 h-4 w-4" />
-                        {t('AvailableIntegrations.connectButton')}
-                      </Button>
-                    )}
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <p className="text-sm text-muted-foreground">{service.description}</p>
-                  
-                  {isConnected && (
-                    <div className="flex items-center justify-between space-x-4 rounded-lg border p-4">
-                      <div className="space-y-0.5">
-                        <Label htmlFor={`sync-${service.name}`} className="text-base">
-                          {t('SyncOptions.automaticSync')}
-                        </Label>
-                        <p className="text-sm text-muted-foreground">
-                          {t('SyncOptions.automaticSyncDescription')}
-                        </p>
+              <div key={service.name} className="space-y-3 py-4 first:pt-1 last:pb-0">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <IntegrationServiceIcon service={service.name} size={36} />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <b className="text-sm font-extrabold text-foreground">
+                          {service.displayName}
+                        </b>
+                        {primaryService === service.name && (
+                          <span className="rounded-[var(--radius-label)] bg-accent px-2 py-0.5 text-[11px] font-bold text-[var(--iris)]">
+                            {t('PrimaryService.isPrimary')}
+                          </span>
+                        )}
+                        {secondaryService === service.name && (
+                          <span className="rounded-[var(--radius-label)] bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
+                            {t('SecondaryService.isSecondary')}
+                          </span>
+                        )}
                       </div>
-                      <Switch
-                        id={`sync-${service.name}`}
-                        checked={integration.automaticSync}
-                        onCheckedChange={(enabled) => handleSyncToggle(service.name, enabled)}
-                      />
+                      <small className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                        {isConnected ? (
+                          <>
+                            <CheckCircle className="h-3.5 w-3.5 text-[var(--mint)]" />
+                            <span>{integration.username}</span>
+                          </>
+                        ) : (
+                          <span>{service.description}</span>
+                        )}
+                      </small>
                     </div>
+                  </div>
+
+                  {isConnected ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="min-h-10 font-bold"
+                      onClick={() => handleDisconnect(service.name)}
+                    >
+                      <XCircle className="mr-1.5 h-4 w-4" />
+                      {t('disconnect')}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      className="min-h-10 font-bold"
+                      onClick={() => handleConnect(service.name)}
+                    >
+                      <ExternalLink className="mr-1.5 h-4 w-4" />
+                      {t('AvailableIntegrations.connectButton')}
+                    </Button>
                   )}
-                </CardContent>
-              </Card>
+                </div>
+
+                {isConnected && (
+                  <div className="flex items-center justify-between gap-4 rounded-[var(--radius-control)] bg-muted/25 px-3.5 py-2.5">
+                    <Label
+                      htmlFor={`sync-${service.name}`}
+                      className="cursor-pointer text-xs font-bold text-foreground sm:text-sm"
+                    >
+                      {t('SyncOptions.automaticSync')}
+                    </Label>
+                    <Switch
+                      id={`sync-${service.name}`}
+                      checked={integration.automaticSync}
+                      onCheckedChange={(enabled) => handleSyncToggle(service.name, enabled)}
+                    />
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
-      </div>
+      </section>
+
+      {/* Панель 3: Очередь синхронизации */}
+      <SyncQueuePanel />
     </div>
   );
 }

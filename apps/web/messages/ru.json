@@ -1,4 +1,3 @@
-
 {
   "Appearance": {
     "title": "Внешний вид",
@@ -216,7 +215,8 @@
       "shikimori": "Shikimori",
       "myanimelist": "MyAnimeList",
       "anilist": "AniList"
-    }
+    },
+    "syncRetried": "Синхронизация перезапущена"
   },
   "Genres": {
     "Action": "Экшен",
@@ -282,7 +282,9 @@
     "notesPlaceholder": "Ваши личные заметки об этом аниме...",
     "onServices": "На сервисах",
     "nextEpisode": "Следующая серия",
-    "nextEpisodeAt": "{datetime}"
+    "nextEpisodeAt": "{datetime}",
+    "watchStatus": "Статус просмотра",
+    "favorite": "В избранном"
   },
   "Profile": {
     "joined": "Присоединился {date}",
@@ -658,7 +660,8 @@
     "errors": {
       "loadFailed": "Не удалось загрузить данные релизов.",
       "watchlistFailed": "Не удалось обновить список.",
-      "torrentsFailed": "Не удалось обновить торренты."
+      "torrentsFailed": "Не удалось обновить торренты.",
+      "actionFailed": "Не удалось выполнить действие"
     },
     "dashboard": {
       "todayTitle": "Сегодня",
@@ -771,7 +774,10 @@
       "episodesProgressSeason": "S{season} · {aired}/{total} эп.",
       "episodesProgress": "{aired}/{total} эп.",
       "episodesAiredSeason": "S{season} · {aired} эп.",
-      "episodesAired": "{aired} эп."
+      "episodesAired": "{aired} эп.",
+      "active": "Активен",
+      "delete": "Удалить",
+      "refreshed": "Метаданные обновлены"
     },
     "type": {
       "movie": "Фильм",
@@ -798,7 +804,8 @@
       "intervalMinutes": "{count} мин",
       "digitalRelease": "Цифровой релиз",
       "seasonPremiere": "Премьера сезона",
-      "nextEpisode": "Следующий эпизод"
+      "nextEpisode": "Следующий эпизод",
+      "noReleases": "Пока нет найденных релизов."
     },
     "preferences": {
       "action": "Настройки",

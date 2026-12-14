@@ -73,9 +73,8 @@ export default async function SettingsLayout({ children }: SettingsLayoutProps) 
   return (
     <PlatformShell>
       <div className="mx-auto w-[min(1280px,93%)] py-6">
-        <div className="mb-6 space-y-1">
-          <h1 className="text-2xl font-extrabold tracking-[-0.04em] sm:text-3xl">{t('title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('description')}</p>
+        <div className="mb-6">
+          <h1 className="text-2xl font-extrabold tracking-[-0.04em] sm:text-[32px]">{t('title')}</h1>
         </div>
         <div className="grid grid-cols-1 gap-7 lg:grid-cols-[235px_minmax(0,820px)]">
           <aside className="lg:sticky lg:top-24 lg:self-start">

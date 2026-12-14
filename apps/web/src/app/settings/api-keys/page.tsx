@@ -206,12 +206,7 @@ export default function ApiKeysSettingsPage() {
   const canSubmit = name.trim().length > 0 && (scopeAnime || scopeReleases) && !isCreating;
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-xl font-extrabold tracking-tight">{t('title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('description')}</p>
-      </div>
-
+    <div className="space-y-5">
       {revealedKey && (
         <Alert className="border-primary/40 bg-primary/5">
           <ShieldAlert className="h-4 w-4" />
@@ -282,7 +277,7 @@ export default function ApiKeysSettingsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <label
                   htmlFor="scope-anime"
-                  className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors hover:bg-muted/40"
+                  className="flex min-h-11 cursor-pointer items-start gap-3 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3.5 transition-colors hover:border-[var(--iris)]/50"
                 >
                   <Checkbox
                     id="scope-anime"
@@ -302,7 +297,7 @@ export default function ApiKeysSettingsPage() {
 
                 <label
                   htmlFor="scope-releases"
-                  className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors hover:bg-muted/40"
+                  className="flex min-h-11 cursor-pointer items-start gap-3 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3.5 transition-colors hover:border-[var(--iris)]/50"
                 >
                   <Checkbox
                     id="scope-releases"
@@ -380,7 +375,7 @@ export default function ApiKeysSettingsPage() {
               {keys.map((item) => (
                 <div
                   key={item.id}
-                  className="flex flex-col gap-4 rounded-lg border p-4 transition-colors hover:bg-muted/20 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-4 rounded-[var(--radius-control)] border border-border bg-muted/20 p-4 transition-colors hover:border-[var(--iris)]/40 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">

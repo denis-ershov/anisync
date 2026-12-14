@@ -1,4 +1,3 @@
-
 {
   "Appearance": {
     "title": "Appearance",
@@ -216,7 +215,8 @@
       "shikimori": "Shikimori",
       "myanimelist": "MyAnimeList",
       "anilist": "AniList"
-    }
+    },
+    "syncRetried": "Sync retried"
   },
   "Genres": {
     "Action": "Action",
@@ -282,7 +282,9 @@
     "notesPlaceholder": "Your private notes about this anime...",
     "onServices": "On services",
     "nextEpisode": "Next episode",
-    "nextEpisodeAt": "{datetime}"
+    "nextEpisodeAt": "{datetime}",
+    "watchStatus": "Watch status",
+    "favorite": "Favorite"
   },
   "Profile": {
     "joined": "Joined on {date}",
@@ -658,7 +660,8 @@
     "errors": {
       "loadFailed": "Failed to load releases data.",
       "watchlistFailed": "Failed to update watchlist.",
-      "torrentsFailed": "Failed to update torrents watchlist."
+      "torrentsFailed": "Failed to update torrents watchlist.",
+      "actionFailed": "Action failed"
     },
     "dashboard": {
       "todayTitle": "Today",
@@ -771,7 +774,10 @@
       "episodesProgressSeason": "S{season} · {aired}/{total} ep.",
       "episodesProgress": "{aired}/{total} ep.",
       "episodesAiredSeason": "S{season} · {aired} ep.",
-      "episodesAired": "{aired} ep."
+      "episodesAired": "{aired} ep.",
+      "active": "Active",
+      "delete": "Delete",
+      "refreshed": "Metadata refreshed"
     },
     "type": {
       "movie": "Movie",
@@ -798,7 +804,8 @@
       "intervalMinutes": "{count} min",
       "digitalRelease": "Digital release",
       "seasonPremiere": "Season premiere",
-      "nextEpisode": "Next episode"
+      "nextEpisode": "Next episode",
+      "noReleases": "No releases found yet."
     },
     "preferences": {
       "action": "Settings",
