@@ -25,7 +25,9 @@ export type SeasonalRawAnime = {
   urls?: Partial<Record<IntegrationServiceName, string>>;
   title: string;
   titleSecondary: string | null;
+  titleAliases?: string[];
   coverImage: string | null;
+  bannerImage?: string | null;
   kind: string | null;
   status: string | null;
   score: number | null;
@@ -196,21 +198,71 @@ function pickBestPrequelCandidate(candidates: LibraryMatchCandidate[]): LibraryM
   })[0];
 }
 
+const ROMAN_SEASON_MAP: Record<string, string> = {
+  ii: '2',
+  iii: '3',
+  iv: '4',
+  v: '5',
+  vi: '6',
+};
+
+/**
+ * Каноническая нормализация названия для дедупликации сезонного каталога:
+ * - снимает диакритику (ō → o, ū → u, é → e),
+ * - унифицирует маркеры сезона (3rd Season / Season 3 / 3 сезон / III → s3) и части (Part 2 / Cour 2 → p2),
+ * - убирает лишнюю пунктуацию и пробелы.
+ */
 export function normalizeExactSeasonTitle(title: string | null | undefined): string {
   if (!title) return '';
-  return title
-    .toLowerCase()
-    .replace(/[:\-–—.,!?'"()[\]]+/g, ' ')
+  let s = title
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  // Унификация обозначений сезона
+  s = s
+    .replace(/\b(?:season\s*(\d+)|(\d+)(?:st|nd|rd|th)\s+season|s(\d+))\b/gi, (_, a, b, c) => ` s${a || b || c} `)
+    .replace(/(?:^|[^a-zа-яё0-9])(?:сезон\s*(\d+)|(\d+)\s*сезон)(?=[^a-zа-яё0-9]|$)/gi, (_, a, b) => ` s${a || b} `)
+    .replace(/\b(?:part\s*(\d+)|(\d+)(?:st|nd|rd|th)\s+(?:part|cour)|cour\s*(\d+))\b/gi, (_, a, b, c) => ` p${a || b || c} `)
+    .replace(/(?:^|[^a-zа-яё0-9])(?:часть\s*(\d+)|(\d+)\s*часть)(?=[^a-zа-яё0-9]|$)/gi, (_, a, b) => ` p${a || b} `)
+    .replace(/[×✕☆♥♪★!?:;\-–—.,'"()[\]{}/\\~`]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+  // Римские цифры в конце строки (например, "Overlord IV" → "overlord s4")
+  s = s.replace(/\s+(ii|iii|iv|v|vi)$/i, (_, roman: string) => ` s${ROMAN_SEASON_MAP[roman.toLowerCase()] ?? roman}`);
+  // Одиночная цифра сезона в конце строки (например, "Dandadan 3" → "dandadan s3", но не годы 2026)
+  s = s.replace(/\s+([2-9]|1[0-5])$/, ' s$1');
+
+  return s.replace(/\s+/g, ' ').trim();
 }
 
 /**
- * Объединяет сезонные списки аниме из всех подключённых источников с дедупликацией:
- * 1) приоритет совпадения — `malId`;
- * 2) fallback — точное нормализованное название (`title` / `titleSecondary`).
- * При слиянии приоритет метаданных — у `primaryService`, отсутствующие поля и связи
- * `prequels` дополняются из остальных источников.
+ * Компактный ключ без пробелов — склеивает варианты вроде "Dan Da Dan Season 3" и "Dandadan 3rd Season".
+ */
+export function normalizeCompactSeasonTitle(title: string | null | undefined): string {
+  const canonical = normalizeExactSeasonTitle(title);
+  return canonical.replace(/\s+/g, '');
+}
+
+function collectSeasonTitleVariants(item: Pick<SeasonalRawAnime, 'title' | 'titleSecondary' | 'titleAliases'>): string[] {
+  const set = new Set<string>();
+  for (const raw of [item.title, item.titleSecondary, ...(item.titleAliases ?? [])]) {
+    const trimmed = (raw ?? '').trim();
+    if (trimmed) {
+      set.add(trimmed);
+    }
+  }
+  return Array.from(set);
+}
+
+/**
+ * Объединяет сезонные списки аниме из всех подключённых источников с многоуровневой дедупликацией:
+ * 1) `malId` (точное совпадение);
+ * 2) каноническое название по всем алиасам (`title`, `titleSecondary`, `titleAliases`: ru/en/romaji/native/synonyms);
+ * 3) компактный ключ без пробелов (`dan da dan s3` ↔ `dandadan s3`).
+ * При слиянии приоритет метаданных — у `primaryService`, отсутствующие поля, алиасы и связи
+ * `prequels` дополняются из остальных источников, а индекс перерегистрируется.
  */
 export function mergeAndDeduplicateSeasonalAnime(
   batchesBySource: Array<{ service: IntegrationServiceName; items: SeasonalRawAnime[] }>,
@@ -225,15 +277,22 @@ export function mergeAndDeduplicateSeasonalAnime(
   const merged: SeasonalRawAnime[] = [];
   const byMalId = new Map<number, SeasonalRawAnime>();
   const byExactTitle = new Map<string, SeasonalRawAnime>();
+  const byCompactTitle = new Map<string, SeasonalRawAnime>();
 
   const registerKeys = (target: SeasonalRawAnime) => {
     if (target.malId != null && Number.isFinite(target.malId) && target.malId > 0) {
       byMalId.set(target.malId, target);
     }
-    for (const raw of [target.title, target.titleSecondary]) {
-      const key = normalizeExactSeasonTitle(raw);
-      if (key.length >= 3 && !byExactTitle.has(key)) {
-        byExactTitle.set(key, target);
+    for (const raw of collectSeasonTitleVariants(target)) {
+      const exactKey = normalizeExactSeasonTitle(raw);
+      if (exactKey.length >= 3 && !byExactTitle.has(exactKey)) {
+        byExactTitle.set(exactKey, target);
+      }
+      const compactKey = normalizeCompactSeasonTitle(raw);
+      // CJK-строки короче латиницы, поэтому допускаем от 2 символов для CJK и от 5 для латиницы/кириллицы
+      const isCjk = /[\u3040-\u30ff\u3400-\u9fff]/.test(compactKey);
+      if ((isCjk ? compactKey.length >= 2 : compactKey.length >= 5) && !byCompactTitle.has(compactKey)) {
+        byCompactTitle.set(compactKey, target);
       }
     }
   };
@@ -246,11 +305,27 @@ export function mergeAndDeduplicateSeasonalAnime(
         existing = byMalId.get(incoming.malId);
       }
 
+      const incomingVariants = collectSeasonTitleVariants(incoming);
+
       if (!existing) {
-        for (const raw of [incoming.title, incoming.titleSecondary]) {
-          const key = normalizeExactSeasonTitle(raw);
-          if (key.length >= 3) {
-            const hit = byExactTitle.get(key);
+        for (const raw of incomingVariants) {
+          const exactKey = normalizeExactSeasonTitle(raw);
+          if (exactKey.length >= 3) {
+            const hit = byExactTitle.get(exactKey);
+            if (hit) {
+              existing = hit;
+              break;
+            }
+          }
+        }
+      }
+
+      if (!existing) {
+        for (const raw of incomingVariants) {
+          const compactKey = normalizeCompactSeasonTitle(raw);
+          const isCjk = /[\u3040-\u30ff\u3400-\u9fff]/.test(compactKey);
+          if (isCjk ? compactKey.length >= 2 : compactKey.length >= 5) {
+            const hit = byCompactTitle.get(compactKey);
             if (hit) {
               existing = hit;
               break;
@@ -262,6 +337,7 @@ export function mergeAndDeduplicateSeasonalAnime(
       if (!existing) {
         const clone: SeasonalRawAnime = {
           ...incoming,
+          titleAliases: incomingVariants,
           sourceServices: incoming.sourceServices?.length
             ? [...incoming.sourceServices]
             : [incoming.service],
@@ -281,10 +357,16 @@ export function mergeAndDeduplicateSeasonalAnime(
         continue;
       }
 
-      // Объединяем источники, ссылки и ID
+      // Объединяем источники, ссылки, алиасы и ID
       const sources = new Set(existing.sourceServices ?? [existing.service]);
       sources.add(incoming.service);
       existing.sourceServices = Array.from(sources);
+
+      const mergedAliases = new Set([
+        ...collectSeasonTitleVariants(existing),
+        ...incomingVariants,
+      ]);
+      existing.titleAliases = Array.from(mergedAliases);
 
       existing.externalIds = {
         ...(existing.externalIds ?? { [existing.service]: existing.externalAnimeId }),
@@ -303,6 +385,9 @@ export function mergeAndDeduplicateSeasonalAnime(
       }
       if (!existing.coverImage && incoming.coverImage) {
         existing.coverImage = incoming.coverImage;
+      }
+      if (!existing.bannerImage && incoming.bannerImage) {
+        existing.bannerImage = incoming.bannerImage;
       }
       if (!existing.titleSecondary && incoming.title && incoming.title !== existing.title) {
         existing.titleSecondary = incoming.title;

@@ -211,3 +211,74 @@ test('mergeAndDeduplicateSeasonalAnime merges by malId/title, preserves primary 
   assert.equal(first.prequels.length, 1);
   assert.equal(first.prequels[0].malId, 52299);
 });
+
+test('mergeAndDeduplicateSeasonalAnime deduplicates across spacing, season formats, roman numerals, and native aliases when malId is missing', () => {
+  const shikiItems = [
+    makeRawAnime({
+      externalAnimeId: '61001',
+      malId: 61001,
+      service: 'shikimori',
+      title: 'Дандадан 3',
+      titleSecondary: 'Dandadan 3rd Season',
+      titleAliases: ['Дандадан 3', 'Dandadan 3rd Season', 'ダンダダン 第3期'],
+    }),
+    makeRawAnime({
+      externalAnimeId: '61002',
+      malId: 61002,
+      service: 'shikimori',
+      title: 'Повелитель тайн: Безликий',
+      titleSecondary: 'Guimi Zhi Zhu: Wu Mian Ren Pian',
+      titleAliases: ['Повелитель тайн: Безликий', 'Guimi Zhi Zhu: Wu Mian Ren Pian', '诡秘之主'],
+    }),
+    makeRawAnime({
+      externalAnimeId: '61003',
+      malId: 61003,
+      service: 'shikimori',
+      title: 'Оверлорд IV',
+      titleSecondary: 'Overlord IV',
+      titleAliases: ['Оверлорд IV', 'Overlord IV'],
+    }),
+  ];
+
+  const anilistItems = [
+    makeRawAnime({
+      externalAnimeId: '185001',
+      malId: null, // часто отсутствует у анонсов будущего сезона на AniList
+      service: 'anilist',
+      title: 'DAN DA DAN Season 3',
+      titleSecondary: null,
+      titleAliases: ['DAN DA DAN Season 3', 'ダンダダン 第3期'],
+      bannerImage: 'https://al/dandadan-banner.jpg',
+    }),
+    makeRawAnime({
+      externalAnimeId: '185002',
+      malId: null,
+      service: 'anilist',
+      title: 'Lord of Mysteries: Faceless',
+      titleSecondary: null,
+      titleAliases: ['Lord of Mysteries: Faceless', '诡秘之主'],
+    }),
+    makeRawAnime({
+      externalAnimeId: '185003',
+      malId: null,
+      service: 'anilist',
+      title: 'Overlord Season 4',
+      titleSecondary: null,
+      titleAliases: ['Overlord Season 4'],
+    }),
+  ];
+
+  const merged = mergeAndDeduplicateSeasonalAnime(
+    [
+      { service: 'shikimori', items: shikiItems },
+      { service: 'anilist', items: anilistItems },
+    ],
+    'shikimori',
+  );
+
+  assert.equal(merged.length, 3);
+  assert.deepEqual(merged[0].sourceServices, ['shikimori', 'anilist']);
+  assert.equal(merged[0].bannerImage, 'https://al/dandadan-banner.jpg');
+  assert.deepEqual(merged[1].sourceServices, ['shikimori', 'anilist']);
+  assert.deepEqual(merged[2].sourceServices, ['shikimori', 'anilist']);
+});

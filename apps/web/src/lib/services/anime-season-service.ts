@@ -108,6 +108,8 @@ async function fetchShikimoriSeason(
           name
           russian
           english
+          japanese
+          synonyms
           kind
           score
           status
@@ -158,7 +160,25 @@ async function fetchShikimoriSeason(
         }));
 
       const titleRu = anime.russian || null;
-      const titleEn = Array.isArray(anime.english) ? anime.english[0] : anime.english || anime.name;
+      const englishList = Array.isArray(anime.english)
+        ? anime.english
+        : anime.english
+          ? [anime.english]
+          : [];
+      const japaneseList = Array.isArray(anime.japanese)
+        ? anime.japanese
+        : anime.japanese
+          ? [anime.japanese]
+          : [];
+      const synonymsList = Array.isArray(anime.synonyms) ? anime.synonyms : [];
+      const titleEn = englishList[0] || anime.name;
+      const titleAliases = [
+        titleRu,
+        anime.name,
+        ...englishList,
+        ...japaneseList,
+        ...synonymsList,
+      ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
 
       all.push({
         externalAnimeId: String(anime.id),
@@ -166,6 +186,7 @@ async function fetchShikimoriSeason(
         service: 'shikimori',
         title: titleRu || anime.name || String(anime.id),
         titleSecondary: titleRu && anime.name && titleRu !== anime.name ? anime.name : (titleEn && titleEn !== titleRu ? titleEn : null),
+        titleAliases,
         coverImage: anime.poster?.originalUrl || anime.poster?.mainUrl || null,
         kind: anime.kind || null,
         status: anime.status || null,
@@ -213,6 +234,7 @@ async function fetchAniListSeason(
             id
             idMal
             title { romaji english native }
+            synonyms
             format
             averageScore
             status
@@ -220,6 +242,7 @@ async function fetchAniListSeason(
             nextAiringEpisode { airingAt episode }
             startDate { year month day }
             coverImage { extraLarge large }
+            bannerImage
             genres
             studios(isMain: true) { nodes { id name } }
             description(asHtml: false)
@@ -275,6 +298,12 @@ async function fetchAniListSeason(
       const titleMain = media.title?.english || media.title?.romaji || media.title?.native || String(media.id);
       const titleSec =
         media.title?.romaji && media.title.romaji !== titleMain ? media.title.romaji : null;
+      const titleAliases = [
+        media.title?.english,
+        media.title?.romaji,
+        media.title?.native,
+        ...(Array.isArray(media.synonyms) ? media.synonyms : []),
+      ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
       const startDate = media.startDate?.year
         ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}`
         : null;
@@ -285,7 +314,9 @@ async function fetchAniListSeason(
         service: 'anilist',
         title: titleMain,
         titleSecondary: titleSec,
+        titleAliases,
         coverImage: media.coverImage?.extraLarge || media.coverImage?.large || null,
+        bannerImage: media.bannerImage || null,
         kind: media.format ? String(media.format).toLowerCase() : null,
         status: media.status || null,
         score: media.averageScore ? Number(media.averageScore) / 10 : null,
@@ -343,6 +374,13 @@ async function fetchMalSeason(
         relationKind: rel.relation_type ?? null,
       }));
 
+    const titleAliases = [
+      node.title,
+      node.alternative_titles?.en,
+      node.alternative_titles?.ja,
+      ...(Array.isArray(node.alternative_titles?.synonyms) ? node.alternative_titles.synonyms : []),
+    ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+
     return {
       externalAnimeId: String(node.id),
       malId: Number(node.id),
@@ -352,6 +390,7 @@ async function fetchMalSeason(
         node.alternative_titles?.en && node.alternative_titles.en !== node.title
           ? node.alternative_titles.en
           : null,
+      titleAliases,
       coverImage: node.main_picture?.large || node.main_picture?.medium || null,
       kind: node.media_type || null,
       status: node.status || null,
@@ -607,7 +646,7 @@ export class AnimeSeasonService {
       source: IntegrationServiceName,
     ): Promise<{ service: IntegrationServiceName; items: SeasonalRawAnime[] }> => {
       const token = connectedByService.get(source)?.accessToken ?? null;
-      const cacheKey = `anime:season:catalog:${source}:${options.season}:${options.year}:v1`;
+      const cacheKey = `anime:season:catalog:${source}:${options.season}:${options.year}:v2`;
       let list = options.force ? null : await cacheRead<SeasonalRawAnime[]>(cacheKey);
 
       if (!list) {
