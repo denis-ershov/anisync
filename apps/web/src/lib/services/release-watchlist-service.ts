@@ -117,6 +117,7 @@ export class ReleaseWatchlistService {
       watching: items.filter((item) => item.status === 'watching').length,
       plan: items.filter((item) => item.status === 'plan').length,
       on_hold: items.filter((item) => item.status === 'on_hold').length,
+      dropped: items.filter((item) => item.status === 'dropped').length,
       watched: items.filter((item) => item.status === 'watched').length,
       movies: items.filter((item) => item.type === 'movie').length,
       shows: items.filter((item) => item.type === 'show').length,

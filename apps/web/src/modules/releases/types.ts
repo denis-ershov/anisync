@@ -1,5 +1,5 @@
 export type ReleaseContentType = 'movie' | 'show';
-export type ReleaseWatchlistStatus = 'watching' | 'plan' | 'watched' | 'on_hold';
+export type ReleaseWatchlistStatus = 'watching' | 'plan' | 'watched' | 'on_hold' | 'dropped';
 
 export type ReleaseCatalogItem = {
   tmdbId: number;
@@ -98,6 +98,7 @@ export type ReleaseWatchlistStats = {
   plan: number;
   watched: number;
   on_hold?: number;
+  dropped?: number;
   movies: number;
   shows: number;
 };

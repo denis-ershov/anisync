@@ -31,7 +31,7 @@ import { mapLibraryResponseToAnimeList } from '@/lib/anime-api-mapper';
 import type { Anime } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-type CollectionFilter = 'all' | 'watching' | 'planned' | 'completed' | 'on_hold';
+type CollectionFilter = 'all' | 'watching' | 'planned' | 'completed' | 'on_hold' | 'dropped';
 
 const SEASON_LABELS_RU = {
   winter: 'Зима',
@@ -76,12 +76,13 @@ function ProfileCollection() {
   const allItems = useMemo(() => animeQuery.data ?? [], [animeQuery.data]);
 
   const counts = useMemo(() => {
-    const map = { all: allItems.length, watching: 0, planned: 0, completed: 0, on_hold: 0 };
+    const map = { all: allItems.length, watching: 0, planned: 0, completed: 0, on_hold: 0, dropped: 0 };
     for (const item of allItems) {
       if (item.watchStatus === 'watching' || item.watchStatus === 'rewatching') map.watching += 1;
       else if (item.watchStatus === 'planned') map.planned += 1;
       else if (item.watchStatus === 'completed') map.completed += 1;
       else if (item.watchStatus === 'on_hold') map.on_hold += 1;
+      else if (item.watchStatus === 'dropped') map.dropped += 1;
     }
     for (const release of releases.data ?? []) {
       map.all += 1;
@@ -114,6 +115,7 @@ function ProfileCollection() {
     ['planned', isRu ? 'В планах' : 'Planned', counts.planned],
     ['completed', isRu ? 'Просмотрено' : 'Completed', counts.completed],
     ['on_hold', isRu ? 'Отложено' : 'On hold', counts.on_hold],
+    ['dropped', isRu ? 'Брошено' : 'Dropped', counts.dropped],
   ];
 
   return (

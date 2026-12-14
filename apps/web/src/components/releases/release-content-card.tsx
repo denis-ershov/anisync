@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarDays, CheckCircle2, Clock, Pause, Eye, Bookmark, Star } from 'lucide-react';
+import { Ban, CalendarDays, CheckCircle2, Clock, Pause, Eye, Bookmark, Star } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { MediaCard, MediaRow, SourceChip } from '@/components/shared';
@@ -10,10 +10,11 @@ import { formatReleaseDateLabel, isSeasonPremiere } from '@/modules/releases/uti
 
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w342';
 
-const STATUS_OPTIONS: ReleaseWatchlistStatus[] = ['plan', 'watching', 'watched', 'on_hold'];
+const STATUS_OPTIONS: ReleaseWatchlistStatus[] = ['plan', 'watching', 'watched', 'on_hold', 'dropped'];
 
 const STATUS_ICONS = {
   on_hold: Pause,
+  dropped: Ban,
   plan: Clock,
   watching: Eye,
   watched: CheckCircle2,

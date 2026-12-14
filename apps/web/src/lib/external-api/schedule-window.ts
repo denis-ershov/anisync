@@ -32,7 +32,7 @@ const ALLOWED_ANIME_STATUSES = new Set<LibraryStatus>([
 
 const DEFAULT_ANIME_STATUSES: LibraryStatus[] = ['watching', 'planned'];
 
-const ALLOWED_RELEASE_STATUSES = new Set<ReleaseWatchlistStatus>(['watching', 'plan', 'watched', 'on_hold']);
+const ALLOWED_RELEASE_STATUSES = new Set<ReleaseWatchlistStatus>(['watching', 'plan', 'watched', 'on_hold', 'dropped']);
 const DEFAULT_RELEASE_STATUSES: ReleaseWatchlistStatus[] = ['watching', 'plan'];
 
 /** Проверяет, что строка является валидной календарной датой YYYY-MM-DD. */

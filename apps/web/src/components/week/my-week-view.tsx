@@ -366,7 +366,7 @@ function WeekContent() {
     }
 
     for (const rel of releaseList) {
-      if (rel.status === 'watched' || rel.status === 'on_hold') continue;
+      if (rel.status === 'watched' || rel.status === 'on_hold' || rel.status === 'dropped') continue;
       const dateIso = rel.type === 'show' ? rel.nextEpisodeDate : rel.releaseDate;
       const dayOffset = getDayOffsetForIsoDate(dateIso, today);
       if (dayOffset === null) continue;

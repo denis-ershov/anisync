@@ -44,7 +44,7 @@ async function patchHandler(request: NextRequest, context: SloRouteContext) {
       const updated = await ReleaseWatchlistService.updateProgress(userId, id, watchedSeason, watchedEpisodes);
       return updated ? NextResponse.json(updated) : NextResponse.json({ error: 'Item not found' }, { status: 404 });
     }
-    if (!body || (body.status !== 'watching' && body.status !== 'plan' && body.status !== 'watched' && body.status !== 'on_hold')) {
+    if (!body || (body.status !== 'watching' && body.status !== 'plan' && body.status !== 'watched' && body.status !== 'on_hold' && body.status !== 'dropped')) {
       return NextResponse.json({ error: 'Invalid parameters' }, { status: 400 });
     }
 

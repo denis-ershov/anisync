@@ -128,6 +128,7 @@ export function ReleasesWatchlistView() {
     ['watching', t('status.watching'), stats.watching],
     ['plan', t('status.plan'), stats.plan],
     ['on_hold', t('status.on_hold'), stats.on_hold ?? 0],
+    ['dropped', t('status.dropped'), stats.dropped ?? 0],
     ['watched', t('status.watched'), stats.watched],
   ];
 

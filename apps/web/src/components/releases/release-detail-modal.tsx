@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { CalendarDays, Clock, CheckCircle2, Eye, Loader2, Play, Trash2, Waves } from 'lucide-react';
+import { Ban, CalendarDays, Clock, CheckCircle2, Eye, Loader2, Play, Trash2, Waves } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { ReleaseProgress } from './release-progress';
@@ -352,9 +352,19 @@ export function ReleaseDetailModal() {
                 <CheckCircle2 className="h-4 w-4" />
                 <span>{t('status.watched')}</span>
               </Button>
-              <Button type="button" className="min-h-11" disabled={actionLoading || detailLoading}
+              <Button type="button" className="min-h-11 font-bold" disabled={actionLoading || detailLoading}
                 variant={watchlistItem?.status === 'on_hold' ? 'default' : 'secondary'}
                 onClick={() => void handleStatus('on_hold')}>{t('status.on_hold')}</Button>
+              <Button
+                type="button"
+                className="min-h-11 gap-1.5 font-bold sm:col-span-2"
+                disabled={actionLoading || detailLoading}
+                variant={watchlistItem?.status === 'dropped' ? 'destructive' : 'secondary'}
+                onClick={() => void handleStatus('dropped')}
+              >
+                <Ban className="h-4 w-4" aria-hidden />
+                <span>{t('status.dropped')}</span>
+              </Button>
             </div>
           </section>
         </>
