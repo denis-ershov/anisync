@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { RegisterForm } from "@/components/auth/register-form";
 import Link from "next/link";
 import { isFeatureEnabled } from "@/lib/feature-flags.server";
@@ -27,7 +28,10 @@ export default async function RegisterPage() {
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          <h1 className="font-headline text-3xl font-bold tracking-tight">
+          <div className="mb-4 flex justify-center">
+            <BrandLogo className="h-12 w-12" />
+          </div>
+          <h1 className="font-headline text-3xl font-extrabold tracking-tight">
             {t('createAccount')}
           </h1>
           <p className="mt-2 text-muted-foreground">

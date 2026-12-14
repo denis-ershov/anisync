@@ -1,37 +1,60 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { Search } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 
+import { PageHeading, StateBlock } from '@/components/shared';
 import { TorrentAddForm } from '@/components/torrents/torrent-add-form';
 import { TorrentMetadataRefreshSettings } from '@/components/torrents/torrent-metadata-refresh-settings';
 import { TorrentWatchlistCard } from '@/components/torrents/torrent-watchlist-card';
 import { TorrentsHealthBanner } from '@/components/torrents/torrents-health-banner';
-import { CatalogPaginationBar } from '@/components/ui/catalog-pagination-bar';
 import { catalogCardGridClassName } from '@/components/ui/catalog-grid';
-import { Skeleton } from '@/components/ui/skeleton';
+import { CatalogPaginationBar } from '@/components/ui/catalog-pagination-bar';
+import { Input } from '@/components/ui/input';
 import { useTorrentWatchlist } from '@/lib/torrents/hooks';
 import {
   DEFAULT_CATALOG_PAGE_SIZE,
   type CatalogPageSize,
 } from '@/lib/ui/catalog-pagination';
+import { cn } from '@/lib/utils';
 
 export function TorrentsWatchlistView() {
   const t = useTranslations('Torrents');
+  const locale = useLocale();
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<CatalogPageSize>(DEFAULT_CATALOG_PAGE_SIZE);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const { data: items = [], isLoading, error } = useTorrentWatchlist();
-  const errorMessage = error instanceof Error ? error.message : error ? t('errors.loadFailed') : null;
+  const errorMessage =
+    error instanceof Error ? error.message : error ? t('errors.loadFailed') : null;
 
-  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (statusFilter === 'active' && !item.enabled) return false;
+      if (statusFilter === 'paused' && item.enabled) return false;
+      if (q) {
+        const hay = [item.title, item.originalTitle, item.imdbId, item.genre]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [items, searchQuery, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const pageItems = useMemo(
-    () => items.slice((page - 1) * pageSize, page * pageSize),
-    [items, page, pageSize]
+    () => filteredItems.slice((page - 1) * pageSize, page * pageSize),
+    [filteredItems, page, pageSize],
   );
 
-  useEffect(() => setPage(1), [pageSize, items.length]);
+  useEffect(() => setPage(1), [pageSize, filteredItems.length]);
   useEffect(() => setPage((value) => Math.min(value, totalPages)), [totalPages]);
 
   const handlePageSizeChange = (nextSize: CatalogPageSize) => {
@@ -40,39 +63,70 @@ export function TorrentsWatchlistView() {
   };
 
   return (
-    <div className="container space-y-6 px-4 py-4">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-        <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
-      </header>
+    <div className="mx-auto w-[min(1280px,93%)] space-y-5 pb-8">
+      <PageHeading title={t('title')} subtitle={t('subtitle')} />
 
       <TorrentsHealthBanner />
 
       <section className="space-y-4">
-        <div className="rounded-xl border bg-card/50 p-4">
+        <div className="rounded-[var(--radius-panel)] border border-border bg-card p-4">
           <TorrentAddForm />
         </div>
 
         <TorrentMetadataRefreshSettings />
       </section>
 
-      {isLoading ? (
-        <div className={catalogCardGridClassName}>
-          {Array.from({ length: Math.min(pageSize, 10) }).map((_, index) => (
-            <Skeleton key={index} className="h-36 sm:h-auto sm:aspect-[2/3] w-full rounded-xl" />
+      {/* Поиск и фильтры статусов мониторинга */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[200px] flex-1 sm:max-w-[360px]">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              locale === 'ru' ? 'Поиск по отслеживаемым…' : 'Search tracked items…'
+            }
+            className="min-h-11 bg-card pl-9"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ['all', locale === 'ru' ? 'Все' : 'All'],
+              ['active', locale === 'ru' ? 'Активные' : 'Active'],
+              ['paused', locale === 'ru' ? 'На паузе' : 'Paused'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={statusFilter === key}
+              onClick={() => setStatusFilter(key)}
+              className={cn(
+                'min-h-10 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+                statusFilter === key
+                  ? 'bg-accent text-[var(--iris)]'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+              )}
+            >
+              {label}
+            </button>
           ))}
         </div>
+      </div>
+
+      {isLoading ? (
+        <StateBlock variant="loading-deck" skeletonCount={8} />
       ) : errorMessage ? (
-        <p className="text-sm text-destructive" role="alert">
-          {errorMessage}
-        </p>
-      ) : items.length === 0 ? (
-        <div className="rounded-xl border border-dashed px-6 py-12 text-center">
-          <p className="font-medium">{t('empty.title')}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{t('empty.description')}</p>
-        </div>
+        <StateBlock variant="error" title={errorMessage} />
+      ) : filteredItems.length === 0 ? (
+        <StateBlock variant="empty" title={t('empty.title')} description={t('empty.description')} />
       ) : (
-        <>
+        <div className="space-y-4">
           <div className={catalogCardGridClassName}>
             {pageItems.map((item) => (
               <TorrentWatchlistCard key={item.id} item={item} />
@@ -80,14 +134,14 @@ export function TorrentsWatchlistView() {
           </div>
           <CatalogPaginationBar
             page={page}
+            totalPages={totalPages}
             pageSize={pageSize}
             hasPreviousPage={page > 1}
             hasNextPage={page < totalPages}
-            totalPages={totalPages}
             onPageChange={setPage}
             onPageSizeChange={handlePageSizeChange}
           />
-        </>
+        </div>
       )}
     </div>
   );

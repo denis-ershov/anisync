@@ -21,6 +21,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { TorrentPreferencesDialog } from '@/components/torrents/torrent-preferences-dialog';
 import { TorrentWatchlistDetailModal } from '@/components/torrents/torrent-watchlist-detail-modal';
 import { Badge } from '@/components/ui/badge';
+import { EpisodeProgressMeter, SourceChip } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter } from '@/components/ui/card';
 import { useAuth } from '@/contexts/auth-context';
@@ -181,9 +182,16 @@ export function TorrentWatchlistCard({ item }: TorrentWatchlistCardProps) {
                 <span />
               )}
               <Badge
-                variant={item.enabled ? 'default' : 'secondary'}
-                className="shrink-0 backdrop-blur-sm"
+                variant="secondary"
+                className="inline-flex shrink-0 items-center gap-1.5 border border-white/15 bg-[#0e101d]/85 text-white backdrop-blur-md"
               >
+                <span
+                  className={cn(
+                    'h-2 w-2 rounded-full',
+                    item.enabled ? 'bg-[#73e8c1]' : 'bg-[#ffcf77]',
+                  )}
+                  aria-hidden
+                />
                 {item.enabled ? t('card.enabled') : t('card.paused')}
               </Badge>
             </div>
@@ -253,36 +261,58 @@ export function TorrentWatchlistCard({ item }: TorrentWatchlistCardProps) {
                 {item.genre ? <span className="line-clamp-1">· {item.genre}</span> : null}
               </div>
 
-              <div className="flex flex-wrap gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
+              <div className="space-y-2 text-[11px] sm:text-xs">
                 {episodeProgress && episodeProgressLabel ? (
-                  <span
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 sm:px-2 sm:py-1 font-medium',
-                      episodeProgress.isComplete
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                        : 'bg-sky-500/15 text-sky-700 dark:text-sky-400'
-                    )}
-                  >
-                    <ListVideo className="h-3 w-3 shrink-0" aria-hidden />
-                    <span className="line-clamp-1">{episodeProgressLabel}</span>
-                  </span>
-                ) : null}
-                {scheduleLabel ? (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 sm:px-2 sm:py-1 text-primary">
-                    <Calendar className="h-3 w-3 shrink-0" aria-hidden />
-                    <span className="line-clamp-1">{scheduleLabel}</span>
-                  </span>
-                ) : null}
-                <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 sm:px-2 sm:py-1 text-muted-foreground">
-                  <HardDrive className="h-3 w-3 shrink-0" aria-hidden />
-                  {t('card.releasesCount', { count: item.releasesCount })}
-                </span>
-                {lastCheckedLabel ? (
-                  <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-muted-foreground">
-                    <Calendar className="h-3 w-3 shrink-0" aria-hidden />
-                    {lastCheckedLabel}
-                  </span>
-                ) : null}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 font-bold">
+                      <span className="inline-flex items-center gap-1 text-foreground">
+                        <ListVideo className="h-3.5 w-3.5 shrink-0 text-[var(--iris)]" aria-hidden />
+                        <span className="line-clamp-1">{episodeProgressLabel}</span>
+                      </span>
+                      <span className="shrink-0 text-muted-foreground">
+                        {t('card.releasesCount', { count: item.releasesCount })}
+                      </span>
+                    </div>
+                    {episodeProgress.percent != null ? (
+                      <EpisodeProgressMeter
+                        watchedEpisodes={episodeProgress.aired}
+                        totalEpisodes={episodeProgress.total ?? episodeProgress.aired}
+                        episodesAired={episodeProgress.aired}
+                        status={episodeProgress.isComplete ? 'finished' : 'ongoing'}
+                      />
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-[var(--radius-label)] bg-muted px-2 py-0.5 font-semibold text-muted-foreground">
+                      <HardDrive className="h-3 w-3 shrink-0" aria-hidden />
+                      {t('card.releasesCount', { count: item.releasesCount })}
+                    </span>
+                    {/^tt\d+$/i.test(item.imdbId) ? (
+                      <SourceChip
+                        href={`https://www.imdb.com/title/${encodeURIComponent(item.imdbId)}/`}
+                        label="IMDb"
+                        tone="imdb"
+                        className="min-h-7 px-2"
+                      />
+                    ) : null}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-1.5">
+                  {scheduleLabel ? (
+                    <span className="inline-flex items-center gap-1 rounded-[var(--radius-label)] bg-[var(--iris)]/12 px-2 py-0.5 font-semibold text-[var(--iris)]">
+                      <Calendar className="h-3 w-3 shrink-0" aria-hidden />
+                      <span className="line-clamp-1">{scheduleLabel}</span>
+                    </span>
+                  ) : null}
+                  {lastCheckedLabel ? (
+                    <span className="hidden sm:inline-flex items-center gap-1 rounded-[var(--radius-label)] bg-muted px-2 py-0.5 text-muted-foreground">
+                      <Calendar className="h-3 w-3 shrink-0" aria-hidden />
+                      {lastCheckedLabel}
+                    </span>
+                  ) : null}
+                </div>
               </div>
 
               {(item.preferredQuality || item.preferredAudio) && (

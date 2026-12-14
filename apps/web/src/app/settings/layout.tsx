@@ -1,6 +1,5 @@
-import { Header } from "@/components/header";
+import { PlatformShell } from "@/components/platform-shell";
 import { SidebarNav } from "@/components/sidebar-nav";
-import { Separator } from "@/components/ui/separator";
 import { getTranslations } from "next-intl/server";
 
 const sidebarNavItems = [
@@ -71,23 +70,19 @@ export default async function SettingsLayout({ children }: SettingsLayoutProps) 
     }));
 
   return (
-    <>
-      <Header />
-      <div className="container mx-auto space-y-8 px-4 py-8">
-        <div className="space-y-0.5">
-          <h1 className="text-2xl font-bold tracking-tight">{t('title')}</h1>
-          <p className="text-muted-foreground">
-            {t('description')}
-          </p>
+    <PlatformShell>
+      <div className="mx-auto w-[min(1280px,93%)] py-6">
+        <div className="mb-6 space-y-1">
+          <h1 className="text-2xl font-extrabold tracking-[-0.04em] sm:text-3xl">{t('title')}</h1>
+          <p className="text-sm text-muted-foreground">{t('description')}</p>
         </div>
-        <Separator className="my-6" />
-        <div className="flex flex-col space-y-8 lg:flex-row lg:space-x-12 lg:space-y-0">
-          <aside className="-mx-4 lg:w-1/5">
+        <div className="grid grid-cols-1 gap-7 lg:grid-cols-[235px_minmax(0,820px)]">
+          <aside className="lg:sticky lg:top-24 lg:self-start">
             <SidebarNav items={translatedNavItems} />
           </aside>
-          <div className="flex-1 lg:max-w-4xl">{children}</div>
+          <div className="min-w-0 flex-1">{children}</div>
         </div>
       </div>
-    </>
+    </PlatformShell>
   );
 }

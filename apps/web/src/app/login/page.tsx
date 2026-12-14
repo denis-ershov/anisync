@@ -1,3 +1,4 @@
+import { BrandLogo } from "@/components/brand-logo";
 import { LoginForm } from "@/components/auth/login-form";
 import { LoginMessage } from "@/components/auth/login-message";
 import Link from "next/link";
@@ -11,7 +12,10 @@ export default async function LoginPage() {
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold font-headline tracking-tight">
+          <div className="mb-4 flex justify-center">
+            <BrandLogo className="h-12 w-12" />
+          </div>
+          <h1 className="text-3xl font-extrabold font-headline tracking-tight">
             {t('welcomeBack')}
           </h1>
           <p className="text-muted-foreground mt-2">

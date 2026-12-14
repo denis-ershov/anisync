@@ -9,9 +9,9 @@
 - `apps/web/src/app/globals.css`, `apps/web/tailwind.config.ts`, `apps/web/src/components/providers/theme-provider.tsx`, `apps/web/src/components/platform-shell.tsx`, `apps/web/src/components/global-search-dialog.tsx`
 - `apps/web/src/lib/integrations/tmdb/backdrops.ts`, `apps/web/src/app/api/media/backdrop/route.ts`, `apps/web/tests/tmdb-backdrops.test.ts`
 - `apps/web/src/components/shared/**`, `apps/web/src/components/week/my-week-view.tsx`
-- `apps/web/src/components/schedule-view.tsx`, `apps/web/src/components/seasonal-catalog-view.tsx`, `apps/web/src/components/anime-detail-modal.tsx`, `apps/web/src/components/releases/*`, `apps/web/src/components/torrents/torrent-watchlist-detail-modal.tsx`
+- `apps/web/src/components/brand-logo.tsx`, `apps/web/src/components/schedule-view.tsx`, `apps/web/src/components/seasonal-catalog-view.tsx`, `apps/web/src/components/anime-detail-modal.tsx`, `apps/web/src/components/releases/*`, `apps/web/src/components/torrents/torrent-watchlist-card.tsx`, `apps/web/src/components/torrents/torrents-watchlist-view.tsx`, `apps/web/src/components/torrents/torrent-watchlist-detail-modal.tsx`
 - `apps/web/src/lib/integrations/telegram/download-token.ts`, `apps/web/src/lib/integrations/telegram/rich-message.ts`, `apps/web/src/lib/integrations/telegram/bot.ts`, `apps/web/src/app/api/torrents/dl/[token]/route.ts`, `apps/web/tests/telegram-rich-messages.test.ts`
-- `apps/web/src/app/profile/page.tsx`, `apps/web/src/app/settings/appearance/page.tsx`, `apps/web/src/app/settings/notifications/page.tsx`, `apps/web/messages/ru.json`, `apps/web/messages/en.json`
+- `apps/web/src/app/profile/page.tsx`, `apps/web/src/app/settings/layout.tsx`, `apps/web/src/app/settings/appearance/page.tsx`, `apps/web/src/app/settings/notifications/page.tsx`, `apps/web/src/app/login/page.tsx`, `apps/web/src/app/register/page.tsx`, `apps/web/messages/ru.json`, `apps/web/messages/en.json`
 
 **Причины:** унификация дизайна и переиспользуемых компонентов по всему проекту, переход на чистые URL без `/ru` и `/en`, устранение дублей в сезонном каталоге, чистые фоны TMDB без текста и переход уведомлений Telegram на Bot API 10.1 (`sendRichMessage`) с безопасными ссылками скачивания.
 
@@ -22,6 +22,7 @@
 4. **Shared-примитивы и TMDB textless backdrops:** созданы `MediaCard`, `MediaRow`, `MediaDetailDialog`, 9-состояний `EpisodeProgressMeter`, `MediaArtwork` с blur-fallback, `StateBlock`, а также серверный резолвер чистых TMDB backdrops (`iso_639_1 === null`, кеш 7 дней).
 5. **Главная «Моя неделя» (`/`):** 7-дневный календарь (аниме + релизы), 4 режима (`В фокусе`, `Список`, `Кадры`, `Постеры`), Hero-карточка + Agenda и «Продолжить просмотр» с Undo-тостом.
 6. **Telegram Rich Messages (Bot API 10.1):** `buildTorrentRichMessagePayload` (`compact`/`standard`/`premium`), `sendTelegramRichMessage` с fallback на `sendPhoto`, подписанные временные ссылки `/api/torrents/dl/[token]` (HMAC-SHA256) без раскрытия API-ключа Prowlarr и настройки оформления в `/settings/notifications`.
+7. **Полный перенос демо, логотип из фавикона и выбор шрифтов:** единый `BrandLogo` (вектор из `public/logo.svg`) в шапке и на `/login`/`/register`, выбор 5 кириллических шрифтов в `/settings/appearance` (`Manrope`, `Sofia Sans`, `Inter`, `Plus Jakarta Sans`, `Rubik`), полный перенос `/anime`, `/seasons`, `/releases/*`, `/torrents`, `/profile` и `/settings/*` на `PlatformShell`, `MediaCard`/`MediaRow`, `MediaDetailDialog`, `DateRail`, `SeasonNav` и `EpisodeProgressMeter`.
 
 ## 2026-12-11 (feat/seasons-and-discover-search-pagination: сезонный каталог аниме и пагинация поиска релизов)
 
