@@ -3,11 +3,26 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarRange } from 'lucide-react';
-import { StateBlock, SubNav } from '@/components/shared';
-import { Button } from '@/components/ui/button';
-import { AnimeCard } from "@/components/anime-card";
+import { Check, CheckCircle2, Clock3, RefreshCw, Search, Star } from 'lucide-react';
+import { AnimeDetailModal } from '@/components/anime-detail-modal';
+import {
+  EpisodeProgressMeter,
+  MediaCard,
+  MediaRow,
+  PageHeading,
+  StateBlock,
+  SubNav,
+  ViewModeSwitch,
+  type CatalogViewMode,
+} from '@/components/shared';
 import { AddAnimeDialog } from '@/components/add-anime-dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { ToastAction } from '@/components/ui/toast';
+import { useToast } from '@/hooks/use-toast';
+import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
+import type { Anime } from '@/lib/types';
+import { cn } from '@/lib/utils';
 import { useLocale, useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/auth-context';
 import type { IntegrationServiceName, LibraryStatus } from '@/lib/integrations/provider-types';
@@ -118,6 +133,12 @@ export function ScheduleView() {
   const [syncStatus, setSyncStatus] = useState<'idle' | 'queued' | 'running'>('idle');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [primaryService, setPrimaryService] = useState<IntegrationServiceName | null>(null);
+  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
+  const [selectedDate, setSelectedDate] = useState<number>(-1); // -1 = вся неделя, -2 = Догоняю, 0..6 = день
+  const [localQuery, setLocalQuery] = useState<string>(() => searchParams.get('search') || '');
+  const [detailAnime, setDetailAnime] = useState<Anime | null>(null);
+  const [markingId, setMarkingId] = useState<string | null>(null);
+  const { toast } = useToast();
 
   useEffect(() => {
     // Wait for auth to load
@@ -489,50 +510,319 @@ export function ScheduleView() {
   const weeklySchedule = getWeekSchedule();
   const catchingUpAnime = getCatchingUpAnime();
 
-  const renderAnimeGrid = (animes: AnimeData[]) => (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 md:gap-6">
-      {animes.map((anime) => (
-        <AnimeCard
-          key={anime.id}
-          onRemoved={() => {
-            setAnimeList((prev) =>
-              prev.filter((item) => {
-                if (anime.user_rate_id && item.user_rate_id) {
-                  return item.user_rate_id !== anime.user_rate_id;
-                }
-                return item.id !== anime.id;
-              })
-            );
-          }}
-          anime={{
-            id: parseInt(anime.id),
-            titleRussian: anime.title,
-            titleRomaji: anime.title_en || anime.title,
-            coverImage: anime.cover_image,
-            genres: anime.genres?.map(g => ({ id: parseInt(g.id), name: g.name })) || [],
-            watchedEpisodes: anime.watched_episodes,
-            totalEpisodes: anime.episodes,
-            episodesAired: anime.episodes_aired,
-            shortDescription: anime.description?.substring(0, 150) || '',
-            fullSynopsis: anime.description || '',
-            nextEpisodeDate: anime.next_episode_date,
-            releaseYear: anime.aired_on ? new Date(anime.aired_on).getFullYear() : new Date().getFullYear(),
-            studio: anime.studios?.[0] ? { id: parseInt(anime.studios[0].id), name: anime.studios[0].name } : { id: 0, name: '' },
-            rating: anime.score,
-            status: anime.status as any,
-            watchStatus: anime.watch_status as any,
-            personalRating: anime.personal_rating,
-            userNotes: '',
-            userRateId: anime.user_rate_id,
-            sourceService: (anime.sourceService || anime.source) as IntegrationServiceName,
-            serviceLinks: anime.serviceLinks,
-            outOfSync: anime.out_of_sync,
-            syncState: anime.sync_state,
-          }}
+  const matchesLocalQuery = (anime: AnimeData) => {
+    const q = localQuery.trim().toLowerCase();
+    if (!q) return true;
+    const haystack = [
+      anime.title,
+      anime.title_en,
+      anime.studios?.map((s) => s.name).join(' '),
+      anime.genres?.map((g) => g.name).join(' '),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
+  };
+
+  const toAnimeModel = (anime: AnimeData): Anime => ({
+    id: parseInt(anime.id, 10),
+    titleRussian: anime.title,
+    titleRomaji: anime.title_en || anime.title,
+    coverImage: anime.cover_image,
+    genres: anime.genres?.map((g) => ({ id: parseInt(g.id, 10), name: g.name })) || [],
+    watchedEpisodes: anime.watched_episodes,
+    totalEpisodes: anime.episodes,
+    episodesAired: anime.episodes_aired,
+    shortDescription: anime.description?.substring(0, 150) || '',
+    fullSynopsis: anime.description || '',
+    nextEpisodeDate: anime.next_episode_date,
+    releaseYear: anime.aired_on ? new Date(anime.aired_on).getFullYear() : new Date().getFullYear(),
+    studio: anime.studios?.[0]
+      ? { id: parseInt(anime.studios[0].id, 10), name: anime.studios[0].name }
+      : { id: 0, name: '' },
+    rating: anime.score,
+    status: anime.status as Anime['status'],
+    watchStatus: anime.watch_status as Anime['watchStatus'],
+    personalRating: anime.personal_rating,
+    userNotes: '',
+    userRateId: anime.user_rate_id,
+    sourceService: (anime.sourceService || anime.source) as IntegrationServiceName,
+    serviceLinks: anime.serviceLinks,
+    outOfSync: anime.out_of_sync,
+    syncState: anime.sync_state,
+  });
+
+  const handleQuickMarkEpisode = async (anime: AnimeData, nextEp: number) => {
+    const prevEp = anime.watched_episodes;
+    setMarkingId(anime.id);
+    setAnimeList((prev) =>
+      prev.map((item) => (item.id === anime.id ? { ...item, watched_episodes: nextEp } : item)),
+    );
+    try {
+      const endpoint = anime.user_rate_id
+        ? `/api/user/library/${anime.user_rate_id}`
+        : `/api/user/anime/${anime.id}/episodes`;
+      const res = await fetch(endpoint, {
+        method: anime.user_rate_id ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(
+          anime.user_rate_id ? { watchedEpisodes: nextEp } : { episode: nextEp },
+        ),
+      });
+      if (!res.ok) throw new Error('Failed to update episode');
+
+      toast({
+        title: `${anime.title} · ${nextEp} / ${anime.episodes || '?'}`,
+        action: (
+          <ToastAction
+            altText={locale === 'ru' ? 'Отменить' : 'Undo'}
+            onClick={() => {
+              setAnimeList((prev) =>
+                prev.map((item) =>
+                  item.id === anime.id ? { ...item, watched_episodes: prevEp } : item,
+                ),
+              );
+              void fetch(endpoint, {
+                method: anime.user_rate_id ? 'PATCH' : 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify(
+                  anime.user_rate_id ? { watchedEpisodes: prevEp } : { episode: prevEp },
+                ),
+              });
+            }}
+          >
+            {locale === 'ru' ? 'Отменить' : 'Undo'}
+          </ToastAction>
+        ),
+      });
+    } catch {
+      setAnimeList((prev) =>
+        prev.map((item) => (item.id === anime.id ? { ...item, watched_episodes: prevEp } : item)),
+      );
+    } finally {
+      setMarkingId(null);
+    }
+  };
+
+  const filteredByDay = weeklySchedule.map((entry) => ({
+    ...entry,
+    animes: entry.animes.filter(matchesLocalQuery),
+  }));
+  const filteredCatchingUp = catchingUpAnime.filter(matchesLocalQuery);
+
+  const allWeekItems = filteredByDay.flatMap((d) => d.animes);
+  const activeItems =
+    selectedDate === -2
+      ? filteredCatchingUp
+      : selectedDate === -1
+        ? allWeekItems
+        : filteredByDay[selectedDate]?.animes ?? [];
+
+  const activeSectionTitle =
+    selectedDate === -2
+      ? t('catchingUp')
+      : selectedDate === -1
+        ? `${filteredByDay[0]?.date ?? ''} – ${filteredByDay[6]?.date ?? ''}`
+        : `${filteredByDay[selectedDate]?.day ?? ''}, ${filteredByDay[selectedDate]?.date ?? ''}`;
+
+  const renderCards = (items: AnimeData[]) => {
+    if (items.length === 0) {
+      return (
+        <StateBlock
+          variant="empty"
+          title={localQuery.trim() ? (locale === 'ru' ? 'По этому запросу ничего нет' : 'No matching anime') : t('noReleases')}
+          actionLabel={selectedDate !== -1 ? (locale === 'ru' ? 'Вся неделя' : 'Full week') : undefined}
+          onAction={selectedDate !== -1 ? () => setSelectedDate(-1) : undefined}
         />
-      ))}
-    </div>
-  );
+      );
+    }
+
+    if (viewMode === 'list') {
+      return (
+        <div className="rounded-[var(--radius-panel)] border border-border bg-card px-4 sm:px-5">
+          {items.map((anime) => {
+            const aired = resolveAiredEpisodesCount({
+              episodesAired: anime.episodes_aired ?? null,
+              totalEpisodes: anime.episodes ?? 0,
+              status: anime.status,
+            });
+            const diff = aired != null ? Math.max(0, aired - anime.watched_episodes) : 0;
+            const canMark = anime.episodes === 0 || anime.watched_episodes < anime.episodes;
+            return (
+              <MediaRow
+                key={anime.id}
+                title={anime.title}
+                subtitle={[anime.studios?.[0]?.name, anime.genres?.[0]?.name].filter(Boolean).join(' · ')}
+                posterUrl={anime.cover_image}
+                kind="anime"
+                onOpen={() => setDetailAnime(toAnimeModel(anime))}
+                stat={
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>
+                        {anime.watched_episodes} / {anime.episodes || '?'}
+                      </span>
+                      {aired != null ? (
+                        <span>
+                          {locale === 'ru' ? `Вышло ${aired}` : `${aired} aired`}
+                        </span>
+                      ) : null}
+                    </div>
+                    <EpisodeProgressMeter
+                      watchedEpisodes={anime.watched_episodes}
+                      totalEpisodes={anime.episodes}
+                      episodesAired={aired}
+                      status={anime.status}
+                    />
+                  </div>
+                }
+                actions={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={diff > 0 ? 'default' : 'secondary'}
+                    disabled={markingId === anime.id || !canMark}
+                    onClick={() =>
+                      diff > 0
+                        ? void handleQuickMarkEpisode(anime, anime.watched_episodes + 1)
+                        : setDetailAnime(toAnimeModel(anime))
+                    }
+                    className="min-h-11 gap-1.5 font-bold"
+                  >
+                    {diff > 0 ? <Check className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+                    <span>
+                      {diff > 0
+                        ? locale === 'ru'
+                          ? `Отметить ${anime.watched_episodes + 1}-ю`
+                          : `Mark ep ${anime.watched_episodes + 1}`
+                        : locale === 'ru'
+                          ? 'Догнано'
+                          : 'Caught up'}
+                    </span>
+                  </Button>
+                }
+              />
+            );
+          })}
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className={cn(
+          'grid gap-4',
+          viewMode === 'portraits'
+            ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+            : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+        )}
+      >
+        {items.map((anime) => {
+          const aired = resolveAiredEpisodesCount({
+            episodesAired: anime.episodes_aired ?? null,
+            totalEpisodes: anime.episodes ?? 0,
+            status: anime.status,
+          });
+          const diff = aired != null ? Math.max(0, aired - anime.watched_episodes) : 0;
+          const timeLabel = anime.next_episode_date
+            ? new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
+                day: 'numeric',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+              }).format(new Date(anime.next_episode_date))
+            : null;
+
+          return (
+            <MediaCard
+              key={anime.id}
+              title={anime.title}
+              posterUrl={anime.cover_image}
+              kind="anime"
+              mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
+              onOpen={() => setDetailAnime(toAnimeModel(anime))}
+              stamp={
+                timeLabel ? (
+                  <>
+                    <Clock3 className="h-3.5 w-3.5" aria-hidden />
+                    <span>{timeLabel}</span>
+                  </>
+                ) : anime.score > 0 ? (
+                  <>
+                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden />
+                    <span>{anime.score.toFixed(1)}</span>
+                  </>
+                ) : undefined
+              }
+              metaLine={
+                <>
+                  <span className="truncate">
+                    {anime.studios?.[0]?.name || anime.genres?.[0]?.name || 'TV'}
+                  </span>
+                  {aired != null ? (
+                    <span className="shrink-0">
+                      {locale === 'ru' ? `Вышло ${aired}` : `${aired} aired`}
+                    </span>
+                  ) : null}
+                </>
+              }
+              footer={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={diff > 0 ? 'default' : 'secondary'}
+                  disabled={markingId === anime.id}
+                  onClick={() =>
+                    diff > 0
+                      ? void handleQuickMarkEpisode(anime, anime.watched_episodes + 1)
+                      : setDetailAnime(toAnimeModel(anime))
+                  }
+                  className="min-h-11 w-full gap-1.5 font-bold"
+                >
+                  {diff > 0 ? <Check className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+                  <span>
+                    {diff > 0
+                      ? locale === 'ru'
+                        ? `Отметить ${anime.watched_episodes + 1}-ю`
+                        : `Mark ep ${anime.watched_episodes + 1}`
+                      : locale === 'ru'
+                        ? 'Догнано'
+                        : 'Caught up'}
+                  </span>
+                </Button>
+              }
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span>
+                    {anime.watched_episodes} / {anime.episodes || '?'}
+                  </span>
+                  <span className="text-[var(--iris)]">
+                    {diff > 0
+                      ? locale === 'ru'
+                        ? `Доступно ${diff}`
+                        : `${diff} available`
+                      : locale === 'ru'
+                        ? 'Догнано'
+                        : 'Caught up'}
+                  </span>
+                </div>
+                <EpisodeProgressMeter
+                  watchedEpisodes={anime.watched_episodes}
+                  totalEpisodes={anime.episodes}
+                  episodesAired={aired}
+                  status={anime.status}
+                />
+              </div>
+            </MediaCard>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <div className="mx-auto w-[min(1280px,93%)] pb-8">
@@ -542,29 +832,43 @@ export function ScheduleView() {
           { href: '/seasons', label: locale === 'ru' ? 'Сезоны' : 'Seasons', active: false },
         ]}
       />
-      <div className="mb-4 mt-4 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
-        <div className="flex min-h-8 items-center gap-2 text-sm">
-          {(syncStatus === 'queued' || syncStatus === 'running' || isRefreshing) && (
-            <div
-              className="inline-flex items-center gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-1.5 text-foreground"
-              role="status"
-              aria-live="polite"
-            >
-              <span
-                className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent"
-                aria-hidden
-              />
-              <span>{t('syncRefreshing')}</span>
-            </div>
-          )}
+
+      <PageHeading
+        title={locale === 'ru' ? 'Расписание аниме' : 'Anime Schedule'}
+        actions={
+          <ViewModeSwitch
+            value={viewMode}
+            onChange={setViewMode}
+            modes={['frames', 'portraits', 'list']}
+            labels={{
+              focus: locale === 'ru' ? 'В фокусе' : 'Focus',
+              frames: locale === 'ru' ? 'Кадры' : 'Frames',
+              portraits: locale === 'ru' ? 'Постеры' : 'Posters',
+              list: locale === 'ru' ? 'Список' : 'List',
+            }}
+          />
+        }
+      />
+
+      {/* Панель инструментов .tools */}
+      <div className="mb-4 flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[200px] flex-1 sm:max-w-[360px]">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            type="search"
+            value={localQuery}
+            onChange={(e) => setLocalQuery(e.target.value)}
+            placeholder={
+              locale === 'ru' ? 'Название, студия или жанр…' : 'Title, studio, or genre…'
+            }
+            className="min-h-11 bg-card pl-9"
+          />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" asChild className="min-h-11 gap-1.5 font-bold">
-            <Link href="/seasons">
-              <CalendarRange className="h-4 w-4 text-[var(--iris)]" aria-hidden />
-              <span>{t('nextSeasonCatalog')}</span>
-            </Link>
-          </Button>
+
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           <AddAnimeDialog
             primaryService={primaryService}
             onAdded={() => {
@@ -577,49 +881,122 @@ export function ScheduleView() {
           />
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             onClick={handleForceRefresh}
             disabled={isRefreshing || syncStatus === 'running' || syncStatus === 'queued'}
-            className="min-h-11 font-bold"
+            className="min-h-11 gap-1.5 font-bold"
           >
-            {isRefreshing || syncStatus === 'running' || syncStatus === 'queued'
-              ? t('syncRefreshing')
-              : t('refreshList')}
+            <RefreshCw
+              className={cn(
+                'h-4 w-4',
+                (isRefreshing || syncStatus === 'running' || syncStatus === 'queued') && 'animate-spin',
+              )}
+              aria-hidden
+            />
+            <span>
+              {isRefreshing || syncStatus === 'running' || syncStatus === 'queued'
+                ? t('syncRefreshing')
+                : t('refreshList')}
+            </span>
           </Button>
         </div>
       </div>
-      <div className="space-y-8 sm:space-y-12">
-        {/* Weekly Schedule */}
-        {weeklySchedule.map(({ day, date, animes }) => (
-          <section key={day}>
-            <div className="mb-3 sm:mb-6">
-              <h2 className="text-xl font-bold font-headline tracking-tight sm:text-3xl">{day}</h2>
-              <p className="text-sm text-muted-foreground sm:text-base">{date}</p>
-            </div>
-            {animes.length > 0 ? (
-              renderAnimeGrid(animes)
-            ) : (
-              <div className="flex h-16 items-center justify-center rounded-lg border border-dashed border-muted-foreground/30 bg-muted/20 sm:h-40 sm:border-2">
-                <p className="px-3 text-center text-sm text-muted-foreground">{t('noReleases')}</p>
-              </div>
-            )}
-          </section>
-        ))}
 
-        {/* Catching Up Section - Always last */}
-        <section>
-          <div className="mb-3 sm:mb-6">
-            <h2 className="text-xl font-bold font-headline tracking-tight sm:text-3xl">{t('catchingUp')}</h2>
-          </div>
-          {catchingUpAnime.length > 0 ? (
-            renderAnimeGrid(catchingUpAnime)
-          ) : (
-            <div className="flex h-16 items-center justify-center rounded-lg border border-dashed border-muted-foreground/30 bg-muted/20 sm:h-40 sm:border-2">
-              <p className="px-3 text-center text-sm text-muted-foreground">{t('noCatchingUp')}</p>
-            </div>
+      {/* 8-кнопочная полоса DateRail (Неделя + 7 дней) */}
+      <div className="mb-5 grid grid-cols-4 gap-1.5 lg:grid-cols-8 lg:gap-2">
+        <button
+          type="button"
+          aria-pressed={selectedDate === -1}
+          onClick={() => setSelectedDate(-1)}
+          className={cn(
+            'flex min-h-[56px] min-w-0 items-center justify-center gap-2 rounded-[var(--radius-control)] border px-2 text-xs font-bold transition-colors sm:text-sm',
+            selectedDate === -1
+              ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
+              : 'border-border bg-card text-muted-foreground hover:border-[var(--iris)]/50 hover:text-foreground',
           )}
-        </section>
+        >
+          <span className="truncate">{locale === 'ru' ? 'Неделя' : 'Week'}</span>
+          <b className="text-base font-extrabold text-foreground">{allWeekItems.length}</b>
+        </button>
+
+        {filteredByDay.map((entry, idx) => {
+          const active = selectedDate === idx;
+          const shortDay = entry.day.slice(0, 2);
+          const dayNum = entry.date.match(/\d+/)?.[0] ?? '';
+          return (
+            <button
+              key={entry.day}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setSelectedDate(idx)}
+              className={cn(
+                'flex min-h-[56px] min-w-0 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border px-1.5 text-xs font-bold transition-colors sm:text-sm',
+                active
+                  ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
+                  : 'border-border bg-card text-muted-foreground hover:border-[var(--iris)]/50 hover:text-foreground',
+              )}
+            >
+              <span>{shortDay}</span>
+              <b className="text-base font-extrabold text-foreground">{dayNum}</b>
+              <i className="min-w-5 rounded-[var(--radius-label)] bg-muted px-1 py-0.5 text-center text-[11px] not-italic">
+                {entry.animes.length}
+              </i>
+            </button>
+          );
+        })}
       </div>
+
+      {/* Заголовок выбранного дня + кнопка «Догнать · N» */}
+      <div className="mb-4 flex flex-wrap items-center gap-2.5">
+        <h2 className="text-xl font-extrabold tracking-tight">{activeSectionTitle}</h2>
+        <span className="rounded-[var(--radius-label)] bg-card px-2 py-0.5 text-xs font-bold text-muted-foreground">
+          {activeItems.length}
+        </span>
+
+        <button
+          type="button"
+          aria-pressed={selectedDate === -2}
+          onClick={() => setSelectedDate(selectedDate === -2 ? -1 : -2)}
+          className={cn(
+            'ml-auto inline-flex min-h-10 items-center rounded-[var(--radius-control)] px-3 text-xs font-extrabold transition-colors sm:text-sm',
+            selectedDate === -2
+              ? 'bg-accent text-[var(--iris)]'
+              : 'text-[var(--iris)] hover:bg-accent/60',
+          )}
+        >
+          {selectedDate === -2
+            ? locale === 'ru'
+              ? 'Все выходы'
+              : 'All releases'
+            : `${locale === 'ru' ? 'Догнать' : 'Catch up'} · ${filteredCatchingUp.length}`}
+        </button>
+      </div>
+
+      {renderCards(activeItems)}
+
+      {detailAnime ? (
+        <AnimeDetailModal
+          anime={detailAnime}
+          open={Boolean(detailAnime)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDetailAnime(null);
+          }}
+          onEpisodesUpdate={(watchedEpisodes) => {
+            setAnimeList((prev) =>
+              prev.map((item) =>
+                Number(item.id) === detailAnime.id
+                  ? { ...item, watched_episodes: watchedEpisodes }
+                  : item,
+              ),
+            );
+            setDetailAnime((prev) => (prev ? { ...prev, watchedEpisodes } : prev));
+          }}
+          onRemoved={() => {
+            setAnimeList((prev) => prev.filter((item) => Number(item.id) !== detailAnime.id));
+            setDetailAnime(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

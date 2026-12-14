@@ -1,53 +1,45 @@
-"use client";
+'use client';
 
-import Image from "next/image";
+import React from 'react';
+import { parseISO } from 'date-fns';
 import {
-  AlertCircle,
-  Bookmark,
   CalendarDays,
-  Clapperboard,
-  Clock,
+  Check,
+  CheckCircle2,
+  ChevronDown,
   Heart,
-  NotebookText,
+  Minus,
+  Plus,
+  RefreshCw,
   Star,
   Trash2,
-  Tv,
-  Plus,
-  Minus,
-  RotateCcw,
-} from "lucide-react";
-import React from "react";
-import { parseISO } from "date-fns";
-import { useLocale, useTranslations } from "next-intl";
+} from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 
-import type { Anime } from "@/lib/types";
-import { resolveAiredEpisodesCount } from "@/lib/anime-episodes";
-import { formatNextEpisodeShort, formatZonedTime, zonedDateKey } from "@/lib/timezone";
-import { AnimeEpisodeProgressBar } from "@/components/anime-episode-progress";
-import { MediaArtwork, useCleanBackdrop } from "@/components/shared";
-import { useAuth } from "@/contexts/auth-context";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+  EpisodeProgressMeter,
+  MediaDetailDialog,
+  SourceChip,
+  useCleanBackdrop,
+} from '@/components/shared';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { Separator } from "./ui/separator";
-import { Textarea } from "./ui/textarea";
-import { Slider } from "./ui/slider";
-import { ProviderServiceLinks, ServiceSourceBadge } from "@/components/provider-service-links";
-import { useToast } from "@/hooks/use-toast";
+} from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
+import { Textarea } from '@/components/ui/textarea';
+import { useAuth } from '@/contexts/auth-context';
+import { useToast } from '@/hooks/use-toast';
+import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
+import { formatNextEpisodeShort, formatZonedTime, zonedDateKey } from '@/lib/timezone';
+import type { Anime } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 interface AnimeDetailModalProps {
   anime: Anime;
@@ -91,15 +83,21 @@ export function AnimeDetailModal({
   const locale = useLocale();
   const { user } = useAuth();
   const { toast } = useToast();
+
   const [isFavorite, setIsFavorite] = React.useState(Boolean(anime.isFavorite));
   const [watchStatus, setWatchStatus] = React.useState<string>(anime.watchStatus);
   const [personalRating, setPersonalRating] = React.useState([anime.personalRating || 0]);
   const [watchedEpisodes, setWatchedEpisodes] = React.useState(anime.watchedEpisodes);
+  const [manualEpisodeInput, setManualEpisodeInput] = React.useState(String(anime.watchedEpisodes));
   const [notes, setNotes] = React.useState(anime.userNotes || '');
   const [isUpdating, setIsUpdating] = React.useState(false);
   const [outOfSync, setOutOfSync] = React.useState(Boolean(anime.outOfSync));
-  const [syncState, setSyncState] = React.useState(anime.syncState || (anime.outOfSync ? 'failed' : 'synced'));
+  const [syncState, setSyncState] = React.useState(
+    anime.syncState || (anime.outOfSync ? 'failed' : 'synced'),
+  );
   const [internalOpen, setInternalOpen] = React.useState(false);
+  const [nowTick, setNowTick] = React.useState(() => Date.now());
+
   const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
   const setOpen = React.useCallback(
     (next: boolean) => {
@@ -110,15 +108,28 @@ export function AnimeDetailModal({
     },
     [controlledOpen, onOpenChange],
   );
+
+  React.useEffect(() => {
+    setWatchedEpisodes(anime.watchedEpisodes);
+    setManualEpisodeInput(String(anime.watchedEpisodes));
+    setWatchStatus(anime.watchStatus);
+    setPersonalRating([anime.personalRating || 0]);
+    setNotes(anime.userNotes || '');
+    setIsFavorite(Boolean(anime.isFavorite));
+    setOutOfSync(Boolean(anime.outOfSync));
+    setSyncState(anime.syncState || (anime.outOfSync ? 'failed' : 'synced'));
+  }, [anime]);
+
   const cleanBackdrop = useCleanBackdrop({
     enabled: open,
     mediaType: 'tv',
     title: anime.titleRomaji || anime.titleRussian,
     year: anime.releaseYear || null,
   });
-  const [nowTick, setNowTick] = React.useState(() => Date.now());
+
   const primaryTitle = anime.titleRussian || anime.titleRomaji;
-  const secondaryTitle = anime.titleRomaji && anime.titleRomaji !== primaryTitle ? anime.titleRomaji : null;
+  const secondaryTitle =
+    anime.titleRomaji && anime.titleRomaji !== primaryTitle ? anime.titleRomaji : null;
   const animeStatusKey = getAnimeStatusKey(anime.status);
   const airedEpisodes = resolveAiredEpisodesCount(anime);
   const timeZone = user?.settings?.timezone;
@@ -136,20 +147,18 @@ export function AnimeDetailModal({
     return () => window.clearInterval(id);
   }, [nextEpisodeAt, open]);
 
-  // Use lowercase with underscores to match API values from Shikimori
   const statuses = ['watching', 'planned', 'completed', 'on_hold', 'dropped', 'rewatching'];
-  const syncBadgeLabel =
+  const isSynced = syncState === 'synced' && !outOfSync;
+  const syncLabel =
     syncState === 'pending' || syncState === 'processing'
       ? tAnimeCard('syncPending')
-      : syncState === 'failed'
+      : syncState === 'failed' || outOfSync
         ? tAnimeCard('syncFailed')
         : syncState === 'local_only'
           ? tAnimeCard('syncLocalOnly')
-          : null;
-  const showPrimaryUnavailable =
-    Boolean(anime.sourceService) &&
-    anime.sourceService !== 'shikimori' &&
-    Boolean(anime.serviceLinks?.some((link) => link.service === 'shikimori'));
+          : locale === 'ru'
+            ? 'Синхронизировано'
+            : 'Synced';
 
   React.useEffect(() => {
     if (!anime.userRateId || (syncState !== 'pending' && syncState !== 'processing')) {
@@ -161,14 +170,11 @@ export function AnimeDetailModal({
         const response = await fetch(`/api/user/library/${anime.userRateId}`, {
           cache: 'no-store',
         });
-
-        if (!response.ok) {
-          return;
-        }
-
+        if (!response.ok) return;
         const result = await response.json();
         if (result.entry) {
           setWatchedEpisodes(result.entry.watched_episodes);
+          setManualEpisodeInput(String(result.entry.watched_episodes));
           setWatchStatus(result.entry.watch_status);
           setPersonalRating([result.entry.personal_rating || 0]);
           setNotes(result.entry.user_notes || '');
@@ -178,7 +184,7 @@ export function AnimeDetailModal({
           onEpisodesUpdate?.(result.entry.watched_episodes);
         }
       } catch {
-        // Best-effort polling; leave last known state.
+        // best-effort polling
       }
     }, 3000);
 
@@ -187,31 +193,25 @@ export function AnimeDetailModal({
 
   const patchEntry = async (payload: Record<string, unknown>) => {
     if (!anime.userRateId || isUpdating) return;
-
     setIsUpdating(true);
     try {
       const response = await fetch(`/api/user/library/${anime.userRateId}`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-
-      if (response.ok) {
-        const result = await response.json();
-        if (result.entry) {
-          setWatchedEpisodes(result.entry.watched_episodes);
-          setWatchStatus(result.entry.watch_status);
-          setPersonalRating([result.entry.personal_rating || 0]);
-          setNotes(result.entry.user_notes || '');
-          setIsFavorite(Boolean(result.entry.is_favorite));
-          setOutOfSync(Boolean(result.entry.out_of_sync));
-          setSyncState(result.entry.sync_state || 'pending');
-          onEpisodesUpdate?.(result.entry.watched_episodes);
-        }
-      } else {
-        throw new Error('Failed to update entry');
+      if (!response.ok) throw new Error('Failed to update entry');
+      const result = await response.json();
+      if (result.entry) {
+        setWatchedEpisodes(result.entry.watched_episodes);
+        setManualEpisodeInput(String(result.entry.watched_episodes));
+        setWatchStatus(result.entry.watch_status);
+        setPersonalRating([result.entry.personal_rating || 0]);
+        setNotes(result.entry.user_notes || '');
+        setIsFavorite(Boolean(result.entry.is_favorite));
+        setOutOfSync(Boolean(result.entry.out_of_sync));
+        setSyncState(result.entry.sync_state || 'pending');
+        onEpisodesUpdate?.(result.entry.watched_episodes);
       }
     } catch (error) {
       toast({
@@ -225,69 +225,29 @@ export function AnimeDetailModal({
   };
 
   const updateEpisodes = async (newValue: number) => {
-    await patchEntry({ watchedEpisodes: newValue });
-  };
-
-  const incrementEpisode = () => {
-    const maxEpisodes = anime.totalEpisodes > 0 ? anime.totalEpisodes : 9999;
-    if (watchedEpisodes < maxEpisodes) {
-      updateEpisodes(watchedEpisodes + 1);
-    }
-  };
-
-  const decrementEpisode = () => {
-    if (watchedEpisodes > 0) {
-      updateEpisodes(watchedEpisodes - 1);
-    }
-  };
-
-  const updateStatus = async (newStatus: string) => {
-    await patchEntry({ watchStatus: newStatus });
-  };
-
-  const handleStatusChange = (newStatus: string) => {
-    setWatchStatus(newStatus);
-    updateStatus(newStatus);
-  };
-
-  const handleFavoriteToggle = async () => {
-    const nextValue = !isFavorite;
-    setIsFavorite(nextValue);
-    await patchEntry({ isFavorite: nextValue });
-  };
-
-  const handleRatingCommit = async (value: number[]) => {
-    setPersonalRating(value);
-    await patchEntry({ personalRating: value[0] });
-  };
-
-  const handleNotesBlur = async () => {
-    await patchEntry({ notes });
+    const clamped = Math.max(
+      0,
+      anime.totalEpisodes > 0 ? Math.min(anime.totalEpisodes, newValue) : newValue,
+    );
+    await patchEntry({ watchedEpisodes: clamped });
   };
 
   const retrySync = async () => {
     if (!anime.userRateId || isUpdating) return;
-
     setIsUpdating(true);
     try {
       const response = await fetch(`/api/user/library/${anime.userRateId}`, {
-        method: 'POST',
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ retrySync: true }),
       });
-
-      if (!response.ok) {
-        throw new Error('Failed to retry sync');
-      }
-
+      if (!response.ok) throw new Error('Failed to retry sync');
       const result = await response.json();
       if (result.entry) {
         setOutOfSync(Boolean(result.entry.out_of_sync));
         setSyncState(result.entry.sync_state || 'pending');
       }
-
-      toast({
-        title: tAnimeCard('syncQueued'),
-        description: tAnimeCard('syncQueuedDescription'),
-      });
+      toast({ title: tAnimeCard('syncRetried') });
     } catch (error) {
       toast({
         variant: 'destructive',
@@ -308,14 +268,8 @@ export function AnimeDetailModal({
       const response = await fetch(`/api/user/library/${anime.userRateId}`, {
         method: 'DELETE',
       });
-
-      if (!response.ok) {
-        throw new Error('Failed to remove entry');
-      }
-
-      toast({
-        title: tAnimeCard('removeSuccess'),
-      });
+      if (!response.ok) throw new Error('Failed to remove entry');
+      toast({ title: tAnimeCard('removeSuccess') });
       setOpen(false);
       onRemoved?.();
     } catch (error) {
@@ -329,238 +283,368 @@ export function AnimeDetailModal({
     }
   };
 
+  const serviceLabel = (service: string) => {
+    if (service === 'shikimori') return 'Shikimori';
+    if (service === 'anilist') return 'AniList';
+    if (service === 'myanimelist') return 'MyAnimeList';
+    return service;
+  };
+
+  const unwatched = airedEpisodes != null ? Math.max(0, airedEpisodes - watchedEpisodes) : 0;
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <>
       {children ? (
-        <DialogTrigger asChild onClick={(e) => e.stopPropagation()}>{children}</DialogTrigger>
+        <span
+          role="presentation"
+          className="contents"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(true);
+          }}
+        >
+          {children}
+        </span>
       ) : null}
-      <DialogContent className="max-w-4xl p-0 max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-[var(--radius-dialog)]">
-        <DialogHeader className="relative h-64 md:h-80 overflow-hidden rounded-t-lg p-0">
-          {cleanBackdrop ? (
-            <MediaArtwork
-              posterUrl={anime.coverImage}
-              backdropUrl={cleanBackdrop}
-              preferWide
-              alt={primaryTitle}
-              className="absolute inset-0 h-full w-full"
-            />
-          ) : null}
-          <div className="absolute inset-0 pointer-events-none">
-            <Image
-              src={anime.coverImage}
-              alt={`Cover for ${primaryTitle}`}
-              fill
-              className="object-cover object-top"
-              data-ai-hint="anime landscape"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
-          </div>
-          <div className="relative z-0 flex h-full flex-col justify-end p-6 pointer-events-none">
-            <div className="mb-2 pointer-events-auto w-fit">
-              <ServiceSourceBadge
-                service={anime.sourceService}
-                className="border-0 bg-black/50 text-white backdrop-blur-sm"
-              />
-            </div>
-            <DialogTitle className="text-3xl font-bold font-headline text-foreground">
-              {primaryTitle}
-            </DialogTitle>
-            {secondaryTitle && (
-              <DialogDescription className="text-lg text-muted-foreground">
-                {secondaryTitle}
-              </DialogDescription>
-            )}
-          </div>
-        </DialogHeader>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-6 max-h-[70vh] overflow-y-auto">
-          <div className="md:col-span-2 space-y-6">
-            <div>
-              <h3 className="font-semibold text-lg mb-2 font-headline">{t('synopsis')}</h3>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                {anime.fullSynopsis}
+
+      <MediaDetailDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={primaryTitle}
+        originalTitle={secondaryTitle}
+        posterUrl={anime.coverImage}
+        backdropUrl={cleanBackdrop}
+        kind="anime"
+        rating={anime.rating}
+        badges={[
+          locale === 'ru' ? 'Аниме' : 'Anime',
+          anime.sourceService ? serviceLabel(anime.sourceService) : '',
+        ]}
+        tags={[
+          anime.releaseYear || null,
+          t(`AnimeStatus.${animeStatusKey}`),
+          anime.genres?.[0]?.name || null,
+          anime.studio?.name || null,
+        ]}
+        leftColumn={
+          <>
+            {nextEpisodeAt ? (
+              <div className="flex items-center gap-3.5 rounded-[var(--radius-panel)] border border-[var(--iris)]/25 bg-[linear-gradient(115deg,rgba(149,114,250,0.16),rgba(125,131,253,0.04))] px-4 py-3.5">
+                <CalendarDays className="h-6 w-6 shrink-0 text-[var(--iris)]" aria-hidden />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[var(--iris)]">
+                    {t('nextEpisode')}
+                    {nextEpisodeShort ? ` · ${nextEpisodeShort}` : ''}
+                  </div>
+                  <div className="text-base font-extrabold text-foreground">
+                    {airedEpisodes != null
+                      ? `${locale === 'ru' ? 'Серия' : 'Episode'} ${airedEpisodes + 1}`
+                      : nextEpisodeShort || t('nextEpisode')}
+                  </div>
+                  {nextEpisodeAbsolute ? (
+                    <div className="text-xs text-muted-foreground">{nextEpisodeAbsolute}</div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            <section className="space-y-2">
+              <h3 className="text-sm font-extrabold tracking-tight">{t('synopsis')}</h3>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                {anime.fullSynopsis || anime.shortDescription || '—'}
               </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {anime.genres.map((genre) => (
-                <Badge key={genre.id} variant="outline">
-                  {genre.name}
-                </Badge>
-              ))}
-            </div>
-            {anime.serviceLinks && anime.serviceLinks.length > 0 && (
-              <div className="space-y-2">
-                <h3 className="font-semibold text-lg font-headline">{t('onServices')}</h3>
-                <ProviderServiceLinks links={anime.serviceLinks} />
-              </div>
-            )}
-          </div>
-          <div className="space-y-6">
-            <div className="rounded-lg border bg-card text-card-foreground p-4 space-y-4">
-              <div className="flex items-center">
-                <Bookmark className="h-4 w-4 mr-3 text-primary" />
-                <Select value={watchStatus} onValueChange={handleStatusChange} disabled={isUpdating}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder={t('setStatus')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {statuses.map(status => (
-                      <SelectItem key={status} value={status}>{tAnimeCard(`watchStatus.${status}`)}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button variant="ghost" size="icon" className="ml-2" onClick={handleFavoriteToggle}>
-                  <Heart className={`h-5 w-5 ${isFavorite ? 'text-red-500 fill-current' : 'text-muted-foreground'}`} />
-                </Button>
-              </div>
-              <Separator />
-              <div className="space-y-3">
-                {syncBadgeLabel && (
-                  <div className="flex flex-col gap-2 rounded-md border border-dashed p-2 text-sm sm:flex-row sm:items-center">
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <AlertCircle className="h-4 w-4 shrink-0 text-primary" />
-                      <span className="min-w-0 break-words">{syncBadgeLabel}</span>
-                    </div>
-                    {outOfSync && syncState !== 'pending' && syncState !== 'processing' && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={retrySync}
-                        disabled={isUpdating}
-                        className="w-full shrink-0 sm:w-auto"
-                      >
-                        <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                        {tAnimeCard('retrySync')}
-                      </Button>
-                    )}
-                  </div>
-                )}
-                {showPrimaryUnavailable && (
-                  <div className="rounded-md border border-dashed border-amber-500/40 p-2 text-sm text-amber-700 dark:text-amber-400">
-                    {tAnimeCard('primaryUnavailable')}
-                  </div>
-                )}
-                 <div className="flex items-center text-sm">
-                  <Star className="h-4 w-4 mr-3 text-primary" />
-                  <span className="text-muted-foreground flex-1">{t('rating')}:</span>
-                  <span className="font-semibold">{anime.rating} / 10</span>
-                </div>
-                <div className="flex items-center text-sm">
-                  <Tv className="h-4 w-4 mr-3 text-primary" />
-                  <span className="text-muted-foreground flex-1">{t('status')}:</span>
-                  <Badge variant={animeStatusKey === 'ongoing' || animeStatusKey === 'currently_airing' ? 'default' : 'secondary'}>
-                    {t(animeStatusKey)}
-                  </Badge>
-                </div>
-                {airedEpisodes != null && (
-                  <div className="flex items-center text-sm">
-                    <Tv className="h-4 w-4 mr-3 text-sky-500" />
-                    <span className="text-muted-foreground flex-1">{t('episodesAired')}:</span>
-                    <span className="font-semibold">
-                      {anime.totalEpisodes > 0
-                        ? `${airedEpisodes} / ${anime.totalEpisodes}`
-                        : airedEpisodes}
-                    </span>
-                  </div>
-                )}
-                 <div className="flex items-center text-sm">
-                  <Clapperboard className="h-4 w-4 mr-3 text-primary" />
-                  <span className="text-muted-foreground flex-1">{t('studio')}:</span>
-                  <span className="font-semibold">{anime.studio.name}</span>
-                </div>
-                <div className="flex items-center text-sm">
-                  <CalendarDays className="h-4 w-4 mr-3 text-primary" />
-                  <span className="text-muted-foreground flex-1">{t('year')}:</span>
-                  <span className="font-semibold">{anime.releaseYear}</span>
-                </div>
-                {nextEpisodeShort && (
-                  <div className="flex items-start text-sm">
-                    <Clock className="mt-0.5 h-4 w-4 mr-3 shrink-0 text-primary" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-muted-foreground">{t('nextEpisode')}</div>
-                      <div className="font-semibold">{tAnimeCard('nextEp', { time: nextEpisodeShort })}</div>
-                      {nextEpisodeAbsolute && (
-                        <div className="text-xs text-muted-foreground">{nextEpisodeAbsolute}</div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-            
-             <div className="rounded-lg border bg-card text-card-foreground p-4 space-y-4">
-                <h4 className="font-semibold flex items-center">
-                    <Star className="h-4 w-4 mr-2 text-primary"/> {t('yourRating')}: <span className="ml-auto font-bold">{personalRating[0]}/10</span>
-                </h4>
-                <Slider value={personalRating} max={10} step={1} onValueChange={setPersonalRating} onValueCommit={handleRatingCommit}/>
-             </div>
+            </section>
 
-            {anime.userRateId && (
-              <div className="rounded-lg border bg-card text-card-foreground p-4 space-y-3">
-                <h4 className="font-semibold flex items-center justify-between">
-                  <span className="flex items-center">
-                    <Tv className="h-4 w-4 mr-2 text-primary"/> {t('episodes')}
-                  </span>
-                  <span className="font-bold">{watchedEpisodes} / {anime.totalEpisodes > 0 ? anime.totalEpisodes : '?'}</span>
-                </h4>
-                <AnimeEpisodeProgressBar
-                  watchedEpisodes={watchedEpisodes}
-                  totalEpisodes={anime.totalEpisodes}
-                  episodesAired={anime.episodesAired}
-                  status={anime.status}
-                  variant="detailed"
-                />
-                <div className="flex items-center justify-center gap-3">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    onClick={decrementEpisode}
-                    disabled={isUpdating || watchedEpisodes === 0}
-                  >
-                    <Minus className="h-4 w-4" />
-                  </Button>
-                  <div className="text-2xl font-bold min-w-[60px] text-center">
-                    {watchedEpisodes}
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    onClick={incrementEpisode}
-                    disabled={isUpdating || (anime.totalEpisodes > 0 && watchedEpisodes >= anime.totalEpisodes)}
-                  >
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </div>
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+              <div className="border-t border-border pt-2.5">
+                <dt className="text-xs text-muted-foreground">{t('studio')}</dt>
+                <dd className="mt-0.5 font-bold">{anime.studio?.name || '—'}</dd>
               </div>
-            )}
+              <div className="border-t border-border pt-2.5">
+                <dt className="text-xs text-muted-foreground">{t('status')}</dt>
+                <dd className="mt-0.5 font-bold">{t(`AnimeStatus.${animeStatusKey}`)}</dd>
+              </div>
+              <div className="border-t border-border pt-2.5">
+                <dt className="text-xs text-muted-foreground">{t('rating')}</dt>
+                <dd className="mt-0.5 font-bold">
+                  {anime.rating > 0 ? `${anime.rating.toFixed(1)} / 10` : '—'}
+                </dd>
+              </div>
+              <div className="border-t border-border pt-2.5">
+                <dt className="text-xs text-muted-foreground">{t('year')}</dt>
+                <dd className="mt-0.5 font-bold">{anime.releaseYear || '—'}</dd>
+              </div>
+            </dl>
 
-            <div className="rounded-lg border bg-card text-card-foreground p-4 space-y-2">
-                <h4 className="font-semibold flex items-center">
-                    <NotebookText className="h-4 w-4 mr-2 text-primary"/> {t('notes')}
-                </h4>
-                <Textarea
-                  placeholder={t('notesPlaceholder')}
-                  value={notes}
-                  onChange={(event) => setNotes(event.target.value)}
-                  onBlur={handleNotesBlur}
-                  className="min-h-[100px]"
-                />
-            </div>
-
-            {anime.userRateId && (
-              <Button
-                variant="outline"
-                className="w-full text-destructive hover:text-destructive"
-                onClick={removeFromList}
+            {anime.serviceLinks && anime.serviceLinks.length > 0 ? (
+              <section className="space-y-2">
+                <h3 className="text-sm font-extrabold tracking-tight">
+                  {locale === 'ru' ? 'На сервисах' : 'External links'}
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {anime.serviceLinks.map((link) => (
+                    <SourceChip
+                      key={`${link.service}-${link.externalAnimeId}`}
+                      href={link.url}
+                      label={serviceLabel(link.service)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ) : null}
+          </>
+        }
+        rightColumn={
+          <>
+            <div className="space-y-2">
+              <Label htmlFor={`status-${anime.id}`} className="text-xs font-bold">
+                {t('watchStatus')}
+              </Label>
+              <Select
+                value={watchStatus}
+                onValueChange={(next) => {
+                  setWatchStatus(next);
+                  void patchEntry({ watchStatus: next });
+                }}
                 disabled={isUpdating}
               >
-                <Trash2 className="mr-2 h-4 w-4" />
-                {tAnimeCard('removeFromList')}
-              </Button>
-            )}
+                <SelectTrigger id={`status-${anime.id}`} className="min-h-11 bg-background">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {statuses.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {t(`Status.${s}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+            <div
+              className={cn(
+                'flex items-center gap-2 text-xs font-semibold',
+                isSynced ? 'text-[var(--mint)]' : 'text-muted-foreground',
+              )}
+            >
+              {isSynced ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+              ) : (
+                <RefreshCw className="h-4 w-4 shrink-0" aria-hidden />
+              )}
+              <span>{syncLabel}</span>
+              {!isSynced && anime.userRateId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isUpdating}
+                  onClick={() => void retrySync()}
+                  className="ml-auto h-8 px-2 text-xs font-bold text-[var(--iris)]"
+                >
+                  {locale === 'ru' ? 'Повторить' : 'Retry'}
+                </Button>
+              ) : null}
+            </div>
+
+            {/* Прогресс и раскрывающийся выбор серии */}
+            <div className="space-y-2 border-t border-border pt-3">
+              <div className="flex items-center justify-between text-sm font-extrabold">
+                <span>{t('episodes')}</span>
+                <span>
+                  {watchedEpisodes} / {anime.totalEpisodes || '?'}
+                </span>
+              </div>
+              <EpisodeProgressMeter
+                watchedEpisodes={watchedEpisodes}
+                totalEpisodes={anime.totalEpisodes}
+                episodesAired={airedEpisodes}
+                status={anime.status}
+                heightClassName="h-[6px]"
+              />
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>
+                  {airedEpisodes != null
+                    ? `${locale === 'ru' ? 'Вышло' : 'Aired'} ${airedEpisodes}${anime.totalEpisodes ? ` / ${anime.totalEpisodes}` : ''}`
+                    : `${anime.totalEpisodes || '?'} ${locale === 'ru' ? 'эп.' : 'ep.'}`}
+                </span>
+                <strong className="text-[var(--mint)]">
+                  {unwatched > 0
+                    ? `${locale === 'ru' ? 'Доступно' : 'Available'} ${unwatched}`
+                    : locale === 'ru'
+                      ? 'Догнано'
+                      : 'Caught up'}
+                </strong>
+              </div>
+
+              {anime.totalEpisodes > 0 ? (
+                <details className="group border-y border-border py-1">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-bold text-[var(--iris)]">
+                    <span>{locale === 'ru' ? 'Выбрать серию' : 'Pick episode'}</span>
+                    <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+                  </summary>
+                  {anime.totalEpisodes <= 26 ? (
+                    <div className="grid grid-cols-6 gap-1.5 pb-3 pt-1">
+                      {Array.from({ length: anime.totalEpisodes }, (_, idx) => {
+                        const ep = idx + 1;
+                        const watched = idx < watchedEpisodes;
+                        return (
+                          <button
+                            key={ep}
+                            type="button"
+                            disabled={isUpdating}
+                            onClick={() => void updateEpisodes(ep === watchedEpisodes ? ep - 1 : ep)}
+                            className={cn(
+                              'min-h-10 rounded-[var(--radius-control)] text-xs font-extrabold transition-colors',
+                              watched
+                                ? 'bg-[#225048] text-[#a6f6dd]'
+                                : 'bg-muted text-foreground hover:bg-accent',
+                            )}
+                          >
+                            {ep}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 pb-3 pt-1">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={anime.totalEpisodes}
+                        value={manualEpisodeInput}
+                        onChange={(e) => setManualEpisodeInput(e.target.value)}
+                        className="min-h-11 bg-background"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={isUpdating}
+                        onClick={() => {
+                          const parsed = Number.parseInt(manualEpisodeInput, 10);
+                          if (Number.isFinite(parsed)) void updateEpisodes(parsed);
+                        }}
+                        className="min-h-11 font-bold"
+                      >
+                        {locale === 'ru' ? 'Применить' : 'Apply'}
+                      </Button>
+                    </div>
+                  )}
+                </details>
+              ) : null}
+            </div>
+
+            {/* Ваша оценка */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="inline-flex items-center gap-1.5">
+                  <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden />
+                  {t('yourRating')}
+                </span>
+                <span className="text-[var(--iris)]">{personalRating[0]} / 10</span>
+              </div>
+              <Slider
+                value={personalRating}
+                max={10}
+                step={1}
+                disabled={isUpdating}
+                onValueChange={setPersonalRating}
+                onValueCommit={(val) => {
+                  setPersonalRating(val);
+                  void patchEntry({ personalRating: val[0] });
+                }}
+              />
+            </div>
+
+            {/* Заметки */}
+            <div className="space-y-1.5">
+              <Label htmlFor={`notes-${anime.id}`} className="text-xs font-bold">
+                {t('notes')}
+              </Label>
+              <Textarea
+                id={`notes-${anime.id}`}
+                rows={2}
+                value={notes}
+                disabled={isUpdating}
+                onChange={(e) => setNotes(e.target.value)}
+                onBlur={() => void patchEntry({ notes })}
+                placeholder={t('notesPlaceholder')}
+                className="bg-background text-sm"
+              />
+            </div>
+          </>
+        }
+        footer={
+          <>
+            {anime.userRateId ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={isUpdating}
+                onClick={() => void removeFromList()}
+                className="mr-auto min-h-11 gap-1.5 text-destructive hover:bg-destructive/15 hover:text-destructive"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span className="hidden sm:inline">{tAnimeCard('removeFromList')}</span>
+              </Button>
+            ) : null}
+
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isUpdating}
+              onClick={() => {
+                const next = !isFavorite;
+                setIsFavorite(next);
+                void patchEntry({ isFavorite: next });
+              }}
+              aria-pressed={isFavorite}
+              aria-label={t('favorite')}
+              className="h-11 w-11 p-0"
+            >
+              <Heart
+                className={cn('h-5 w-5', isFavorite && 'fill-rose-500 text-rose-500')}
+                aria-hidden
+              />
+            </Button>
+
+            <div className="inline-flex items-center rounded-[var(--radius-control)] border border-border bg-background">
+              <button
+                type="button"
+                disabled={isUpdating || watchedEpisodes <= 0}
+                onClick={() => void updateEpisodes(watchedEpisodes - 1)}
+                aria-label={locale === 'ru' ? 'На серию меньше' : 'Decrease episode'}
+                className="inline-flex h-11 w-11 items-center justify-center text-[var(--iris)] disabled:opacity-35"
+              >
+                <Minus className="h-4 w-4" />
+              </button>
+              <b className="min-w-8 text-center text-sm font-extrabold" aria-live="polite">
+                {watchedEpisodes}
+              </b>
+              <button
+                type="button"
+                disabled={
+                  isUpdating || (anime.totalEpisodes > 0 && watchedEpisodes >= anime.totalEpisodes)
+                }
+                onClick={() => void updateEpisodes(watchedEpisodes + 1)}
+                aria-label={locale === 'ru' ? 'На серию больше' : 'Increase episode'}
+                className="inline-flex h-11 w-11 items-center justify-center text-[var(--iris)] disabled:opacity-35"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+
+            <Button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="min-h-11 gap-1.5 font-extrabold"
+            >
+              <Check className="h-4 w-4" />
+              <span>{locale === 'ru' ? 'Готово' : 'Done'}</span>
+            </Button>
+          </>
+        }
+      />
+    </>
   );
 }
