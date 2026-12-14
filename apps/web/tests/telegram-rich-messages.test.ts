@@ -6,7 +6,10 @@ import {
   signDownloadToken,
   verifyDownloadToken,
 } from '@/lib/integrations/telegram/download-token';
-import { buildTorrentRichMessagePayload } from '@/lib/integrations/telegram/rich-message';
+import {
+  buildTorrentRichMessagePayload,
+  formatStyledTorrentFallbackHtml,
+} from '@/lib/integrations/telegram/rich-message';
 
 test('signDownloadToken and verifyDownloadToken protect Prowlarr URLs and enforce expiration', () => {
   const prowlarrUrl = 'http://prowlarr:9696/1/download?apikey=SUPER_SECRET_KEY&link=abc';
@@ -56,4 +59,28 @@ test('buildTorrentRichMessagePayload produces structured Rich Message blocks wit
   assert.equal(cta?.style, 'success');
   assert.ok(cta?.url?.startsWith('https://anisync.ru/api/torrents/dl/'));
   assert.ok(!cta?.url?.includes('SECRET'));
+});
+
+test('formatStyledTorrentFallbackHtml respects compact/standard/premium styles and showDescription', () => {
+  const base = {
+    title: 'Ведьмин лес',
+    originalTitle: 'Wildwood',
+    releaseTitle: 'Wildwood.2026.1080p.WEB-DL',
+    imdbId: 'tt1234567',
+    year: '2026',
+    genre: 'фэнтези',
+    rating: 8.3,
+    plot: 'История девочки Прю.',
+    quality: '1080p',
+    sizeBytes: 9.6 * 1024 ** 3,
+  };
+
+  const compact = formatStyledTorrentFallbackHtml({ ...base, style: 'compact', showDescription: false });
+  assert.ok(!compact.includes('История девочки Прю'));
+  assert.ok(compact.includes('Ведьмин лес'));
+
+  const premium = formatStyledTorrentFallbackHtml({ ...base, style: 'premium', showDescription: true });
+  assert.ok(premium.includes('NIGHTWATCHER'));
+  assert.ok(premium.includes('<blockquote expandable>'));
+  assert.ok(premium.includes('История девочки Прю'));
 });

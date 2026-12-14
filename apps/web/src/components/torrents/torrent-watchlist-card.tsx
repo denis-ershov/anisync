@@ -111,60 +111,58 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
 
   const actionsBar = (
     <div
-      className="torrent-actions flex w-full flex-wrap items-center gap-1.5"
+      className="torrent-actions flex w-full min-w-0 flex-nowrap items-center gap-1"
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="flex-1">
-        <TorrentPreferencesDialog item={item} />
-      </div>
+      <TorrentPreferencesDialog item={item} triggerVariant="card" />
       <Button
         type="button"
         variant="secondary"
         size="icon"
-        className="h-11 w-11 shrink-0"
+        className="h-9 w-9 shrink-0"
         disabled={busy}
         onClick={handleToggleEnabled}
         title={item.enabled ? t('card.pause') : t('card.resume')}
         aria-label={item.enabled ? t('card.pause') : t('card.resume')}
       >
         {toggleMutation.isPending ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
         ) : item.enabled ? (
-          <Pause className="h-4 w-4" />
+          <Pause className="h-3.5 w-3.5" />
         ) : (
-          <Play className="h-4 w-4" />
+          <Play className="h-3.5 w-3.5" />
         )}
       </Button>
       <Button
         type="button"
         variant="secondary"
         size="icon"
-        className="h-11 w-11 shrink-0"
+        className="h-9 w-9 shrink-0"
         disabled={busy}
         onClick={handleRefresh}
         title={t('card.refresh')}
         aria-label={t('card.refresh')}
       >
         {refreshMutation.isPending ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
         ) : (
-          <RefreshCw className="h-4 w-4" />
+          <RefreshCw className="h-3.5 w-3.5" />
         )}
       </Button>
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        className="h-11 w-11 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+        className="h-9 w-9 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
         disabled={busy}
         onClick={handleDelete}
         title={t('card.delete')}
         aria-label={t('card.delete')}
       >
         {deleteMutation.isPending ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
         ) : (
-          <Trash2 className="h-4 w-4" />
+          <Trash2 className="h-3.5 w-3.5" />
         )}
       </Button>
     </div>

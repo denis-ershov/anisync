@@ -400,10 +400,22 @@ function WeekContent() {
       });
     }
 
-    // Секция «Продолжить просмотр» — аниме в списке watching, где есть непросмотренные вышедшие серии
+    // Множество ключей тайтлов, уже попавших в текущую неделю
+    const weekKeys = new Set<string>();
+    for (const dayBucket of buckets) {
+      for (const ev of dayBucket) {
+        weekKeys.add(ev.key);
+      }
+    }
+
+    // Секция «Продолжить просмотр»:
+    // — аниме в статусе watching/rewatching с непросмотренными вышедшими сериями, НЕ входящие в неделю;
+    // — фильмы в статусе watching, НЕ входящие в неделю;
+    // — сериалы (со 2-го сезона и выше — 1-й сезон не выводим) в статусе watching, НЕ входящие в неделю.
     const queue: WeekEvent[] = [];
     for (const anime of animeList) {
       if (anime.watchStatus !== 'watching' && anime.watchStatus !== 'rewatching') continue;
+      if (weekKeys.has(`anime:${anime.id}`)) continue;
       const aired = resolveAiredEpisodesCount({
         episodesAired: anime.episodesAired ?? null,
         totalEpisodes: anime.totalEpisodes ?? 0,
@@ -435,18 +447,59 @@ function WeekContent() {
     }
 
     for (const rel of releaseList) {
-      if (rel.type !== 'show' || rel.status !== 'watching') continue;
-      const seen = rel.watchedEpisodes ?? 0;
-      const aired = rel.nextEpisodeNumber && (!rel.watchedSeason || rel.watchedSeason === rel.nextEpisodeSeason)
-        ? rel.nextEpisodeNumber - 1 : null;
-      if (aired !== null && seen >= aired) continue;
-      queue.push({
-        key: 'continue:' + rel.id, kind: 'show', dayOffset: 0,
-        title: locale === 'ru' && rel.titleRu ? rel.titleRu : rel.title,
-        originalTitle: rel.title, posterUrl: rel.posterPath ? TMDB_POSTER_BASE + rel.posterPath : null,
-        tmdbId: rel.tmdbId, rating: rel.rating, genre: rel.genre, studio: null, timeLabel: null,
-        eventLabel: '', watchedEpisodes: seen, totalEpisodes: 0, airedEpisodes: aired, release: rel,
-      });
+      if (rel.status !== 'watching') continue;
+      if (weekKeys.has(`release:${rel.type}:${rel.tmdbId}`)) continue;
+
+      if (rel.type === 'show') {
+        // Первые сезоны сериалов не выводим — невозможно надёжно проверить, просмотрены ли они
+        const effectiveSeason = rel.watchedSeason ?? rel.nextEpisodeSeason ?? 1;
+        if (effectiveSeason <= 1) continue;
+
+        const seen = rel.watchedEpisodes ?? 0;
+        const aired =
+          rel.nextEpisodeNumber && (!rel.watchedSeason || rel.watchedSeason === rel.nextEpisodeSeason)
+            ? rel.nextEpisodeNumber - 1
+            : null;
+        if (aired !== null && seen >= aired) continue;
+
+        queue.push({
+          key: `continue:show:${rel.id}`,
+          kind: 'show',
+          dayOffset: 0,
+          title: locale === 'ru' && rel.titleRu ? rel.titleRu : rel.title,
+          originalTitle: rel.title,
+          posterUrl: rel.posterPath ? `${TMDB_POSTER_BASE}${rel.posterPath}` : null,
+          tmdbId: rel.tmdbId,
+          rating: rel.rating,
+          genre: (locale === 'ru' && rel.genreRu ? rel.genreRu : rel.genre) ?? null,
+          studio: null,
+          timeLabel: null,
+          eventLabel: `S${effectiveSeason}`,
+          watchedEpisodes: seen,
+          totalEpisodes: 0,
+          airedEpisodes: aired,
+          release: rel,
+        });
+      } else if (rel.type === 'movie') {
+        queue.push({
+          key: `continue:movie:${rel.id}`,
+          kind: 'movie',
+          dayOffset: 0,
+          title: locale === 'ru' && rel.titleRu ? rel.titleRu : rel.title,
+          originalTitle: rel.title,
+          posterUrl: rel.posterPath ? `${TMDB_POSTER_BASE}${rel.posterPath}` : null,
+          tmdbId: rel.tmdbId,
+          rating: rel.rating,
+          genre: (locale === 'ru' && rel.genreRu ? rel.genreRu : rel.genre) ?? null,
+          studio: null,
+          timeLabel: null,
+          eventLabel: locale === 'ru' ? 'Фильм' : 'Movie',
+          watchedEpisodes: 0,
+          totalEpisodes: 0,
+          airedEpisodes: null,
+          release: rel,
+        });
+      }
     }
     return { eventsByDay: buckets, continueWatching: queue };
   }, [animeQuery.data, releasesQuery.data, today, intlLocale, locale, t]);
@@ -841,7 +894,7 @@ function WeekContent() {
                     tmdbId: ev.tmdbId,
                     title: ev.originalTitle || ev.title,
                     altTitle: ev.title,
-                    mediaType: 'tv',
+                    mediaType: ev.kind === 'movie' ? 'movie' : 'tv',
                     isAnime: Boolean(ev.anime),
                   }}
                   kind={ev.kind}
@@ -854,13 +907,37 @@ function WeekContent() {
                         <span>{ev.rating.toFixed(1)}</span>
                       </>
                     ) : (
-                      <span>{t('animeLabel')}</span>
+                      <span>
+                        {ev.kind === 'anime'
+                          ? t('animeLabel')
+                          : ev.kind === 'movie'
+                            ? locale === 'ru'
+                              ? 'Фильм'
+                              : 'Movie'
+                            : t('showLabel')}
+                      </span>
                     )
                   }
                   metaLine={
                     <>
-                      <span>{ev.studio || (ev.release ? 'S' + (ev.release.watchedSeason ?? ev.release.nextEpisodeSeason ?? 1) : t('animeLabel'))}</span>
-                      <span>{t('airedCount', { aired: ev.airedEpisodes ?? 0 })}</span>
+                      <span className="truncate">
+                        {ev.studio ||
+                          ev.genre ||
+                          (ev.kind === 'movie'
+                            ? locale === 'ru'
+                              ? 'Фильм'
+                              : 'Movie'
+                            : ev.kind === 'show'
+                              ? ev.eventLabel
+                              : t('animeLabel'))}
+                      </span>
+                      {ev.kind === 'anime' ? (
+                        <span>{t('airedCount', { aired: ev.airedEpisodes ?? 0 })}</span>
+                      ) : ev.kind === 'show' ? (
+                        <span>{ev.eventLabel}</span>
+                      ) : (
+                        <span>{locale === 'ru' ? 'Смотрю' : 'Watching'}</span>
+                      )}
                     </>
                   }
                   footer={
@@ -880,25 +957,36 @@ function WeekContent() {
                       >
                         {t('markNext', { episode: ev.watchedEpisodes + 1 })}
                       </Button>
-                    ) : <Button className="w-full min-h-11" onClick={() => handleOpenEvent(ev)}>{t('details')}</Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="min-h-11 w-full font-bold"
+                        onClick={() => handleOpenEvent(ev)}
+                      >
+                        {t('details')}
+                      </Button>
+                    )
                   }
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-bold">
-                      <span>
-                        {ev.watchedEpisodes} / {ev.totalEpisodes || '?'}
-                      </span>
-                      <span className="text-[var(--iris)]">
-                        {ev.airedEpisodes == null ? '—' : t('availableCount', { count: unwatched })}
-                      </span>
+                  {ev.kind === 'anime' || (ev.airedEpisodes != null && ev.airedEpisodes > 0) ? (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span>
+                          {ev.watchedEpisodes} / {ev.totalEpisodes || '?'}
+                        </span>
+                        <span className="text-[var(--iris)]">
+                          {ev.airedEpisodes == null ? '—' : t('availableCount', { count: unwatched })}
+                        </span>
+                      </div>
+                      <EpisodeProgressMeter
+                        watchedEpisodes={ev.watchedEpisodes}
+                        totalEpisodes={ev.totalEpisodes}
+                        episodesAired={ev.airedEpisodes}
+                        status={ev.status}
+                      />
                     </div>
-                    <EpisodeProgressMeter
-                      watchedEpisodes={ev.watchedEpisodes}
-                      totalEpisodes={ev.totalEpisodes}
-                      episodesAired={ev.airedEpisodes}
-                      status={ev.status}
-                    />
-                  </div>
+                  ) : null}
                 </MediaCard>
               );
             })}

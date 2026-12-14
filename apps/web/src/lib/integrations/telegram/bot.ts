@@ -29,6 +29,9 @@ export async function sendTelegramMessage(input: {
   text: string;
   chatId?: string | null;
   photoUrl?: string | null;
+  replyMarkup?: {
+    inline_keyboard: Array<Array<{ text: string; url?: string; callback_data?: string }>>;
+  };
 }): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const targetChat = (input.chatId || process.env.TELEGRAM_CHAT_ID || '').trim();
@@ -75,6 +78,7 @@ export async function sendTelegramMessage(input: {
             photo: input.photoUrl,
             caption: input.text,
             parse_mode: 'HTML',
+            ...(input.replyMarkup ? { reply_markup: input.replyMarkup } : {}),
           });
           if (photoOk) {
             return true;
@@ -90,6 +94,7 @@ export async function sendTelegramMessage(input: {
               prefer_large_media: true,
               show_above_text: true,
             },
+            ...(input.replyMarkup ? { reply_markup: input.replyMarkup } : {}),
           });
           if (previewOk) {
             return true;
@@ -102,6 +107,7 @@ export async function sendTelegramMessage(input: {
         text: input.text,
         parse_mode: 'HTML',
         disable_web_page_preview: true,
+        ...(input.replyMarkup ? { reply_markup: input.replyMarkup } : {}),
       });
       if (messageOk) {
         return true;
@@ -293,9 +299,22 @@ export async function sendTelegramRichMessage(input: {
     log.warn({ err, targetChat }, 'Telegram sendRichMessage network error; falling back to legacy HTML message');
   }
 
+  const legacyReplyMarkup = input.payload.reply_markup
+    ? {
+        inline_keyboard: input.payload.reply_markup.inline_keyboard.map((row) =>
+          row.map((btn) => ({
+            text: btn.text,
+            ...(btn.url ? { url: btn.url } : {}),
+            ...(btn.callback_data ? { callback_data: btn.callback_data } : {}),
+          })),
+        ),
+      }
+    : undefined;
+
   return sendTelegramMessage({
     text: input.fallbackText,
     chatId: input.chatId,
     photoUrl: input.fallbackPhotoUrl,
+    replyMarkup: legacyReplyMarkup,
   });
 }

@@ -3,10 +3,17 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { db, torrentNotificationLog, torrentReleases, torrentWatchlist, userSettings } from '@/lib/db';
 import { ProwlarrClient } from '@/lib/integrations/prowlarr/client';
 import {
-  formatTorrentNotification,
-  sendTelegramMessage,
+  sendTelegramRichMessage,
   type TorrentNotificationLinks,
 } from '@/lib/integrations/telegram/bot';
+import {
+  buildTorrentRichMessagePayload,
+  formatStyledTorrentFallbackHtml,
+  type TelegramRichStyle,
+  type TelegramTorrentEventType,
+} from '@/lib/integrations/telegram/rich-message';
+import { resolveCleanBackdropByTitle } from '@/lib/integrations/tmdb/backdrops';
+import { env } from '@/lib/config';
 import { createLogger } from '@/lib/observability/logger';
 import { NotificationHubService } from '@/lib/services/notification-hub-service';
 import {
@@ -304,27 +311,59 @@ async function notifyChannels(input: {
     }
   }
 
-  const text = formatTorrentNotification({
+  const prefs = settings?.prefs;
+  const telegramStyle: TelegramRichStyle =
+    prefs?.telegramStyle === 'compact' || prefs?.telegramStyle === 'premium'
+      ? prefs.telegramStyle
+      : 'standard';
+  const showMedia = prefs?.telegramShowMedia !== false;
+  const showDescription = prefs?.telegramShowDescription !== false;
+
+  const backdropUrl = showMedia
+    ? await resolveCleanBackdropByTitle(input.item.originalTitle || input.item.title || input.item.imdbId, {
+        altTitles: input.item.title ? [input.item.title] : [],
+        mediaType: input.item.type === 'movie' ? 'movie' : 'tv',
+        year: input.item.year ? Number.parseInt(String(input.item.year), 10) : null,
+      }).catch(() => null)
+    : null;
+
+  const richInput = {
     title: input.item.title || input.item.imdbId,
+    originalTitle: input.item.originalTitle,
     releaseTitle: input.releaseTitle,
-    quality: input.quality,
-    size: input.size,
-    seeders: input.seeders,
     imdbId: input.item.imdbId,
     year: input.item.year,
     genre: input.item.genre,
     rating: input.item.rating,
     plot,
-    itemType: input.item.type,
-    changeType: input.changeType,
+    quality: input.quality,
+    audioSummary: input.item.preferredAudio,
+    sizeBytes: input.size,
+    backdropUrl,
+    posterUrl: input.item.posterUrl,
+    changeType: (input.changeType === 'new_episode'
+      ? 'new_episode'
+      : input.changeType === 'update'
+        ? 'update'
+        : 'new') as TelegramTorrentEventType,
+    style: telegramStyle,
+    showMedia,
+    showDescription,
+    appBaseUrl: env.APP_BASE_URL || env.NEXT_PUBLIC_BASE_URL || null,
     links,
-  });
+  };
 
-  const telegramOk = settings?.prefs.telegram !== false && await sendTelegramMessage({
-    text,
-    chatId: input.item.telegramChatId,
-    photoUrl: input.item.posterUrl,
-  });
+  const payload = buildTorrentRichMessagePayload(richInput);
+  const text = formatStyledTorrentFallbackHtml(richInput);
+
+  const telegramOk =
+    prefs?.telegram !== false &&
+    (await sendTelegramRichMessage({
+      payload,
+      fallbackText: text,
+      fallbackPhotoUrl: showMedia ? backdropUrl || input.item.posterUrl : null,
+      chatId: input.item.telegramChatId,
+    }));
 
   await db.insert(torrentNotificationLog).values({
     userId: input.userId,
@@ -815,26 +854,57 @@ export class TorrentWatcherService {
       }
     }
 
-    const text = formatTorrentNotification({
+    const [userPrefsRow] = await db
+      .select({ prefs: userSettings.notificationPreferences })
+      .from(userSettings)
+      .where(eq(userSettings.userId, userId))
+      .limit(1);
+    const prefs = userPrefsRow?.prefs;
+    const telegramStyle: TelegramRichStyle =
+      prefs?.telegramStyle === 'compact' || prefs?.telegramStyle === 'premium'
+        ? prefs.telegramStyle
+        : 'standard';
+    const showMedia = prefs?.telegramShowMedia !== false;
+    const showDescription = prefs?.telegramShowDescription !== false;
+
+    const backdropUrl = showMedia
+      ? await resolveCleanBackdropByTitle(item.originalTitle || item.title || item.imdbId, {
+          altTitles: item.title ? [item.title] : [],
+          mediaType: item.type === 'movie' ? 'movie' : 'tv',
+          year: item.year ? Number.parseInt(String(item.year), 10) : null,
+        }).catch(() => null)
+      : null;
+
+    const richInput = {
       title: item.title || item.imdbId,
+      originalTitle: item.originalTitle,
       releaseTitle: title,
-      quality,
-      size,
-      seeders,
       imdbId: item.imdbId,
       year: item.year,
       genre: item.genre,
       rating: item.rating,
       plot,
-      itemType: item.type,
-      changeType: 'new',
+      quality,
+      audioSummary: item.preferredAudio,
+      sizeBytes: size,
+      backdropUrl,
+      posterUrl: item.posterUrl,
+      changeType: 'new' as TelegramTorrentEventType,
+      style: telegramStyle,
+      showMedia,
+      showDescription,
+      appBaseUrl: env.APP_BASE_URL || env.NEXT_PUBLIC_BASE_URL || null,
       links,
-    });
+    };
 
-    const telegramOk = await sendTelegramMessage({
-      text,
+    const payload = buildTorrentRichMessagePayload(richInput);
+    const text = formatStyledTorrentFallbackHtml(richInput);
+
+    const telegramOk = await sendTelegramRichMessage({
+      payload,
+      fallbackText: text,
+      fallbackPhotoUrl: showMedia ? backdropUrl || item.posterUrl : null,
       chatId: finalChatId,
-      photoUrl: item.posterUrl,
     });
 
     await db.insert(torrentNotificationLog).values({

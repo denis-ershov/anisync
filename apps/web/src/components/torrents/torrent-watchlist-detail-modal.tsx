@@ -246,7 +246,7 @@ export function TorrentWatchlistDetailModal({
                 )}
                 <span>{item.enabled ? t('card.pause') : t('card.resume')}</span>
               </Button>
-              <TorrentPreferencesDialog item={item} />
+              <TorrentPreferencesDialog item={item} triggerVariant="modal" />
             </div>
           </div>
         }

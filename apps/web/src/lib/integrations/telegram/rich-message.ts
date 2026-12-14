@@ -192,3 +192,118 @@ export function buildTorrentRichMessagePayload(
     ...(keyboard.length > 0 ? { reply_markup: { inline_keyboard: keyboard } } : {}),
   };
 }
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+/**
+ * Стилизованный HTML-fallback для `sendPhoto` / `sendMessage`,
+ * который полностью сохраняет выбранный пользователем стиль (`compact` / `standard` / `premium`),
+ * раскрывающиеся блоки (`<blockquote expandable>`) и флаг `showDescription`.
+ */
+export function formatStyledTorrentFallbackHtml(input: FormatTorrentRichMessageInput): string {
+  const style: TelegramRichStyle = input.style ?? 'standard';
+  const eventType: TelegramTorrentEventType = input.changeType ?? 'new';
+  const showDescription = input.showDescription !== false;
+  const sizeLabel = formatSizeGb(input.sizeBytes);
+  const ratingText =
+    input.rating != null && Number.isFinite(Number(input.rating)) && Number(input.rating) > 0
+      ? `⭐ ${Number(input.rating).toFixed(1)}`
+      : null;
+
+  const lines: string[] = [];
+
+  if (style === 'compact') {
+    const head = `🌙 <b>NightWatcher</b> · ${EVENT_HEADERS[eventType]}`;
+    const titleLine = [
+      `<b>${escapeHtml(input.title)}</b>${input.year ? ` (${escapeHtml(input.year)})` : ''}`,
+      ratingText,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const tech = [input.episodeLabel, input.quality, sizeLabel, input.audioSummary]
+      .filter(Boolean)
+      .map((s) => escapeHtml(String(s)))
+      .join(' · ');
+
+    lines.push(head, titleLine);
+    if (input.genre) lines.push(`<i>${escapeHtml(input.genre)}</i>`);
+    if (tech) lines.push(tech);
+    if (showDescription && input.plot?.trim()) {
+      lines.push(`<blockquote expandable>${escapeHtml(input.plot.trim().slice(0, 420))}</blockquote>`);
+    }
+    if (input.releaseTitle?.trim()) {
+      lines.push(`<blockquote expandable><code>${escapeHtml(input.releaseTitle.trim())}</code></blockquote>`);
+    }
+    return lines.join('\n');
+  }
+
+  if (style === 'premium') {
+    lines.push(`🌙 <b>NIGHTWATCHER</b> / ${EVENT_HEADERS[eventType].toUpperCase()}`);
+    lines.push('');
+    lines.push(`<b>${escapeHtml(input.title)}</b>`);
+    const meta = [input.year, input.genre, ratingText].filter(Boolean).map((s) => escapeHtml(String(s))).join(' · ');
+    if (meta) lines.push(meta);
+
+    if (showDescription && input.plot?.trim()) {
+      lines.push('');
+      lines.push(`<blockquote expandable>${escapeHtml(input.plot.trim().slice(0, 520))}</blockquote>`);
+    }
+
+    const specs: string[] = [];
+    if (input.episodeLabel) specs.push(`📺 <b>Эпизоды:</b> ${escapeHtml(input.episodeLabel)}`);
+    if (input.quality) specs.push(`🎞 <b>Качество:</b> ${escapeHtml(input.quality)}`);
+    if (sizeLabel) specs.push(`💾 <b>Размер:</b> ${escapeHtml(sizeLabel)}`);
+    if (input.audioSummary) specs.push(`🔊 <b>Озвучка:</b> ${escapeHtml(input.audioSummary)}`);
+    if (specs.length > 0) {
+      lines.push('');
+      lines.push(...specs);
+    }
+
+    if (input.releaseTitle?.trim()) {
+      lines.push('');
+      lines.push(`<blockquote expandable><b>Раздача:</b> <code>${escapeHtml(input.releaseTitle.trim())}</code></blockquote>`);
+    }
+    return lines.join('\n');
+  }
+
+  // standard (Cinematic)
+  lines.push(`🌙 <b>NightWatcher</b> · ${EVENT_HEADERS[eventType]}`);
+  lines.push('');
+  lines.push(`<b>${escapeHtml(input.title)}</b>`);
+  const subtitle = [
+    input.originalTitle && input.originalTitle !== input.title ? input.originalTitle : null,
+    input.year,
+    input.genre,
+    ratingText,
+  ]
+    .filter(Boolean)
+    .map((s) => escapeHtml(String(s)))
+    .join(' · ');
+  if (subtitle) lines.push(subtitle);
+
+  const techLine = [input.episodeLabel, input.quality, sizeLabel, input.audioSummary]
+    .filter(Boolean)
+    .map((s) => escapeHtml(String(s)))
+    .join(' · ');
+  if (techLine) {
+    lines.push('');
+    lines.push(techLine);
+  }
+
+  if (showDescription && input.plot?.trim()) {
+    lines.push('');
+    lines.push(`<blockquote expandable>${escapeHtml(input.plot.trim().slice(0, 480))}</blockquote>`);
+  }
+
+  if (input.releaseTitle?.trim()) {
+    lines.push(`<blockquote expandable><code>${escapeHtml(input.releaseTitle.trim())}</code></blockquote>`);
+  }
+
+  return lines.join('\n');
+}
