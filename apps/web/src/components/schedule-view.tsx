@@ -741,6 +741,12 @@ export function ScheduleView() {
               key={anime.id}
               title={anime.title}
               posterUrl={anime.cover_image}
+              backdropQuery={{
+                title: anime.title_en || anime.title,
+                altTitle: anime.title,
+                mediaType: 'tv',
+                isAnime: true,
+              }}
               kind="anime"
               mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
               onOpen={() => setDetailAnime(toAnimeModel(anime))}

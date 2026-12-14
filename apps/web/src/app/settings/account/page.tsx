@@ -1,13 +1,13 @@
 'use client';
 
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { useTranslations } from "next-intl";
-import { useToast } from "@/hooks/use-toast";
-import { useRouter } from "@/navigation";
+import { useState } from 'react';
+import { useTranslations } from 'next-intl';
+
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { useToast } from '@/hooks/use-toast';
+import { useRouter } from '@/navigation';
 
 export default function AccountPage() {
   const t = useTranslations('SettingsAccount');
@@ -24,9 +24,7 @@ export default function AccountPage() {
     try {
       const response = await fetch('/api/user/account/password', {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           currentPassword,
           newPassword,
@@ -60,12 +58,8 @@ export default function AccountPage() {
     try {
       const response = await fetch('/api/user/account', {
         method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          password: deletePassword,
-        }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: deletePassword }),
       });
 
       if (!response.ok) {
@@ -86,57 +80,83 @@ export default function AccountPage() {
   };
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">{t('title')}</h2>
-        <p className="text-muted-foreground">
-          {t('description')}
-        </p>
-      </div>
+    <div className="space-y-6">
+      <section className="rounded-[var(--radius-panel)] border border-border bg-card p-6 space-y-5">
+        <div>
+          <h2 className="text-lg font-extrabold tracking-tight">{t('Password.title')}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t('Password.description')}</p>
+        </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('Password.title')}</CardTitle>
-          <CardDescription>
-            {t('Password.description')}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+        <div className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="current-password">{t('Password.current')}</Label>
-            <Input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+            <Input
+              id="current-password"
+              type="password"
+              autoComplete="current-password"
+              className="min-h-11"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="new-password">{t('Password.new')}</Label>
-            <Input id="new-password" type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+            <Input
+              id="new-password"
+              type="password"
+              autoComplete="new-password"
+              className="min-h-11"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+            />
           </div>
-           <div className="space-y-2">
-            <Label htmlFor="confirm-password">{t('Password.confirm')}</Label>
-            <Input id="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
-          </div>
-        </CardContent>
-        <CardFooter>
-          <Button disabled={isSubmitting} onClick={handlePasswordSave}>{t('Password.saveButton')}</Button>
-        </CardFooter>
-      </Card>
-
-      <Card className="border-destructive">
-        <CardHeader>
-          <CardTitle>{t('DeleteAccount.title')}</CardTitle>
-          <CardDescription>
-            {t('DeleteAccount.description')}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
           <div className="space-y-2">
-            <Label htmlFor="delete-password">{t('Password.current')}</Label>
-            <Input id="delete-password" type="password" autoComplete="current-password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} />
+            <Label htmlFor="confirm-password">{t('Password.confirm')}</Label>
+            <Input
+              id="confirm-password"
+              type="password"
+              autoComplete="new-password"
+              className="min-h-11"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+            />
           </div>
-        </CardContent>
-        <CardFooter>
-          <Button variant="destructive" disabled={isSubmitting} onClick={handleDeleteAccount}>{t('DeleteAccount.deleteButton')}</Button>
-        </CardFooter>
-      </Card>
+        </div>
+
+        <Button className="min-h-11 font-bold" disabled={isSubmitting} onClick={handlePasswordSave}>
+          {t('Password.saveButton')}
+        </Button>
+      </section>
+
+      <section className="rounded-[var(--radius-panel)] border border-destructive/50 bg-card p-6 space-y-5">
+        <div>
+          <h2 className="text-lg font-extrabold tracking-tight text-destructive">
+            {t('DeleteAccount.title')}
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t('DeleteAccount.description')}</p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="delete-password">{t('Password.current')}</Label>
+          <Input
+            id="delete-password"
+            type="password"
+            autoComplete="current-password"
+            className="min-h-11"
+            value={deletePassword}
+            onChange={(event) => setDeletePassword(event.target.value)}
+          />
+        </div>
+
+        <Button
+          variant="destructive"
+          className="min-h-11 font-bold"
+          disabled={isSubmitting}
+          onClick={handleDeleteAccount}
+        >
+          {t('DeleteAccount.deleteButton')}
+        </Button>
+      </section>
     </div>
   );
 }

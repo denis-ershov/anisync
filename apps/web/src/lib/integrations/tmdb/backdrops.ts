@@ -7,7 +7,7 @@ const log = createLogger('integrations:tmdb:backdrops');
 const TMDB_API_BASE = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w1280';
 const BACKDROP_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-const BACKDROP_MISS_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const BACKDROP_MISS_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 export type TmdbBackdropImage = {
   file_path: string;
@@ -17,6 +17,17 @@ export type TmdbBackdropImage = {
   aspect_ratio?: number;
   vote_average?: number;
   vote_count?: number;
+};
+
+type TmdbSearchCandidate = {
+  id: number;
+  backdrop_path?: string | null;
+  genre_ids?: number[];
+  origin_country?: string[];
+  original_language?: string;
+  popularity?: number;
+  first_air_date?: string;
+  release_date?: string;
 };
 
 /**
@@ -56,6 +67,87 @@ export function pickBestCleanBackdrop(
   return best?.file_path ? `${TMDB_IMAGE_BASE}${best.file_path}` : null;
 }
 
+/**
+ * Генерирует упорядоченный список поисковых вариантов названия для TMDB:
+ * 1) исходное название (без лишних пробелов);
+ * 2) без суффиксов сезона/части (`3rd Season`, `Season 2`, `Part 2`, `Cour 2`, `2 сезон`, `II`, конечной цифры);
+ * 3) основная часть до двоеточия/тире (часто спасает для длинных ранобэ-названий).
+ */
+export function buildTmdbSearchQueries(rawTitles: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  const push = (value: string) => {
+    const cleaned = value.replace(/\s+/g, ' ').trim();
+    if (cleaned.length < 2) return;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(cleaned);
+  };
+
+  for (const raw of rawTitles) {
+    if (!raw) continue;
+    const trimmed = raw.replace(/\s+/g, ' ').trim();
+    if (trimmed.length < 2) continue;
+
+    // Сначала вариант без суффикса сезона (TMDB хранит сериал под базовым названием)
+    const strippedSeason = trimmed
+      .replace(/\s*[:\-–—]?\s*(\d+(?:st|nd|rd|th)\s+season|season\s+\d+|part\s+\d+|cour\s+\d+|the\s+final\s+season|\d+\s+сезон|сезон\s+\d+|часть\s+\d+)\s*$/gi, '')
+      .replace(/\s+(?:II|III|IV|V|VI)$/g, '')
+      .replace(/\s+\d{1,2}$/g, '')
+      .trim();
+
+    if (strippedSeason.length >= 2 && strippedSeason !== trimmed) {
+      push(strippedSeason);
+    }
+    push(trimmed);
+
+    // Если есть двоеточие и до него осмысленная часть (≥ 4 символов), добавляем её как fallback
+    const colonIdx = strippedSeason.indexOf(':');
+    if (colonIdx >= 4) {
+      push(strippedSeason.slice(0, colonIdx));
+    }
+  }
+
+  return out.slice(0, 6);
+}
+
+function pickBestSearchCandidate(
+  results: TmdbSearchCandidate[] | undefined,
+  options?: { isAnime?: boolean; year?: number | null },
+): TmdbSearchCandidate | null {
+  if (!results || results.length === 0) return null;
+
+  const isAnime = Boolean(options?.isAnime);
+  const year = options?.year ?? null;
+
+  const scored = results.map((item, idx) => {
+    let score = 0;
+    if (item.backdrop_path) score += 25;
+    if (isAnime) {
+      if (item.genre_ids?.includes(16)) score += 40; // Animation
+      if (item.origin_country?.includes('JP') || item.original_language === 'ja') score += 30;
+    }
+    if (year) {
+      const dateStr = item.first_air_date || item.release_date || '';
+      const itemYear = Number.parseInt(dateStr.slice(0, 4), 10);
+      if (Number.isFinite(itemYear)) {
+        const diff = Math.abs(itemYear - year);
+        if (diff === 0) score += 15;
+        else if (diff <= 4) score += 8; // сиквел сериала часто выходит на 1-4 года позже 1-го сезона
+      }
+    }
+    // Небольшой бонус за позицию в выдаче TMDB и популярность
+    score += Math.max(0, 10 - idx * 2);
+    score += Math.min(10, (item.popularity ?? 0) / 20);
+    return { item, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0]?.item ?? null;
+}
+
 async function fetchTmdbJson<T>(path: string, params: Record<string, string> = {}): Promise<T | null> {
   const key = env.TMDB_API_KEY;
   if (!key) return null;
@@ -84,7 +176,7 @@ export async function resolveCleanBackdropByTmdbId(
 ): Promise<string | null> {
   if (!Number.isFinite(tmdbId) || tmdbId <= 0) return null;
 
-  const cacheKey = `tmdb:clean_backdrop:${mediaType}:${tmdbId}:v1`;
+  const cacheKey = `tmdb:clean_backdrop:${mediaType}:${tmdbId}:v2`;
   const cached = await cacheRead<{ url: string | null }>(cacheKey);
   if (cached) {
     return cached.url;
@@ -92,7 +184,7 @@ export async function resolveCleanBackdropByTmdbId(
 
   const data = await fetchTmdbJson<{ backdrops?: TmdbBackdropImage[] }>(
     `/${mediaType}/${tmdbId}/images`,
-    { include_image_language: 'null' },
+    { include_image_language: 'null,en' },
   );
 
   const url = pickBestCleanBackdrop(data?.backdrops);
@@ -102,43 +194,52 @@ export async function resolveCleanBackdropByTmdbId(
 
 export async function resolveCleanBackdropByTitle(
   title: string,
-  options?: { year?: number | null; mediaType?: 'tv' | 'movie' },
+  options?: {
+    altTitles?: Array<string | null | undefined>;
+    year?: number | null;
+    mediaType?: 'tv' | 'movie';
+    isAnime?: boolean;
+  },
 ): Promise<string | null> {
-  const cleaned = title.trim();
-  if (cleaned.length < 2) return null;
+  const queries = buildTmdbSearchQueries([title, ...(options?.altTitles ?? [])]);
+  if (queries.length === 0) return null;
 
   const mediaType = options?.mediaType ?? 'tv';
   const year = options?.year && Number.isFinite(options.year) ? Math.floor(options.year) : null;
-  const cacheKey = `tmdb:clean_backdrop:q:${mediaType}:${cleaned.toLowerCase()}:${year ?? 'any'}:v1`;
+  const isAnime = Boolean(options?.isAnime);
+  const cacheKey = `tmdb:clean_backdrop:q:${mediaType}:${isAnime ? 'anime' : 'std'}:${queries.join('|').toLowerCase()}:${year ?? 'any'}:v2`;
 
   const cached = await cacheRead<{ url: string | null }>(cacheKey);
   if (cached) {
     return cached.url;
   }
 
-  const searchParams: Record<string, string> = {
-    query: cleaned,
-    include_adult: 'false',
-    language: 'en-US',
-  };
-  if (year) {
-    searchParams[mediaType === 'tv' ? 'first_air_date_year' : 'year'] = String(year);
+  const typesToTry: Array<'tv' | 'movie'> = mediaType === 'movie' ? ['movie', 'tv'] : ['tv', 'movie'];
+
+  for (const query of queries) {
+    for (const currentType of typesToTry) {
+      const searchRes = await fetchTmdbJson<{
+        results?: TmdbSearchCandidate[];
+      }>(`/search/${currentType}`, {
+        query,
+        include_adult: 'false',
+        language: 'en-US',
+      });
+
+      const best = pickBestSearchCandidate(searchRes?.results, { isAnime, year });
+      if (!best?.id) continue;
+
+      const cleanUrl =
+        (await resolveCleanBackdropByTmdbId(currentType, best.id)) ??
+        (best.backdrop_path ? `${TMDB_IMAGE_BASE}${best.backdrop_path}` : null);
+
+      if (cleanUrl) {
+        await cacheWrite(cacheKey, { url: cleanUrl }, BACKDROP_CACHE_TTL_MS);
+        return cleanUrl;
+      }
+    }
   }
 
-  const searchRes = await fetchTmdbJson<{
-    results?: Array<{ id: number; backdrop_path?: string | null }>;
-  }>(`/search/${mediaType}`, searchParams);
-
-  const first = searchRes?.results?.[0];
-  if (!first?.id) {
-    await cacheWrite(cacheKey, { url: null }, BACKDROP_MISS_TTL_MS);
-    return null;
-  }
-
-  const cleanUrl =
-    (await resolveCleanBackdropByTmdbId(mediaType, first.id)) ??
-    (first.backdrop_path ? `${TMDB_IMAGE_BASE}${first.backdrop_path}` : null);
-
-  await cacheWrite(cacheKey, { url: cleanUrl }, cleanUrl ? BACKDROP_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS);
-  return cleanUrl;
+  await cacheWrite(cacheKey, { url: null }, BACKDROP_MISS_TTL_MS);
+  return null;
 }

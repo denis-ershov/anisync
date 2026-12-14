@@ -25,7 +25,7 @@ type ReleaseContentCardProps = {
   onStatusChange?: (item: ReleaseCatalogItem, status: ReleaseWatchlistStatus) => void;
   onOpen?: (item: ReleaseCatalogItem) => void;
   className?: string;
-  layout?: 'grid' | 'list';
+  layout?: 'grid' | 'frames' | 'portraits' | 'list';
 };
 
 export function ReleaseContentCard({
@@ -173,8 +173,14 @@ export function ReleaseContentCard({
     <MediaCard
       title={title}
       posterUrl={posterUrl}
+      backdropQuery={{
+        tmdbId: item.tmdbId,
+        mediaType: item.type === 'movie' ? 'movie' : 'tv',
+        title: item.title,
+        altTitle: item.titleRu,
+      }}
       kind={item.type === 'movie' ? 'movie' : 'show'}
-      mode="portraits"
+      mode={layout === 'portraits' ? 'portraits' : 'frames'}
       onOpen={onOpen ? () => onOpen(item) : undefined}
       className={className}
       stamp={

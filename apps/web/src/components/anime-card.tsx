@@ -257,9 +257,11 @@ export function AnimeCard({ anime, onRemoved }: AnimeCardProps) {
               {primaryTitle}
             </h3>
             {secondaryTitle && (
-              <p className="hidden text-sm text-white/90 line-clamp-1 drop-shadow-md sm:block">
-                {secondaryTitle}
-              </p>
+              <div className="hidden sm:block">
+                <p className="text-sm text-white/90 line-clamp-1 drop-shadow-md">
+                  {secondaryTitle}
+                </p>
+              </div>
             )}
           </div>
           {/* Rating + source - Left side */}
@@ -349,9 +351,11 @@ export function AnimeCard({ anime, onRemoved }: AnimeCardProps) {
               <ProviderServiceLinks links={anime.serviceLinks} compact />
             </div>
           )}
-          <p className="mt-0 hidden text-sm text-muted-foreground line-clamp-3 sm:mt-3 sm:block">
-            {anime.shortDescription}
-          </p>
+          <div className="hidden sm:block">
+            <p className="mt-3 text-sm text-muted-foreground line-clamp-3">
+              {anime.shortDescription}
+            </p>
+          </div>
         </CardContent>
         <Separator className="mx-2 w-auto sm:mx-4"/>
         <CardFooter className="flex-col items-start gap-1.5 p-2 sm:gap-2 sm:p-4">

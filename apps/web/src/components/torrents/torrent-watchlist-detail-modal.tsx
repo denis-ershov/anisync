@@ -1,57 +1,50 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import Image from 'next/image';
 import {
   Calendar,
-  ExternalLink,
-  Film,
-  HardDrive,
   ListVideo,
   Loader2,
+  Pause,
   Pin,
-  Power,
+  Play,
   RefreshCw,
-  Star,
+  SlidersHorizontal,
   Trash2,
-  Tv,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
-import { TorrentPreferencesDialog } from '@/components/torrents/torrent-preferences-dialog';
-import { Badge } from '@/components/ui/badge';
-import { EpisodeProgressMeter, MediaArtwork, useCleanBackdrop } from '@/components/shared';
-import { Button } from '@/components/ui/button';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Separator } from '@/components/ui/separator';
+  EpisodeProgressMeter,
+  MediaDetailDialog,
+  SourceChip,
+  useCleanBackdrop,
+} from '@/components/shared';
+import { TorrentPreferencesDialog } from '@/components/torrents/torrent-preferences-dialog';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
+import { getTorrentEpisodeProgress } from '@/lib/torrents/episode-progress';
 import {
   useDeleteTorrentWatchlistItem,
   useRefreshTorrentWatchlistItem,
   useToggleTorrentWatchlistItem,
   useTorrentReleases,
 } from '@/lib/torrents/hooks';
-import { getTorrentEpisodeProgress } from '@/lib/torrents/episode-progress';
-import type { TorrentWatchlistItem } from '@/lib/torrents/types';
 import { getTorrentScheduleDetail } from '@/lib/torrents/schedule-label';
+import type { TorrentWatchlistItem } from '@/lib/torrents/types';
 import { torrentMetadataRefreshFields } from '@/lib/types';
-import { cn } from '@/lib/utils';
 
 type TorrentWatchlistDetailModalProps = {
   item: TorrentWatchlistItem;
-  children: ReactNode;
+  children?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   onRemoved?: () => void;
 };
+
+const RELEASES_PER_PAGE = 5;
 
 function formatDate(value: string | null, locale: string) {
   if (!value) return '—';
@@ -69,18 +62,31 @@ function typeLabel(type: string, t: ReturnType<typeof useTranslations<'Torrents'
 export function TorrentWatchlistDetailModal({
   item,
   children,
+  open: controlledOpen,
+  onOpenChange,
   onRemoved,
 }: TorrentWatchlistDetailModalProps) {
   const t = useTranslations('Torrents');
   const locale = useLocale();
   const { user } = useAuth();
   const { toast } = useToast();
-  const [open, setOpen] = useState(false);
+
+  const [internalOpen, setInternalOpen] = useState(false);
+  const [releasesPage, setReleasesPage] = useState(1);
+
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+    if (next) setReleasesPage(1);
+  };
+
   const cleanBackdrop = useCleanBackdrop({
     enabled: open,
     mediaType: item.type === 'movie' ? 'movie' : 'tv',
     title: item.originalTitle || item.title,
-    year: item.year ? Number.parseInt(item.year, 10) : null,
+    altTitle: item.title,
+    year: item.year ? Number.parseInt(String(item.year), 10) : null,
   });
 
   const toggleMutation = useToggleTorrentWatchlistItem();
@@ -91,345 +97,356 @@ export function TorrentWatchlistDetailModal({
   const selectedRefreshFields =
     user?.settings?.torrentMetadataRefreshFields ?? [...torrentMetadataRefreshFields];
   const isPartialRefresh = selectedRefreshFields.length < torrentMetadataRefreshFields.length;
-  const refreshLabel = isPartialRefresh
-    ? t('card.refreshSelected', {
-        selected: selectedRefreshFields.length,
-        total: torrentMetadataRefreshFields.length,
-      })
-    : t('card.refresh');
 
   const busy = toggleMutation.isPending || deleteMutation.isPending || refreshMutation.isPending;
-  const secondaryTitle =
-    item.originalTitle && item.originalTitle !== item.title ? item.originalTitle : null;
   const scheduleDetail = getTorrentScheduleDetail(item, locale);
   const episodeProgress = getTorrentEpisodeProgress(item);
+  const releases = releasesQuery.data ?? [];
+  const totalReleasePages = Math.max(1, Math.ceil(releases.length / RELEASES_PER_PAGE));
+  const pagedReleases = releases.slice(
+    (releasesPage - 1) * RELEASES_PER_PAGE,
+    releasesPage * RELEASES_PER_PAGE,
+  );
+  const latestRelease = releases[0] ?? null;
 
-  const handleToggle = async () => {
+  const handleToggleEnabled = async () => {
     try {
       await toggleMutation.mutateAsync(item.id);
     } catch {
-      // noop
+      toast({ title: t('errors.actionFailed'), variant: 'destructive' });
     }
   };
 
   const handleRefresh = async () => {
     if (selectedRefreshFields.length === 0) {
-      toast({
-        title: t('metadataFields.noneSelectedWarning'),
-        variant: 'destructive',
-      });
+      toast({ title: t('metadataFields.noneSelectedWarning'), variant: 'destructive' });
       return;
     }
     try {
       await refreshMutation.mutateAsync({ id: item.id, fields: selectedRefreshFields });
-      toast({
-        title: t('refreshSuccess'),
-      });
+      toast({ title: t('card.refreshed') });
     } catch {
-      toast({
-        title: t('refreshError'),
-        variant: 'destructive',
-      });
+      toast({ title: t('errors.actionFailed'), variant: 'destructive' });
     }
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(t('card.deleteConfirm', { title: item.title }))) return;
     try {
       await deleteMutation.mutateAsync(item.id);
       setOpen(false);
       onRemoved?.();
     } catch {
-      // noop
+      toast({ title: t('errors.actionFailed'), variant: 'destructive' });
     }
   };
 
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild className="h-full">
-        {children}
-      </DialogTrigger>
-      <DialogContent className="max-h-[min(92dvh,900px)] max-w-3xl gap-0 overflow-hidden p-0 max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-[var(--radius-dialog)]">
-        <div className="relative h-48 sm:h-56">
-          <MediaArtwork
-            posterUrl={item.posterUrl}
-            backdropUrl={cleanBackdrop}
-            alt={item.title}
-            preferWide
-            kind={item.type === 'movie' ? 'movie' : 'show'}
-            className="h-full w-full"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-background via-background/75 to-background/20" />
-          <DialogHeader className="absolute inset-x-0 bottom-0 space-y-2 p-4 sm:p-6">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={item.enabled ? 'default' : 'secondary'}>
-                {item.enabled ? t('card.enabled') : t('card.paused')}
-              </Badge>
-              <Badge variant="outline">{typeLabel(item.type, t)}</Badge>
-              {item.rating != null && item.rating > 0 ? (
-                <Badge variant="secondary" className="gap-1">
-                  <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
-                  {item.rating.toFixed(1)}
-                </Badge>
-              ) : null}
-            </div>
-            <DialogTitle className="text-left text-xl font-bold leading-tight sm:text-2xl">
-              {item.title}
-            </DialogTitle>
-            {secondaryTitle ? (
-              <DialogDescription className="text-left text-sm sm:text-base">
-                {secondaryTitle}
-              </DialogDescription>
-            ) : null}
-          </DialogHeader>
-        </div>
+  const metaParts = [
+    item.year ? String(item.year) : null,
+    item.genre,
+    item.rating != null ? `★ ${item.rating.toFixed(1)}` : null,
+  ].filter(Boolean);
 
-        <ScrollArea className="max-h-[calc(92vh-13rem)]">
-          <div className="space-y-6 p-4 sm:p-6">
-            <section className="grid gap-3 sm:grid-cols-2">
-              {episodeProgress ? (
-                <div className="rounded-lg border border-sky-500/20 bg-sky-500/5 p-3 text-sm sm:col-span-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                      <ListVideo className="h-3.5 w-3.5 text-sky-500" aria-hidden />
-                      {episodeProgress.season != null
-                        ? t('detail.seasonProgressTitle', { season: episodeProgress.season })
-                        : t('detail.episodesProgressTitle')}
-                    </p>
-                    {item.totalSeasons != null && item.totalSeasons > 0 ? (
-                      <span className="text-xs text-muted-foreground">
-                        {t('detail.totalSeasons', { count: item.totalSeasons })}
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="mt-1 font-medium">
-                    {episodeProgress.total != null
-                      ? t('detail.episodesAiredOfTotal', {
-                          aired: episodeProgress.aired,
-                          total: episodeProgress.total,
-                        })
-                      : t('detail.episodesAiredOnly', {
-                          aired: episodeProgress.aired,
-                        })}
-                  </p>
-                  {episodeProgress.percent != null ? (
-                    <EpisodeProgressMeter
-                      watchedEpisodes={episodeProgress.aired}
-                      totalEpisodes={episodeProgress.total ?? episodeProgress.aired}
-                      episodesAired={episodeProgress.aired}
-                      status={episodeProgress.isComplete ? 'finished' : 'ongoing'}
-                      className="mt-2"
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-              {scheduleDetail ? (
-                <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm sm:col-span-2">
-                  <p className="text-xs font-medium text-muted-foreground">{t(scheduleDetail.titleKey)}</p>
-                  <p className="mt-1 font-medium">{scheduleDetail.line}</p>
-                </div>
-              ) : null}
-              <div className="rounded-lg border bg-card/60 p-3 text-sm">
-                <p className="text-xs font-medium text-muted-foreground">{t('detail.imdb')}</p>
-                {/^tt\d+$/i.test(item.imdbId) ? (
-                  <a
-                    href={`https://www.imdb.com/title/${encodeURIComponent(item.imdbId)}/`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-1 inline-flex items-center gap-1.5 font-mono text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-                  >
-                    <span>{item.imdbId}</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  </a>
+  return (
+    <>
+      {children ? (
+        <span onClick={() => setOpen(true)} className="contents">
+          {children}
+        </span>
+      ) : null}
+
+      <MediaDetailDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={item.title}
+        originalTitle={
+          item.originalTitle && item.originalTitle !== item.title ? item.originalTitle : null
+        }
+        posterUrl={item.posterUrl}
+        backdropUrl={cleanBackdrop}
+        kind={item.type === 'movie' ? 'movie' : 'show'}
+        rating={item.rating != null ? item.rating.toFixed(1) : null}
+        badges={[
+          typeLabel(item.type, t),
+          item.enabled ? t('card.active') : t('card.paused'),
+        ]}
+        tags={[item.year, item.genre]}
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11 gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                disabled={busy}
+                onClick={handleDelete}
+              >
+                {deleteMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <p className="mt-1 font-mono">{item.imdbId}</p>
+                  <Trash2 className="h-4 w-4" />
                 )}
-              </div>
-              <div className="rounded-lg border bg-card/60 p-3 text-sm">
-                <p className="text-xs font-medium text-muted-foreground">{t('detail.yearGenre')}</p>
-                <p className="mt-1">
-                  {[
-                    item.year,
-                    item.genre,
-                    item.runtime ? t('detail.runtimeMinutes', { count: item.runtime }) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || '—'}
+                <span>{t('card.delete')}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="min-h-11 gap-1.5 font-bold"
+                disabled={busy}
+                onClick={handleRefresh}
+              >
+                {refreshMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                <span>
+                  {isPartialRefresh
+                    ? `${locale === 'ru' ? 'Обновить' : 'Refresh'} · ${selectedRefreshFields.length}/${torrentMetadataRefreshFields.length}`
+                    : t('card.refresh')}
+                </span>
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="min-h-11 gap-1.5 font-bold"
+                disabled={busy}
+                onClick={handleToggleEnabled}
+              >
+                {toggleMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : item.enabled ? (
+                  <Pause className="h-4 w-4" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                <span>{item.enabled ? t('card.pause') : t('card.resume')}</span>
+              </Button>
+              <TorrentPreferencesDialog item={item} />
+            </div>
+          </div>
+        }
+        leftColumn={
+          <div className="space-y-4">
+            {scheduleDetail && scheduleDetail.line ? (
+              <div className="rounded-[var(--radius-panel)] border border-border bg-muted/30 p-4">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  <Calendar className="h-3.5 w-3.5 text-[var(--iris)]" aria-hidden />
+                  <span>{t(scheduleDetail.titleKey)}</span>
+                </div>
+                <p className="mt-1.5 text-sm font-extrabold text-foreground">
+                  {scheduleDetail.line}
                 </p>
               </div>
-              <div className="rounded-lg border bg-card/60 p-3 text-sm">
-                <p className="text-xs font-medium text-muted-foreground">{t('card.releasesCount', { count: item.releasesCount })}</p>
-                <p className="mt-1 flex items-center gap-1.5">
-                  <HardDrive className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-                  {item.lastChecked
-                    ? t('card.lastChecked', { date: formatDate(item.lastChecked, locale) })
-                    : '—'}
-                </p>
-              </div>
-              <div className="rounded-lg border bg-card/60 p-3 text-sm">
-                <p className="text-xs font-medium text-muted-foreground">{t('detail.pinned')}</p>
-                <p className="mt-1 flex items-start gap-1.5">
-                  <Pin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="line-clamp-2">
-                    {item.pinnedReleaseTitle ?? t('detail.noPinned')}
-                  </span>
-                </p>
-              </div>
-            </section>
+            ) : null}
 
             {item.plot ? (
-              <section className="rounded-lg border bg-card/50 p-3.5 text-sm">
-                <p className="text-xs font-medium text-muted-foreground">{t('detail.plot')}</p>
-                <p className="mt-1.5 leading-relaxed text-foreground/90">{item.plot}</p>
-              </section>
+              <div className="space-y-1.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  {locale === 'ru' ? 'Описание' : 'Overview'}
+                </h3>
+                <p className="text-sm leading-relaxed text-foreground/90">{item.plot}</p>
+              </div>
             ) : null}
 
-            {item.latestRelease ? (
-              <section className="rounded-lg border border-primary/20 bg-primary/5 p-4">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {t('detail.latestRelease')}
-                </p>
-                <p className="mt-1 font-medium leading-snug">{item.latestRelease.title}</p>
-                <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                  {item.latestRelease.quality ? <Badge variant="outline">{item.latestRelease.quality}</Badge> : null}
-                  {item.latestRelease.currentEpisode != null ? (
-                    <span>
-                      {t('detail.episode', {
-                        current: item.latestRelease.currentEpisode,
-                        total: item.latestRelease.totalEpisodes ?? '?',
-                      })}
-                    </span>
-                  ) : null}
-                  {item.latestRelease.createdAt ? (
-                    <span className="inline-flex items-center gap-1">
-                      <Calendar className="h-3 w-3" aria-hidden />
-                      {formatDate(item.latestRelease.createdAt, locale)}
-                    </span>
-                  ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <SourceChip
+                label={`IMDb ${item.imdbId}`}
+                href={`https://www.imdb.com/title/${item.imdbId}/`}
+                tone="imdb"
+              />
+            </div>
+
+            {episodeProgress ? (
+              <div className="space-y-2.5 rounded-[var(--radius-panel)] border border-border bg-muted/25 p-4">
+                <div className="flex items-center justify-between gap-2 text-xs font-bold text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5 uppercase tracking-wider">
+                    <ListVideo className="h-3.5 w-3.5 text-[var(--iris)]" aria-hidden />
+                    {episodeProgress.season != null
+                      ? `${locale === 'ru' ? 'Выход серий · Сезон' : 'Episodes · Season'} ${episodeProgress.season}`
+                      : locale === 'ru'
+                        ? 'Выход серий'
+                        : 'Episodes'}
+                  </span>
+                  <span className="text-foreground">
+                    {episodeProgress.total != null
+                      ? `${episodeProgress.aired} / ${episodeProgress.total}`
+                      : `${episodeProgress.aired}`}
+                  </span>
                 </div>
-              </section>
-            ) : null}
-
-            <section>
-              <h3 className="mb-3 text-sm font-semibold">{t('detail.preferences')}</h3>
-              <div className="grid gap-2 text-sm sm:grid-cols-2">
-                <PrefRow label={t('preferences.quality')} value={item.preferredQuality} />
-                <PrefRow label={t('preferences.audio')} value={item.preferredAudio} />
-                <PrefRow
-                  label={t('preferences.season')}
-                  value={item.targetSeason != null ? String(item.targetSeason) : null}
-                />
-                <PrefRow
-                  label={t('preferences.interval')}
-                  value={
-                    item.checkInterval != null
-                      ? t('detail.intervalMinutes', { count: item.checkInterval })
-                      : null
-                  }
-                />
-                <PrefRow
-                  label={t('preferences.maxReleases')}
-                  value={item.maxReleasesCount != null ? String(item.maxReleasesCount) : null}
-                />
-                <PrefRow
-                  label={t('preferences.notifyOnce')}
-                  value={item.notifyOnce ? t('detail.yes') : t('detail.no')}
+                <EpisodeProgressMeter
+                  watchedEpisodes={episodeProgress.aired}
+                  totalEpisodes={episodeProgress.total ?? Math.max(episodeProgress.aired, 1)}
+                  episodesAired={episodeProgress.aired}
                 />
               </div>
-            </section>
+            ) : null}
 
-            <Separator />
-
-            <section>
-              <h3 className="mb-3 text-sm font-semibold">{t('detail.releases')}</h3>
-              {releasesQuery.isLoading ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-14 w-full rounded-lg" />
-                  <Skeleton className="h-14 w-full rounded-lg" />
+            {latestRelease ? (
+              <div className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-muted/25 p-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  {locale === 'ru' ? 'Последний релиз' : 'Latest release'}
+                </h3>
+                <div className="break-words text-sm font-bold text-foreground">
+                  {latestRelease.title}
                 </div>
-              ) : releasesQuery.error ? (
-                <p className="text-sm text-destructive">{t('errors.loadReleasesFailed')}</p>
-              ) : !releasesQuery.data?.length ? (
-                <p className="text-sm text-muted-foreground">{t('card.noReleases')}</p>
-              ) : (
-                <ul className="space-y-2">
-                  {releasesQuery.data.map((release, index) => (
-                    <li
-                      key={`${release.title}-${index}`}
-                      className="rounded-lg border bg-card/50 px-3 py-2.5 text-sm transition-colors hover:bg-accent/30"
-                    >
-                      <p className="font-medium leading-snug">{release.title}</p>
-                      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                        {release.quality ? <span>{release.quality}</span> : null}
-                        {release.size ? <span>{release.size}</span> : null}
-                        {release.seeders !== null ? (
-                          <span>{t('card.seeders', { count: release.seeders })}</span>
-                        ) : null}
-                        {release.tracker ? <span>{release.tracker}</span> : null}
-                        {release.createdAt ? (
-                          <span>{formatDate(release.createdAt, locale)}</span>
-                        ) : null}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  {latestRelease.quality ? <span>{latestRelease.quality}</span> : null}
+                  {latestRelease.size ? <span>· {latestRelease.size}</span> : null}
+                  {latestRelease.seeders != null ? (
+                    <span>· {latestRelease.seeders} seeders</span>
+                  ) : null}
+                  {latestRelease.tracker ? <span>· {latestRelease.tracker}</span> : null}
+                  {latestRelease.createdAt ? (
+                    <span>· {formatDate(latestRelease.createdAt, locale)}</span>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </div>
-        </ScrollArea>
+        }
+        rightColumn={
+          <div className="space-y-4">
+            <div className="space-y-3 rounded-[var(--radius-panel)] border border-border bg-muted/25 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--iris)]" aria-hidden />
+                <span>{locale === 'ru' ? 'Мониторинг' : 'Monitoring'}</span>
+              </div>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
+                <div>
+                  <dt className="text-muted-foreground">{locale === 'ru' ? 'Релизов' : 'Releases'}</dt>
+                  <dd className="mt-0.5 font-bold text-foreground">{item.releasesCount}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">{locale === 'ru' ? 'Проверено' : 'Checked'}</dt>
+                  <dd className="mt-0.5 font-bold text-foreground">
+                    {formatDate(item.lastChecked, locale)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">{locale === 'ru' ? 'Качество' : 'Quality'}</dt>
+                  <dd className="mt-0.5 font-bold text-foreground">
+                    {item.preferredQuality || '1080p'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">{locale === 'ru' ? 'Озвучка' : 'Audio'}</dt>
+                  <dd className="mt-0.5 font-bold text-foreground">
+                    {item.preferredAudio || '—'}
+                  </dd>
+                </div>
+                {item.type === 'tv' ? (
+                  <div>
+                    <dt className="text-muted-foreground">{locale === 'ru' ? 'Сезон' : 'Season'}</dt>
+                    <dd className="mt-0.5 font-bold text-foreground">
+                      {item.targetSeason ?? (locale === 'ru' ? 'Все' : 'All')}
+                    </dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt className="text-muted-foreground">{locale === 'ru' ? 'Интервал' : 'Interval'}</dt>
+                  <dd className="mt-0.5 font-bold text-foreground">
+                    {item.checkInterval ?? 60} {locale === 'ru' ? 'мин' : 'min'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">
+                    {locale === 'ru' ? 'Лимит релизов' : 'Max releases'}
+                  </dt>
+                  <dd className="mt-0.5 font-bold text-foreground">
+                    {item.maxReleasesCount ?? '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">
+                    {locale === 'ru' ? 'Уведомить 1 раз' : 'Notify once'}
+                  </dt>
+                  <dd className="mt-0.5 font-bold text-foreground">
+                    {item.notifyOnce
+                      ? locale === 'ru'
+                        ? 'Да'
+                        : 'Yes'
+                      : locale === 'ru'
+                        ? 'Нет'
+                        : 'No'}
+                  </dd>
+                </div>
+              </dl>
+            </div>
 
-        <div className="flex flex-wrap gap-2 border-t bg-muted/30 p-4">
-          <TorrentPreferencesDialog item={item} />
-          <Button
-            variant="outline"
-            className="min-h-11 flex-1 sm:flex-none transition-colors hover:border-primary/50 hover:text-primary"
-            onClick={handleRefresh}
-            disabled={busy}
-            title={refreshLabel}
-          >
-            <RefreshCw
-              className={cn('h-4 w-4', refreshMutation.isPending && 'animate-spin text-primary')}
-              aria-hidden
-            />
-            <span className="ml-2">{refreshLabel}</span>
-          </Button>
-          <Button
-            variant="outline"
-            className="min-h-11 flex-1 sm:flex-none"
-            onClick={handleToggle}
-            disabled={busy}
-          >
-            {toggleMutation.isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            ) : (
-              <Power className="h-4 w-4" aria-hidden />
-            )}
-            <span className="ml-2">{item.enabled ? t('card.pause') : t('card.resume')}</span>
-          </Button>
-          <Button
-            variant="destructive"
-            className="min-h-11 flex-1 sm:flex-none"
-            onClick={handleDelete}
-            disabled={busy}
-          >
-            {deleteMutation.isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            ) : (
-              <Trash2 className="h-4 w-4" aria-hidden />
-            )}
-            <span className="ml-2">{t('card.remove')}</span>
-          </Button>
+            <div className="space-y-1.5 rounded-[var(--radius-panel)] border border-border bg-muted/25 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                <Pin className="h-3.5 w-3.5 text-[var(--iris)]" aria-hidden />
+                <span>{locale === 'ru' ? 'Закреплённая раздача' : 'Pinned release'}</span>
+              </div>
+              <p className="break-words text-xs font-medium text-foreground/90">
+                {item.pinnedReleaseTitle || (locale === 'ru' ? 'Не выбрана' : 'None selected')}
+              </p>
+            </div>
+          </div>
+        }
+        fullWidthBottom={
+          <div className="space-y-3 rounded-[var(--radius-panel)] border border-border bg-muted/20 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              {locale === 'ru' ? 'Все релизы' : 'All releases'} · {releases.length}
+            </h3>
+            {totalReleasePages > 1 ? (
+              <div className="flex items-center gap-1">
+                {Array.from({ length: totalReleasePages }, (_, idx) => idx + 1).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    aria-pressed={p === releasesPage}
+                    onClick={() => setReleasesPage(p)}
+                    className={`h-8 min-w-8 rounded-[var(--radius-control)] px-2 text-xs font-bold transition-colors ${
+                      p === releasesPage
+                        ? 'bg-accent text-[var(--iris)]'
+                        : 'text-muted-foreground hover:bg-muted'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {releasesQuery.isLoading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-14 w-full rounded-[var(--radius-control)]" />
+              <Skeleton className="h-14 w-full rounded-[var(--radius-control)]" />
+            </div>
+          ) : pagedReleases.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t('detail.noReleases')}</p>
+          ) : (
+            <div className="divide-y divide-border">
+              {pagedReleases.map((rel, idx) => (
+                <div key={`${rel.title}-${idx}`} className="py-3 first:pt-0 last:pb-0">
+                  <p className="break-words text-sm font-bold text-foreground">{rel.title}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {[
+                      rel.quality,
+                      rel.size,
+                      rel.seeders != null ? `${rel.seeders} seeders` : null,
+                      rel.tracker,
+                      formatDate(rel.createdAt, locale),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function PrefRow({ label, value }: { label: string; value: string | null | undefined }) {
-  return (
-    <div className="rounded-md border border-dashed px-3 py-2">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-0.5 font-medium">{value?.trim() ? value : '—'}</p>
-    </div>
+        }
+      />
+    </>
   );
 }

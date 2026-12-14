@@ -1,15 +1,19 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { LayoutGrid, List } from 'lucide-react';
 
 import { ReleaseContentCard } from '@/components/releases/release-content-card';
 import { useReleasesModule } from '@/components/releases/releases-module-context';
+import {
+  PageHeading,
+  StateBlock,
+  ViewModeSwitch,
+  type CatalogViewMode,
+} from '@/components/shared';
 import { CatalogPaginationBar } from '@/components/ui/catalog-pagination-bar';
-import { catalogCardGridClassName, catalogListGridClassName } from '@/components/ui/catalog-grid';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -17,13 +21,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useReleaseWatchlist, useReleaseWatchlistStats, useUpdateReleaseWatchlistItem } from '@/lib/releases/hooks';
+import {
+  useReleaseWatchlist,
+  useReleaseWatchlistStats,
+  useUpdateReleaseWatchlistItem,
+} from '@/lib/releases/hooks';
 import type { ReleaseCatalogItem, ReleaseWatchlistStatus } from '@/lib/releases/types';
 import { watchlistItemToCatalogItem } from '@/lib/releases/utils';
 import {
   DEFAULT_CATALOG_PAGE_SIZE,
   type CatalogPageSize,
 } from '@/lib/ui/catalog-pagination';
+import { cn } from '@/lib/utils';
 
 type StatusFilter = 'all' | ReleaseWatchlistStatus;
 type TypeFilter = 'all' | 'movie' | 'show';
@@ -31,14 +40,16 @@ type SortMode = 'releaseDate' | 'popularity' | 'rating';
 
 export function ReleasesWatchlistView() {
   const locale = useLocale();
+  const isRu = locale === 'ru';
   const t = useTranslations('Releases');
-  const lang = locale === 'ru' ? 'ru' : 'en';
+  const lang = isRu ? 'ru' : 'en';
   const { openDetail } = useReleasesModule();
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
-  const [layout, setLayout] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
   const [sort, setSort] = useState<SortMode>('releaseDate');
+  const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<CatalogPageSize>(DEFAULT_CATALOG_PAGE_SIZE);
 
@@ -60,11 +71,19 @@ export function ReleasesWatchlistView() {
   const errorMessage = error instanceof Error ? error.message : error ? t('errors.loadFailed') : null;
 
   const filteredItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
     return items
       .filter((item) => {
         const statusOk = statusFilter === 'all' || item.status === statusFilter;
         const typeOk = typeFilter === 'all' || item.type === typeFilter;
-        return statusOk && typeOk;
+        const queryOk =
+          !q ||
+          [item.title, item.titleRu, item.genre, item.genreRu]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(q);
+        return statusOk && typeOk && queryOk;
       })
       .sort((a, b) => {
         if (sort === 'rating') return (b.rating ?? 0) - (a.rating ?? 0);
@@ -76,27 +95,26 @@ export function ReleasesWatchlistView() {
         if (!dateB) return -1;
         return dateA.localeCompare(dateB);
       });
-  }, [items, sort, statusFilter, typeFilter]);
+  }, [items, sort, statusFilter, typeFilter, query]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const pageItems = filteredItems.slice((page - 1) * pageSize, page * pageSize);
-  const cardsGridClass = layout === 'grid' ? catalogCardGridClassName : catalogListGridClassName;
 
-  useEffect(() => setPage(1), [statusFilter, typeFilter, sort, pageSize]);
+  useEffect(() => setPage(1), [statusFilter, typeFilter, sort, pageSize, query]);
   useEffect(() => setPage((value) => Math.min(value, totalPages)), [totalPages]);
 
-  const handleStatusChange = async (catalogItem: ReleaseCatalogItem, status: ReleaseWatchlistStatus) => {
+  const handleStatusChange = async (
+    catalogItem: ReleaseCatalogItem,
+    status: ReleaseWatchlistStatus,
+  ) => {
     const watchlistItem = items.find(
-      (entry) => entry.tmdbId === catalogItem.tmdbId && entry.type === catalogItem.type
+      (entry) => entry.tmdbId === catalogItem.tmdbId && entry.type === catalogItem.type,
     );
-    if (!watchlistItem || watchlistItem.status === status) {
-      return;
-    }
-
+    if (!watchlistItem || watchlistItem.status === status) return;
     try {
       await updateMutation.mutateAsync({ id: watchlistItem.id, status });
     } catch {
-      // invalidation handled by mutation; errors surface on next fetch if needed
+      // handled by query invalidation
     }
   };
 
@@ -105,48 +123,50 @@ export function ReleasesWatchlistView() {
     setPage(1);
   };
 
-  return (
-    <div className="container space-y-4 px-4 py-4">
-      <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
-        {[
-          { label: t('stats.total'), value: stats.total },
-          { label: t('stats.watching'), value: stats.watching },
-          { label: t('stats.plan'), value: stats.plan },
-          { label: t('stats.watched'), value: stats.watched },
-          { label: t('stats.movies'), value: stats.movies },
-          { label: t('stats.shows'), value: stats.shows },
-        ].map((stat) => (
-          <div key={stat.label} className="rounded-xl border bg-card/60 px-4 py-3">
-            <p className="text-xs text-muted-foreground">{stat.label}</p>
-            <p className="text-2xl font-semibold">{stat.value}</p>
-          </div>
-        ))}
-      </div>
+  const statusChips: Array<[StatusFilter, string, number]> = [
+    ['all', t('filters.allStatuses'), stats.total],
+    ['watching', t('status.watching'), stats.watching],
+    ['plan', t('status.plan'), stats.plan],
+    ['watched', t('status.watched'), stats.watched],
+  ];
 
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
-          <SelectTrigger className="min-h-11 w-full sm:w-44">
-            <SelectValue placeholder={t('filters.status')} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t('filters.allStatuses')}</SelectItem>
-            <SelectItem value="watching">{t('status.watching')}</SelectItem>
-            <SelectItem value="plan">{t('status.plan')}</SelectItem>
-            <SelectItem value="watched">{t('status.watched')}</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={sort} onValueChange={(value) => setSort(value as SortMode)}>
-          <SelectTrigger className="min-h-11 w-full sm:w-44">
-            <SelectValue placeholder={t('filters.sort')} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="releaseDate">{t('filters.sortReleaseDate')}</SelectItem>
-            <SelectItem value="popularity">{t('filters.sortPopularity')}</SelectItem>
-            <SelectItem value="rating">{t('filters.sortRating')}</SelectItem>
-          </SelectContent>
-        </Select>
+  return (
+    <div className="mx-auto w-[min(1280px,93%)] space-y-5 pb-10">
+      <PageHeading
+        title={isRu ? 'Мой список' : 'My list'}
+        actions={
+          <ViewModeSwitch
+            value={viewMode}
+            modes={['frames', 'portraits', 'list']}
+            onChange={setViewMode}
+            labels={{
+              focus: isRu ? 'В фокусе' : 'Focus',
+              list: isRu ? 'Список' : 'List',
+              frames: isRu ? 'Кадры' : 'Frames',
+              portraits: isRu ? 'Постеры' : 'Posters',
+            }}
+          />
+        }
+      />
+
+      {/* Тулбар как в демо: поиск + тип + сортировка */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[200px] flex-1 sm:max-w-[360px]">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={isRu ? 'Поиск по названию…' : 'Search by title…'}
+            className="min-h-11 bg-card pl-9"
+          />
+        </div>
+
         <Select value={typeFilter} onValueChange={(value) => setTypeFilter(value as TypeFilter)}>
-          <SelectTrigger className="min-h-11 w-full sm:w-44">
+          <SelectTrigger className="min-h-11 w-full bg-card sm:w-44">
             <SelectValue placeholder={t('filters.type')} />
           </SelectTrigger>
           <SelectContent>
@@ -155,28 +175,47 @@ export function ReleasesWatchlistView() {
             <SelectItem value="show">{t('type.show')}</SelectItem>
           </SelectContent>
         </Select>
-        <div className="flex gap-1 sm:ml-auto" role="group" aria-label={t('view.label')}>
-          <Button type="button" size="icon" variant={layout === 'grid' ? 'secondary' : 'ghost'} onClick={() => setLayout('grid')} aria-label={t('view.grid')}>
-            <LayoutGrid className="size-4" />
-          </Button>
-          <Button type="button" size="icon" variant={layout === 'list' ? 'secondary' : 'ghost'} onClick={() => setLayout('list')} aria-label={t('view.list')}>
-            <List className="size-4" />
-          </Button>
-        </div>
+
+        <Select value={sort} onValueChange={(value) => setSort(value as SortMode)}>
+          <SelectTrigger className="min-h-11 w-full bg-card sm:w-48">
+            <SelectValue placeholder={t('filters.sort')} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="releaseDate">{t('filters.sortReleaseDate')}</SelectItem>
+            <SelectItem value="popularity">{t('filters.sortPopularity')}</SelectItem>
+            <SelectItem value="rating">{t('filters.sortRating')}</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
-      {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+      {/* Чипы статусов со счётчиками */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {statusChips.map(([key, label, count]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={statusFilter === key}
+            onClick={() => setStatusFilter(key)}
+            className={cn(
+              'min-h-10 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+              statusFilter === key
+                ? 'bg-accent text-[var(--iris)]'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+            )}
+          >
+            {label} · {count}
+          </button>
+        ))}
+      </div>
 
       {loading ? (
-        <div className={cardsGridClass}>
-          {Array.from({ length: Math.min(pageSize, 10) }).map((_, index) => (
-            <Skeleton key={index} className="aspect-[2/3] w-full rounded-xl" />
-          ))}
-        </div>
+        <StateBlock variant="loading-deck" skeletonCount={8} />
+      ) : errorMessage ? (
+        <StateBlock variant="error" title={errorMessage} />
       ) : filteredItems.length === 0 ? (
-        <p className="py-12 text-center text-sm text-muted-foreground">{t('emptyWatchlist')}</p>
-      ) : (
-        <div className={cardsGridClass}>
+        <StateBlock variant="empty" title={t('emptyWatchlist')} />
+      ) : viewMode === 'list' ? (
+        <div className="space-y-2.5">
           {pageItems.map((item) => (
             <ReleaseContentCard
               key={item.id}
@@ -184,7 +223,27 @@ export function ReleasesWatchlistView() {
               watchlistStatus={item.status}
               onStatusChange={handleStatusChange}
               onOpen={openDetail}
-              layout={layout}
+              layout="list"
+            />
+          ))}
+        </div>
+      ) : (
+        <div
+          className={cn(
+            'grid gap-4',
+            viewMode === 'portraits'
+              ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+          )}
+        >
+          {pageItems.map((item) => (
+            <ReleaseContentCard
+              key={item.id}
+              item={watchlistItemToCatalogItem(item)}
+              watchlistStatus={item.status}
+              onStatusChange={handleStatusChange}
+              onOpen={openDetail}
+              layout={viewMode === 'portraits' ? 'portraits' : 'frames'}
             />
           ))}
         </div>

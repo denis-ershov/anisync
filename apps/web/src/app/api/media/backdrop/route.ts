@@ -12,6 +12,8 @@ export async function GET(request: NextRequest) {
   const typeParam = sp.get('type') === 'movie' ? 'movie' : 'tv';
   const tmdbIdRaw = sp.get('tmdbId');
   const title = sp.get('title')?.trim() ?? '';
+  const altTitle = sp.get('altTitle')?.trim() ?? '';
+  const isAnime = sp.get('anime') === '1' || sp.get('anime') === 'true';
   const yearRaw = sp.get('year');
   const year = yearRaw ? Number.parseInt(yearRaw, 10) : null;
 
@@ -22,10 +24,12 @@ export async function GET(request: NextRequest) {
     if (Number.isFinite(tmdbId) && tmdbId > 0) {
       backdropUrl = await resolveCleanBackdropByTmdbId(typeParam, tmdbId);
     }
-  } else if (title) {
-    backdropUrl = await resolveCleanBackdropByTitle(title, {
+  } else if (title || altTitle) {
+    backdropUrl = await resolveCleanBackdropByTitle(title || altTitle, {
+      altTitles: altTitle && altTitle !== title ? [altTitle] : [],
       mediaType: typeParam,
       year: Number.isFinite(year) ? year : null,
+      isAnime,
     });
   }
 

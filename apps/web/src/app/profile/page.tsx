@@ -1,4 +1,5 @@
 import { PlatformShell } from "@/components/platform-shell";
+import { ProfileCollectionSection } from "@/components/profile/profile-collection-section";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -110,6 +111,9 @@ export default async function ProfilePage() {
                         </div>
                     </div>
                 </section>
+
+                {/* Моя коллекция и В планах на сезоны (как в демо) */}
+                <ProfileCollectionSection />
             </div>
         </PlatformShell>
     );

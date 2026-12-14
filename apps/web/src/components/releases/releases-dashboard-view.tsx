@@ -1,94 +1,268 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { RefreshCw, Search } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
-import { ReleaseScheduleItem } from '@/components/releases/release-schedule-item';
-import { Skeleton } from '@/components/ui/skeleton';
+import { ReleaseContentCard } from '@/components/releases/release-content-card';
+import { useReleasesModule } from '@/components/releases/releases-module-context';
+import {
+  PageHeading,
+  StateBlock,
+  ViewModeSwitch,
+  type CatalogViewMode,
+} from '@/components/shared';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/auth-context';
-import { useReleaseWatchlist } from '@/lib/releases/hooks';
-import { buildWeekSchedule, formatShortDate } from '@/lib/releases/utils';
+import {
+  useReleaseWatchlist,
+  useUpdateReleaseWatchlistItem,
+} from '@/lib/releases/hooks';
+import {
+  buildWeekSchedule,
+  formatShortDate,
+  watchlistItemToCatalogItem,
+} from '@/lib/releases/utils';
+import type { ReleaseCatalogItem, ReleaseWatchlistStatus } from '@/lib/releases/types';
 import { cn } from '@/lib/utils';
 
 const weekdayKeys = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 
 export function ReleasesDashboardView() {
   const locale = useLocale();
+  const isRu = locale === 'ru';
   const t = useTranslations('Releases');
-  const lang = locale === 'ru' ? 'ru' : 'en';
+  const lang = isRu ? 'ru' : 'en';
   const { user } = useAuth();
   const timeZone = user?.settings?.timezone;
+  const { openDetail } = useReleasesModule();
 
-  const { data: items = [], isLoading, error } = useReleaseWatchlist(lang);
+  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
+  const [selectedDay, setSelectedDay] = useState<string>('all');
+  const [query, setQuery] = useState('');
 
-  const schedule = useMemo(() => buildWeekSchedule(items, new Date(), timeZone), [items, timeZone]);
-  const errorMessage = error instanceof Error ? error.message : error ? t('errors.loadFailed') : null;
+  const { data: items = [], isLoading, error, refetch, isFetching } = useReleaseWatchlist(lang);
+  const updateMutation = useUpdateReleaseWatchlistItem();
 
-  if (isLoading) {
-    return (
-      <div className="container space-y-4 px-4 py-4">
-        <Skeleton className="h-28 w-full rounded-xl" />
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <Skeleton key={index} className="h-40 w-full rounded-xl" />
-          ))}
-        </div>
-      </div>
+  const schedule = useMemo(
+    () => buildWeekSchedule(items, new Date(), timeZone),
+    [items, timeZone],
+  );
+  const errorMessage =
+    error instanceof Error ? error.message : error ? t('errors.loadFailed') : null;
+
+  const statusByKey = useMemo(() => {
+    const map = new Map<string, ReleaseWatchlistStatus>();
+    for (const item of items) {
+      map.set(`${item.type}:${item.tmdbId}`, item.status);
+    }
+    return map;
+  }, [items]);
+
+  const handleStatusChange = async (
+    catalogItem: ReleaseCatalogItem,
+    nextStatus: ReleaseWatchlistStatus,
+  ) => {
+    const found = items.find(
+      (i) => i.tmdbId === catalogItem.tmdbId && i.type === catalogItem.type,
     );
-  }
+    if (!found) return;
+    await updateMutation.mutateAsync({ id: found.id, status: nextStatus });
+  };
+
+  const filteredDays = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return schedule.days
+      .filter((day) => selectedDay === 'all' || day.dateKey === selectedDay)
+      .map((day) => ({
+        ...day,
+        items: q
+          ? day.items.filter((item) =>
+              [item.title, item.titleRu, item.genre, item.genreRu]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase()
+                .includes(q),
+            )
+          : day.items,
+      }))
+      .filter((day) => selectedDay !== 'all' || day.items.length > 0);
+  }, [schedule.days, selectedDay, query]);
+
+  const totalWeekItems = useMemo(
+    () => schedule.days.reduce((acc, day) => acc + day.items.length, 0),
+    [schedule.days],
+  );
 
   return (
-    <div className="container space-y-4 px-4 py-4">
-      {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
+    <div className="mx-auto w-[min(1280px,93%)] space-y-5 pb-10">
+      <PageHeading
+        title={isRu ? 'Расписание релизов' : 'Release schedule'}
+        actions={
+          <ViewModeSwitch
+            value={viewMode}
+            modes={['frames', 'portraits', 'list']}
+            onChange={setViewMode}
+            labels={{
+              focus: isRu ? 'В фокусе' : 'Focus',
+              list: isRu ? 'Список' : 'List',
+              frames: isRu ? 'Кадры' : 'Frames',
+              portraits: isRu ? 'Постеры' : 'Posters',
+            }}
+          />
+        }
+      />
 
-      <section className="rounded-xl border bg-card/60 p-4">
-        <h2 className="text-base font-semibold">{t('dashboard.todayTitle')}</h2>
-        <p className="text-sm text-muted-foreground">{formatShortDate(schedule.days[0]?.dateKey ?? '', locale)}</p>
-        {schedule.todayItems.length === 0 ? (
-          <p className="pt-4 text-sm text-muted-foreground">{t('dashboard.emptyToday')}</p>
-        ) : (
-          <div className="mt-4 space-y-2">
-            {schedule.todayItems.map((item) => (
-              <ReleaseScheduleItem key={item.id} item={item} dateKey={schedule.days[0]?.dateKey ?? ''} />
-            ))}
-          </div>
-        )}
-      </section>
+      {/* Тулбар: поиск + обновить */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[200px] flex-1 sm:max-w-[360px]">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={
+              isRu ? 'Название, жанр…' : 'Title, genre…'
+            }
+            className="min-h-11 bg-card pl-9"
+          />
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          className="min-h-11 gap-1.5 font-bold"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+        >
+          <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} aria-hidden />
+          <span>{isRu ? 'Обновить' : 'Refresh'}</span>
+        </Button>
+      </div>
 
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">{t('dashboard.weekTitle')}</h2>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {schedule.days.map((day) => (
-            <div
+      {/* DateRail: 8 кнопок (Все дни + 7 дней недели) */}
+      <div className="flex items-stretch gap-1.5 overflow-x-auto pb-1">
+        <button
+          type="button"
+          aria-pressed={selectedDay === 'all'}
+          onClick={() => setSelectedDay('all')}
+          className={cn(
+            'flex min-h-[58px] min-w-[84px] shrink-0 flex-col items-center justify-center rounded-[var(--radius-panel)] border px-3 py-2 text-xs font-bold transition-colors',
+            selectedDay === 'all'
+              ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
+              : 'border-border bg-card text-muted-foreground hover:border-[var(--iris)]/50 hover:text-foreground',
+          )}
+        >
+          <span>{isRu ? 'Все дни' : 'All days'}</span>
+          <span className="mt-0.5 text-[11px] opacity-80">{totalWeekItems}</span>
+        </button>
+
+        {schedule.days.map((day) => {
+          const active = selectedDay === day.dateKey;
+          return (
+            <button
               key={day.dateKey}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setSelectedDay(day.dateKey)}
               className={cn(
-                'rounded-xl border bg-card/40 p-4',
-                day.isToday && 'border-primary/40 bg-primary/5'
+                'flex min-h-[58px] min-w-[92px] flex-1 shrink-0 flex-col items-center justify-center rounded-[var(--radius-panel)] border px-3 py-2 text-xs font-bold transition-colors',
+                active
+                  ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
+                  : 'border-border bg-card text-muted-foreground hover:border-[var(--iris)]/50 hover:text-foreground',
               )}
             >
-              <div className="mb-3 flex items-baseline justify-between gap-2">
-                <div>
-                  <p className="text-sm font-semibold">
-                    {day.isToday ? t('dashboard.today') : t(`dashboard.weekdays.${weekdayKeys[day.weekday]}`)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{formatShortDate(day.dateKey, locale)}</p>
-                </div>
-                <span className="text-xs text-muted-foreground">{day.items.length}</span>
+              <span className="flex items-center gap-1">
+                {day.isToday
+                  ? t('dashboard.today')
+                  : t(`dashboard.weekdays.${weekdayKeys[day.weekday]}`)}
+                {day.items.length > 0 ? (
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--mint)]" aria-hidden />
+                ) : null}
+              </span>
+              <span className="mt-0.5 text-[11px] font-medium opacity-80">
+                {formatShortDate(day.dateKey, locale)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {isLoading ? (
+        <StateBlock variant="loading-deck" skeletonCount={8} />
+      ) : errorMessage ? (
+        <StateBlock variant="error" title={errorMessage} />
+      ) : filteredDays.every((d) => d.items.length === 0) ? (
+        <StateBlock
+          variant="empty"
+          title={isRu ? 'Нет релизов на выбранные дни' : 'No releases scheduled'}
+          description={t('dashboard.emptyToday')}
+        />
+      ) : (
+        <div className="space-y-7">
+          {filteredDays.map((day) => (
+            <section key={day.dateKey} className="space-y-3.5">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-lg font-extrabold tracking-tight">
+                  {day.isToday
+                    ? t('dashboard.today')
+                    : t(`dashboard.weekdays.${weekdayKeys[day.weekday]}`)}{' '}
+                  · {formatShortDate(day.dateKey, locale)}
+                </h2>
+                <span className="rounded-[var(--radius-label)] bg-card px-2 py-0.5 text-xs font-bold text-muted-foreground">
+                  {day.items.length}
+                </span>
               </div>
 
               {day.items.length === 0 ? (
-                <p className="text-xs text-muted-foreground">{t('dashboard.emptyDay')}</p>
+                <p className="text-sm text-muted-foreground">{t('dashboard.emptyDay')}</p>
+              ) : viewMode === 'list' ? (
+                <div className="space-y-2.5">
+                  {day.items.map((item) => {
+                    const catalogItem = watchlistItemToCatalogItem(item);
+                    return (
+                      <ReleaseContentCard
+                        key={item.id}
+                        item={catalogItem}
+                        layout="list"
+                        watchlistStatus={statusByKey.get(`${item.type}:${item.tmdbId}`) ?? null}
+                        onStatusChange={handleStatusChange}
+                        onOpen={openDetail}
+                      />
+                    );
+                  })}
+                </div>
               ) : (
-                <div className="space-y-2">
-                  {day.items.map((item) => (
-                    <ReleaseScheduleItem key={item.id} item={item} dateKey={day.dateKey} />
-                  ))}
+                <div
+                  className={cn(
+                    'grid gap-4',
+                    viewMode === 'portraits'
+                      ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+                  )}
+                >
+                  {day.items.map((item) => {
+                    const catalogItem = watchlistItemToCatalogItem(item);
+                    return (
+                      <ReleaseContentCard
+                        key={item.id}
+                        item={catalogItem}
+                        layout={viewMode === 'portraits' ? 'portraits' : 'frames'}
+                        watchlistStatus={statusByKey.get(`${item.type}:${item.tmdbId}`) ?? null}
+                        onStatusChange={handleStatusChange}
+                        onOpen={openDetail}
+                      />
+                    );
+                  })}
                 </div>
               )}
-            </div>
+            </section>
           ))}
         </div>
-      </section>
+      )}
     </div>
   );
 }

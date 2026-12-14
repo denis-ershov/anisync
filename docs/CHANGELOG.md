@@ -23,6 +23,12 @@
 5. **Главная «Моя неделя» (`/`):** 7-дневный календарь (аниме + релизы), 4 режима (`В фокусе`, `Список`, `Кадры`, `Постеры`), Hero-карточка + Agenda и «Продолжить просмотр» с Undo-тостом.
 6. **Telegram Rich Messages (Bot API 10.1):** `buildTorrentRichMessagePayload` (`compact`/`standard`/`premium`), `sendTelegramRichMessage` с fallback на `sendPhoto`, подписанные временные ссылки `/api/torrents/dl/[token]` (HMAC-SHA256) без раскрытия API-ключа Prowlarr и настройки оформления в `/settings/notifications`.
 7. **Полный перенос демо, логотип из фавикона и выбор шрифтов:** единый `BrandLogo` (вектор из `public/logo.svg`) в шапке и на `/login`/`/register`, выбор 5 кириллических шрифтов в `/settings/appearance` (`Manrope`, `Sofia Sans`, `Inter`, `Plus Jakarta Sans`, `Rubik`), полный перенос `/anime`, `/seasons`, `/releases/*`, `/torrents`, `/profile` и `/settings/*` на `PlatformShell`, `MediaCard`/`MediaRow`, `MediaDetailDialog`, `DateRail`, `SeasonNav` и `EpisodeProgressMeter`.
+8. **Глобальный аудит 100% соответствия демо, фикс длинных названий и TMDB backdrops на аниме:**
+   - Устранён конфликт `line-clamp-2 block` в `MediaCard` и `AnimeCard`; для длинных названий реализован Вариант A (строго 2 строки поверх арта + всплывающий тултип с полным названием при наведении и безопасный отступ от верхних бейджей).
+   - Улучшен поиск чистых TMDB backdrops для аниме (`buildTmdbSearchQueries` снимает суффиксы сезонов и добавляет префикс до `:`, ранжирование с приоритетом Animation/JP, fallback `tv` → `movie`, ленивая подгрузка в `MediaCard` через `IntersectionObserver`).
+   - `/torrents` полностью пересобран по демо: `.health`-баннер, тулбар с диалогами «По IMDb ID» и «Автообновление», `ViewModeSwitch` (`Кадры/Постеры/Список`), карточки на `MediaCard`/`MediaRow` и модалка на `MediaDetailDialog`.
+   - `/profile` дополнен секциями «Моя коллекция» (с фильтрами, видами и модалкой) и «В планах на сезоны».
+   - `/releases/dashboard`, `/releases/discover`, `/releases/watchlist`, 5 оставшихся страниц `/settings/*`, мобильный `<select>` в `SidebarNav` и `public/offline.html` приведены к единой дизайн-системе.
 
 ## 2026-12-11 (feat/seasons-and-discover-search-pagination: сезонный каталог аниме и пагинация поиска релизов)
 

@@ -1,14 +1,19 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, List, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { ReleaseContentCard } from '@/components/releases/release-content-card';
 import { useReleasesModule } from '@/components/releases/releases-module-context';
+import {
+  PageHeading,
+  StateBlock,
+  ViewModeSwitch,
+  type CatalogViewMode,
+} from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { CatalogPaginationBar } from '@/components/ui/catalog-pagination-bar';
-import { catalogCardGridClassName, catalogListGridClassName } from '@/components/ui/catalog-grid';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -25,7 +30,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import { Skeleton } from '@/components/ui/skeleton';
 import {
   useAddToReleaseWatchlist,
   useReleaseGenres,
@@ -123,7 +127,7 @@ export function ReleasesDiscoverView() {
   const [pageSize, setPageSize] = useState<CatalogPageSize>(DEFAULT_CATALOG_PAGE_SIZE);
   const [actionError, setActionError] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [layout, setLayout] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -200,8 +204,6 @@ export function ReleasesDiscoverView() {
   const hasPreviousPage = isSearchMode ? false : (catalog?.hasPreviousPage ?? false);
   const totalPages = isSearchMode ? undefined : catalog?.totalPages;
 
-  const cardsGridClass = layout === 'grid' ? catalogCardGridClassName : catalogListGridClassName;
-
   const watchlistMap = useMemo(() => {
     const map = new Map<string, ReleaseWatchlistItem>();
     for (const item of watchlist) {
@@ -266,7 +268,24 @@ export function ReleasesDiscoverView() {
   };
 
   return (
-    <div className="container space-y-4 px-4 py-4">
+    <div className="mx-auto w-[min(1280px,93%)] space-y-5 pb-10">
+      <PageHeading
+        title={locale === 'ru' ? 'Каталог релизов' : 'Release catalog'}
+        actions={
+          <ViewModeSwitch
+            value={viewMode}
+            modes={['frames', 'portraits', 'list']}
+            onChange={setViewMode}
+            labels={{
+              focus: locale === 'ru' ? 'В фокусе' : 'Focus',
+              list: locale === 'ru' ? 'Список' : 'List',
+              frames: locale === 'ru' ? 'Кадры' : 'Frames',
+              portraits: locale === 'ru' ? 'Постеры' : 'Posters',
+            }}
+          />
+        }
+      />
+
       <div className="space-y-3">
         <div
           className={cn(
@@ -344,34 +363,22 @@ export function ReleasesDiscoverView() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {isSearchMode ? (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>
-              {t('searchModeHint', { query: debouncedQuery })}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-xs"
-              onClick={handleClearSearch}
-            >
-              {t('clearSearch')}
-            </Button>
-          </div>
-        ) : (
-          <span />
-        )}
-        <div className="flex justify-end gap-1" role="group" aria-label={t('view.label')}>
-          <Button type="button" size="icon" variant={layout === 'grid' ? 'secondary' : 'ghost'} onClick={() => setLayout('grid')} aria-label={t('view.grid')}>
-            <LayoutGrid className="size-4" />
-          </Button>
-          <Button type="button" size="icon" variant={layout === 'list' ? 'secondary' : 'ghost'} onClick={() => setLayout('list')} aria-label={t('view.list')}>
-            <List className="size-4" />
+      {isSearchMode ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>
+            {t('searchModeHint', { query: debouncedQuery })}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            onClick={handleClearSearch}
+          >
+            {t('clearSearch')}
           </Button>
         </div>
-      </div>
+      ) : null}
 
       {errorMessage ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 p-4">
@@ -400,15 +407,22 @@ export function ReleasesDiscoverView() {
       ) : null}
 
       {loading ? (
-        <div className={cardsGridClass}>
-          {Array.from({ length: Math.min(pageSize, 10) }).map((_, index) => (
-            <Skeleton key={index} className="aspect-[2/3] w-full rounded-xl" />
-          ))}
-        </div>
+        <StateBlock variant="loading-deck" skeletonCount={8} />
       ) : items.length === 0 && !fetchError ? (
-        <p className="py-12 text-center text-sm text-muted-foreground">{t('emptyCatalog')}</p>
+        <StateBlock variant="empty" title={t('emptyCatalog')} />
       ) : items.length > 0 ? (
-        <div className={cardsGridClass}>
+        <div
+          className={
+            viewMode === 'list'
+              ? 'space-y-2.5'
+              : cn(
+                  'grid gap-4',
+                  viewMode === 'portraits'
+                    ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+                )
+          }
+        >
           {items.map((item) => {
             const watchlistItem = watchlistMap.get(`${item.tmdbId}:${item.type}`);
             return (
@@ -418,7 +432,7 @@ export function ReleasesDiscoverView() {
                 watchlistStatus={watchlistItem?.status ?? null}
                 onStatusClick={handleStatusClick}
                 onOpen={openDetail}
-                layout={layout}
+                layout={viewMode === 'list' ? 'list' : viewMode === 'portraits' ? 'portraits' : 'frames'}
               />
             );
           })}

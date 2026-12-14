@@ -1,8 +1,12 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { MediaArtwork } from '@/components/shared/media-artwork';
+import {
+  useCleanBackdrop,
+  type UseCleanBackdropInput,
+} from '@/components/shared/use-clean-backdrop';
 import { cn } from '@/lib/utils';
 
 export type MediaCardMode = 'frames' | 'portraits';
@@ -11,6 +15,11 @@ type MediaCardProps = {
   title: string;
   posterUrl?: string | null;
   backdropUrl?: string | null;
+  /**
+   * Опциональные параметры для автоматической ленивой подгрузки чистого TMDB backdrop
+   * в режиме «Кадры» (`frames`), когда `backdropUrl` ещё не задан.
+   */
+  backdropQuery?: Omit<UseCleanBackdropInput, 'enabled' | 'existingBackdropUrl'>;
   kind?: 'anime' | 'movie' | 'show';
   mode?: MediaCardMode;
   stamp?: ReactNode;
@@ -27,12 +36,15 @@ type MediaCardProps = {
  * Единая медиа-карточка AniSync:
  * - семантический `<article>` с `container: card / inline-size`;
  * - кнопка открытия `.artwork` не содержит вложенных ссылок или кнопок (угловые контролы вынесены рядом);
- * - поддерживает режим `frames` (`aspect-[1.55]`) и `portraits` (`aspect-[0.79]`).
+ * - поддерживает режим `frames` (`aspect-[1.55]`) и `portraits` (`aspect-[0.79]`);
+ * - Вариант A для длинных названий: строгий `line-clamp-2` (без конфликтующего `block`) +
+ *   нативный `title` и кастомный hover-тултип с полным названием.
  */
 export function MediaCard({
   title,
   posterUrl,
   backdropUrl,
+  backdropQuery,
   kind = 'anime',
   mode = 'frames',
   stamp,
@@ -45,9 +57,48 @@ export function MediaCard({
   className,
 }: MediaCardProps) {
   const isFrames = mode === 'frames';
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [inView, setInView] = useState(false);
+
+  const shouldLazyResolveBackdrop = Boolean(isFrames && !backdropUrl && backdropQuery);
+
+  useEffect(() => {
+    if (!shouldLazyResolveBackdrop || inView) return;
+    const node = cardRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '220px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shouldLazyResolveBackdrop, inView]);
+
+  const resolvedBackdrop = useCleanBackdrop({
+    enabled: shouldLazyResolveBackdrop && inView,
+    existingBackdropUrl: backdropUrl,
+    tmdbId: backdropQuery?.tmdbId,
+    mediaType: backdropQuery?.mediaType ?? (kind === 'movie' ? 'movie' : 'tv'),
+    title: backdropQuery?.title,
+    altTitle: backdropQuery?.altTitle,
+    year: backdropQuery?.year,
+    isAnime: backdropQuery?.isAnime ?? kind === 'anime',
+  });
+
+  const effectiveBackdrop = backdropUrl || resolvedBackdrop;
+  const isLongTitle = title.length > 34;
 
   return (
     <article
+      ref={cardRef}
       className={cn(
         'anisync-card-container group relative flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card transition-all duration-200 hover:border-[var(--iris)]/70 hover:shadow-[0_10px_24px_rgba(4,4,10,0.28)] focus-within:border-[var(--iris)]/70',
         className,
@@ -63,15 +114,16 @@ export function MediaCard({
           type="button"
           onClick={onOpen}
           disabled={!onOpen}
+          title={title}
           aria-label={openAriaLabel || title}
           className={cn(
-            'absolute inset-0 block h-full w-full p-0 text-left focus-visible:outline-offset-[-4px]',
+            'group/art absolute inset-0 block h-full w-full p-0 text-left focus-visible:outline-offset-[-4px]',
             onOpen && 'cursor-pointer',
           )}
         >
           <MediaArtwork
             posterUrl={posterUrl}
-            backdropUrl={backdropUrl}
+            backdropUrl={effectiveBackdrop}
             alt={title}
             preferWide={isFrames}
             kind={kind}
@@ -79,18 +131,32 @@ export function MediaCard({
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(11,12,23,0.22),transparent_28%,rgba(9,10,22,0.08)_40%,rgba(11,10,21,0.9)_100%)]"
+            className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(11,12,23,0.26),transparent_28%,rgba(9,10,22,0.12)_45%,rgba(11,10,21,0.92)_100%)]"
           />
           {stamp ? (
-            <span className="pointer-events-none absolute left-2.5 top-2.5 z-[1] inline-flex min-h-7 items-center gap-1.5 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/85 px-2 py-1 text-xs font-bold leading-none text-white backdrop-blur-md">
+            <span className="pointer-events-none absolute left-2.5 top-2.5 z-[1] inline-flex min-h-7 max-w-[calc(100%-64px)] items-center gap-1.5 truncate rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/85 px-2 py-1 text-xs font-bold leading-none text-white backdrop-blur-md">
               {stamp}
             </span>
           ) : null}
-          <span className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] bg-gradient-to-t from-[#0b0a15]/75 to-transparent px-3.5 pb-3 pt-9">
-            <strong className="line-clamp-2 block text-base font-extrabold leading-[1.18] tracking-[-0.025em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.7)] sm:text-lg">
+
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] bg-gradient-to-t from-[#0b0a15]/85 via-[#0b0a15]/45 to-transparent px-3.5 pb-3 pt-11">
+            <strong
+              title={title}
+              className="line-clamp-2 text-[15px] font-extrabold leading-[1.2] tracking-[-0.025em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)] sm:text-[17px]"
+            >
               {title}
             </strong>
           </span>
+
+          {/* Всплывающая подсказка с полным названием для длинных тайтлов */}
+          {isLongTitle ? (
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-[3] translate-y-1 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/95 px-3 py-2 text-xs font-bold leading-snug text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover/art:translate-y-0 group-hover/art:opacity-100 group-focus-visible/art:translate-y-0 group-focus-visible/art:opacity-100"
+            >
+              {title}
+            </span>
+          ) : null}
         </button>
 
         {corner ? (
@@ -150,6 +216,7 @@ export function MediaRow({
         type="button"
         onClick={onOpen}
         disabled={!onOpen}
+        title={title}
         className={cn(
           'flex min-w-0 flex-1 items-center gap-3.5 text-left',
           onOpen && 'cursor-pointer hover:text-[var(--iris)]',
@@ -159,7 +226,10 @@ export function MediaRow({
           <MediaArtwork posterUrl={posterUrl} alt={title} kind={kind} />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="line-clamp-2 text-sm font-extrabold leading-snug text-foreground sm:text-base">
+          <div
+            title={title}
+            className="line-clamp-2 text-sm font-extrabold leading-snug text-foreground sm:text-base"
+          >
             {title}
           </div>
           {subtitle ? (

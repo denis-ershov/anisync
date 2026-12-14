@@ -105,6 +105,8 @@ function HeroFeatureCard({
     tmdbId: event.tmdbId,
     mediaType: event.kind === 'movie' ? 'movie' : 'tv',
     title: event.originalTitle || event.title,
+    altTitle: event.title,
+    isAnime: event.kind === 'anime',
   });
 
   const unwatched =
@@ -743,6 +745,13 @@ export function MyWeekView() {
               title={ev.title}
               posterUrl={ev.posterUrl}
               backdropUrl={ev.backdropUrl}
+              backdropQuery={{
+                tmdbId: ev.tmdbId,
+                title: ev.originalTitle || ev.title,
+                altTitle: ev.title,
+                mediaType: ev.kind === 'movie' ? 'movie' : 'tv',
+                isAnime: ev.kind === 'anime',
+              }}
               kind={ev.kind}
               mode={mode === 'portraits' ? 'portraits' : 'frames'}
               onOpen={() => handleOpenEvent(ev)}
@@ -840,6 +849,14 @@ export function MyWeekView() {
                   key={ev.key}
                   title={ev.title}
                   posterUrl={ev.posterUrl}
+                  backdropUrl={ev.backdropUrl}
+                  backdropQuery={{
+                    tmdbId: ev.tmdbId,
+                    title: ev.originalTitle || ev.title,
+                    altTitle: ev.title,
+                    mediaType: 'tv',
+                    isAnime: true,
+                  }}
                   kind="anime"
                   mode={mode === 'portraits' ? 'portraits' : 'frames'}
                   onOpen={() => handleOpenEvent(ev)}

@@ -97,64 +97,79 @@ export default function AdminImportPage() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold">{t('title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('description')}</p>
-      </div>
-
-      <div className="grid gap-3 rounded-lg border p-4 sm:grid-cols-3">
-        <div>
-          <p className="text-xs text-muted-foreground">{t('totalUsers')}</p>
-          <p className="text-2xl font-semibold">{status?.totalUsers ?? '—'}</p>
+      <section className="rounded-[var(--radius-panel)] border border-border bg-card p-6 space-y-5">
+        <div className="space-y-1">
+          <h2 className="text-lg font-extrabold tracking-tight">{t('title')}</h2>
+          <p className="text-sm text-muted-foreground">{t('description')}</p>
         </div>
-        <div>
-          <p className="text-xs text-muted-foreground">{t('migratedUsers')}</p>
-          <p className="text-2xl font-semibold">{status?.ontrashMigratedUsers ?? '—'}</p>
+
+        {/* Сетка .numbers из демо */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-[var(--radius-panel)] border border-border bg-muted/25 p-4">
+            <b className="block text-2xl font-extrabold tracking-tight">
+              {status?.totalUsers ?? '—'}
+            </b>
+            <small className="mt-1 block text-xs font-semibold text-muted-foreground">
+              {t('totalUsers')}
+            </small>
+          </div>
+          <div className="rounded-[var(--radius-panel)] border border-border bg-muted/25 p-4">
+            <b className="block text-2xl font-extrabold tracking-tight text-[var(--mint)]">
+              {status?.ontrashMigratedUsers ?? '—'}
+            </b>
+            <small className="mt-1 block text-xs font-semibold text-muted-foreground">
+              {t('migratedUsers')}
+            </small>
+          </div>
+          <div className="rounded-[var(--radius-panel)] border border-border bg-muted/25 p-4">
+            <b className="block text-2xl font-extrabold tracking-tight text-[var(--iris)]">
+              {status?.releaseWatchlistEntries ?? '—'}
+            </b>
+            <small className="mt-1 block text-xs font-semibold text-muted-foreground">
+              {t('watchlist')}
+            </small>
+          </div>
         </div>
-        <div>
-          <p className="text-xs text-muted-foreground">{t('watchlist')}</p>
-          <p className="text-2xl font-semibold">{status?.releaseWatchlistEntries ?? '—'}</p>
+
+        <p className="text-sm text-muted-foreground">
+          {status?.ontrashDatabaseConfigured ? t('sourceConfigured') : t('sourceMissing')}
+        </p>
+
+        <div className="flex flex-wrap gap-2.5">
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-11 font-bold"
+            disabled={busy || !status?.ontrashDatabaseConfigured}
+            onClick={() => void run('dry-run')}
+          >
+            {busy ? t('running') : t('dryRun')}
+          </Button>
+          <Button
+            type="button"
+            className="min-h-11 font-bold"
+            disabled={busy || !status?.ontrashDatabaseConfigured}
+            onClick={() => void run('apply')}
+          >
+            {busy ? t('running') : t('apply')}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 font-bold"
+            disabled={busy}
+            onClick={() => void loadStatus()}
+          >
+            {t('refresh')}
+          </Button>
         </div>
-      </div>
 
-      <p className="text-sm text-muted-foreground">
-        {status?.ontrashDatabaseConfigured ? t('sourceConfigured') : t('sourceMissing')}
-      </p>
-
-      <div className="flex flex-wrap gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          className="min-h-11 cursor-pointer"
-          disabled={busy || !status?.ontrashDatabaseConfigured}
-          onClick={() => void run('dry-run')}
-        >
-          {busy ? t('running') : t('dryRun')}
-        </Button>
-        <Button
-          type="button"
-          className="min-h-11 cursor-pointer"
-          disabled={busy || !status?.ontrashDatabaseConfigured}
-          onClick={() => void run('apply')}
-        >
-          {busy ? t('running') : t('apply')}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className="min-h-11 cursor-pointer"
-          disabled={busy}
-          onClick={() => void loadStatus()}
-        >
-          {t('refresh')}
-        </Button>
-      </div>
-
-      {log ? (
-        <pre className="max-h-80 overflow-auto rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed">
-          {log}
-        </pre>
-      ) : null}
+        {log ? (
+          <pre className="max-h-80 overflow-auto rounded-[var(--radius-control)] border border-border bg-muted/40 p-3 text-xs leading-relaxed">
+            {log}
+          </pre>
+        ) : null}
+      </section>
     </div>
   );
 }

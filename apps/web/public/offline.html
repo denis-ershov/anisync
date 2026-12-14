@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#09090f" />
-    <title>Offline — AniSync</title>
+    <meta name="theme-color" content="#101016" />
+    <title>Нет подключения — AniSync</title>
     <style>
       :root {
         color-scheme: dark;
@@ -15,56 +15,78 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        background: #09090f;
-        color: #fff;
-        font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+        background: #101016;
+        color: #f4f4fb;
+        font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
+        padding: 1.5rem;
       }
       main {
-        max-width: 28rem;
-        padding: 1.5rem;
+        width: min(440px, 100%);
+        padding: 2rem;
+        border-radius: 14px;
+        border: 1px solid #2b2c3b;
+        background: #1a1b24;
         text-align: center;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.6rem;
+        margin-bottom: 1.25rem;
+        font-weight: 800;
+        font-size: 1.1rem;
+        letter-spacing: -0.02em;
+        color: #9780f1;
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: 1.5rem;
+        font-weight: 800;
+        letter-spacing: -0.03em;
       }
       p {
         margin: 0.5rem 0;
-        line-height: 1.5;
+        line-height: 1.55;
+        color: #a9abc0;
+        font-size: 0.94rem;
       }
-      .eyebrow {
-        font-size: 0.75rem;
-        letter-spacing: 0.2em;
-        text-transform: uppercase;
-        color: rgba(255, 255, 255, 0.6);
-      }
-      .muted {
-        color: rgba(255, 255, 255, 0.7);
-        font-size: 0.95rem;
-      }
-      .muted-en {
-        color: rgba(255, 255, 255, 0.5);
-        font-size: 0.875rem;
+      .en {
+        font-size: 0.85rem;
+        color: #7d8099;
       }
       a {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        min-height: 2.75rem;
-        margin-top: 1rem;
-        padding: 0.5rem 1.25rem;
-        border-radius: 0.5rem;
-        background: #fff;
-        color: #09090f;
+        min-height: 44px;
+        margin-top: 1.25rem;
+        padding: 0 1.4rem;
+        border-radius: 10px;
+        background: #9780f1;
+        color: #101016;
         text-decoration: none;
-        font-weight: 600;
-        font-size: 0.875rem;
+        font-weight: 800;
+        font-size: 0.9rem;
+      }
+      a:hover {
+        background: #ab98f5;
       }
     </style>
   </head>
   <body>
     <main>
-      <p class="eyebrow">AniSync</p>
+      <div class="brand">
+        <svg width="26" height="26" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M50 10 C72.0914 10 90 27.9086 90 50 C90 72.0914 72.0914 90 50 90 C27.9086 90 10 72.0914 10 50" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-dasharray="180 60" />
+          <path d="M50 22 C65.464 22 78 34.536 78 50 C78 65.464 65.464 78 50 78 C34.536 78 22 65.464 22 50" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-dasharray="120 60" stroke-opacity="0.7" />
+          <path d="M43 38 L63 50 L43 62 Z" fill="currentColor" />
+        </svg>
+        <span>AniSync</span>
+      </div>
       <h1>Нет подключения к сети</h1>
-      <p class="muted">Проверьте интернет и попробуйте снова. Некоторые страницы могут быть доступны из кэша.</p>
-      <p class="muted-en">No network connection. Check your internet and try again.</p>
-      <a href="/">На главную / Home</a>
+      <p>Проверьте интернет и попробуйте снова. Некоторые страницы могут быть доступны из кэша.</p>
+      <p class="en">No network connection. Check your internet and try again.</p>
+      <a href="/">На главную</a>
     </main>
   </body>
 </html>

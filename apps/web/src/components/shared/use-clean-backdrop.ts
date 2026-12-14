@@ -2,13 +2,15 @@
 
 import { useQuery } from '@tanstack/react-query';
 
-type UseCleanBackdropInput = {
+export type UseCleanBackdropInput = {
   enabled?: boolean;
   existingBackdropUrl?: string | null;
   tmdbId?: number | null;
   mediaType?: 'movie' | 'tv';
   title?: string | null;
+  altTitle?: string | null;
   year?: number | null;
+  isAnime?: boolean;
 };
 
 /**
@@ -22,15 +24,26 @@ export function useCleanBackdrop({
   tmdbId,
   mediaType = 'tv',
   title,
+  altTitle,
   year,
+  isAnime = false,
 }: UseCleanBackdropInput): string | null {
+  const hasTitle = Boolean((title && title.trim().length >= 2) || (altTitle && altTitle.trim().length >= 2));
   const canQuery =
     enabled &&
     !existingBackdropUrl &&
-    ((tmdbId != null && tmdbId > 0) || Boolean(title && title.trim().length >= 2));
+    ((tmdbId != null && tmdbId > 0) || hasTitle);
 
   const { data } = useQuery<string | null>({
-    queryKey: ['clean-backdrop', mediaType, tmdbId ?? null, title ?? '', year ?? null],
+    queryKey: [
+      'clean-backdrop',
+      mediaType,
+      tmdbId ?? null,
+      title ?? '',
+      altTitle ?? '',
+      year ?? null,
+      isAnime,
+    ],
     enabled: canQuery,
     staleTime: 60 * 60 * 1000, // 1 hour
     gcTime: 6 * 60 * 60 * 1000,
@@ -38,11 +51,11 @@ export function useCleanBackdrop({
       const params = new URLSearchParams({ type: mediaType });
       if (tmdbId != null && tmdbId > 0) {
         params.set('tmdbId', String(tmdbId));
-      } else if (title) {
-        params.set('title', title.trim());
-        if (year && Number.isFinite(year)) {
-          params.set('year', String(year));
-        }
+      } else {
+        if (title && title.trim().length >= 2) params.set('title', title.trim());
+        if (altTitle && altTitle.trim().length >= 2) params.set('altTitle', altTitle.trim());
+        if (year && Number.isFinite(year)) params.set('year', String(year));
+        if (isAnime) params.set('anime', '1');
       }
       const res = await fetch(`/api/media/backdrop?${params.toString()}`);
       if (!res.ok) return null;

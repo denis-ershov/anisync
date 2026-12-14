@@ -124,7 +124,9 @@ export function AnimeDetailModal({
     enabled: open,
     mediaType: 'tv',
     title: anime.titleRomaji || anime.titleRussian,
+    altTitle: anime.titleRussian || null,
     year: anime.releaseYear || null,
+    isAnime: true,
   });
 
   const primaryTitle = anime.titleRussian || anime.titleRomaji;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { pickBestCleanBackdrop } from '@/lib/integrations/tmdb/backdrops';
+import { buildTmdbSearchQueries, pickBestCleanBackdrop } from '@/lib/integrations/tmdb/backdrops';
 
 test('pickBestCleanBackdrop prefers textless HD backdrops with highest weighted score', () => {
   const result = pickBestCleanBackdrop([
@@ -56,4 +56,15 @@ test('pickBestCleanBackdrop falls back to non-textless backdrop when no textless
 
   assert.equal(result, 'https://image.tmdb.org/t/p/w1280/fallback.jpg');
   assert.equal(pickBestCleanBackdrop([]), null);
+});
+
+test('buildTmdbSearchQueries strips season suffixes and adds prefix before colon', () => {
+  const queries = buildTmdbSearchQueries([
+    'Dandadan 3rd Season',
+    'Frieren: Beyond Journey’s End Season 2',
+  ]);
+  assert.equal(queries[0], 'Dandadan');
+  assert.ok(queries.includes('Dandadan 3rd Season'));
+  assert.ok(queries.includes('Frieren: Beyond Journey’s End'));
+  assert.ok(queries.includes('Frieren'));
 });

@@ -96,7 +96,9 @@ export function SeasonalCatalogView() {
     existingBackdropUrl: detailItem?.bannerImage ?? null,
     mediaType: detailItem?.kind?.toLowerCase() === 'movie' ? 'movie' : 'tv',
     title: detailItem?.titleSecondary || detailItem?.title || null,
+    altTitle: detailItem?.title || null,
     year: selected.year,
+    isAnime: true,
   });
 
   const loadSeason = useCallback(
@@ -467,6 +469,13 @@ export function SeasonalCatalogView() {
                 title={item.title}
                 posterUrl={item.coverImage}
                 backdropUrl={item.bannerImage ?? null}
+                backdropQuery={{
+                  title: item.titleSecondary || item.title,
+                  altTitle: item.title,
+                  year: selected.year,
+                  mediaType: item.kind?.toLowerCase() === 'movie' ? 'movie' : 'tv',
+                  isAnime: true,
+                }}
                 kind={item.kind?.toLowerCase() === 'movie' ? 'movie' : 'anime'}
                 mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
                 onOpen={() => setDetailItem(item)}
