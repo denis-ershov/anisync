@@ -1,0 +1,922 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, CheckCircle2, Clock3, Ellipsis, Star } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+
+import { AnimeDetailModal } from '@/components/anime-detail-modal';
+import {
+  EpisodeProgressMeter,
+  MediaArtwork,
+  MediaCard,
+  MediaRow,
+  PageHeading,
+  StateBlock,
+  useCleanBackdrop,
+  ViewModeSwitch,
+  type CatalogViewMode,
+} from '@/components/shared';
+import { Button } from '@/components/ui/button';
+import { ToastAction } from '@/components/ui/toast';
+import { useToast } from '@/hooks/use-toast';
+import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
+import { isClientFeatureEnabled } from '@/lib/feature-flags';
+import type { ReleaseWatchlistItem } from '@/lib/releases/types';
+import type { Anime } from '@/lib/types';
+import { cn } from '@/lib/utils';
+import { Link, useRouter } from '@/navigation';
+
+const TMDB_POSTER_BASE = 'https://image.tmdb.org/t/p/w342';
+
+const DAY_INDEX_MAP: Record<string, number> = {
+  sunday: 0,
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6,
+};
+
+type WeekEvent = {
+  key: string;
+  kind: 'anime' | 'show' | 'movie';
+  dayOffset: number; // 0..6 (0 = today)
+  title: string;
+  originalTitle?: string | null;
+  posterUrl: string | null;
+  backdropUrl?: string | null;
+  tmdbId?: number | null;
+  rating: number | null;
+  genre: string | null;
+  studio: string | null;
+  timeLabel: string | null;
+  eventLabel: string;
+  watchedEpisodes: number;
+  totalEpisodes: number;
+  airedEpisodes: number | null;
+  status?: string | null;
+  anime?: Anime;
+  release?: ReleaseWatchlistItem;
+};
+
+function startOfLocalDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function addDays(base: Date, days: number): Date {
+  const next = new Date(base);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function getDayOffsetForIsoDate(isoDate: string | null | undefined, today: Date): number | null {
+  if (!isoDate) return null;
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const target = startOfLocalDay(parsed);
+  const diffDays = Math.round((target.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+  return diffDays >= 0 && diffDays <= 6 ? diffDays : null;
+}
+
+function getDayOffsetForAnime(anime: Anime, today: Date): number | null {
+  if (anime.nextEpisodeDate) {
+    const byDate = getDayOffsetForIsoDate(anime.nextEpisodeDate, today);
+    if (byDate !== null) return byDate;
+  }
+  return null;
+}
+
+function HeroFeatureCard({
+  event,
+  onMarkNext,
+  onOpen,
+  marking,
+}: {
+  event: WeekEvent;
+  onMarkNext?: () => void;
+  onOpen: () => void;
+  marking?: boolean;
+}) {
+  const t = useTranslations('MyWeek');
+  const cleanBackdrop = useCleanBackdrop({
+    existingBackdropUrl: event.backdropUrl,
+    tmdbId: event.tmdbId,
+    mediaType: event.kind === 'movie' ? 'movie' : 'tv',
+    title: event.originalTitle || event.title,
+  });
+
+  const unwatched =
+    event.airedEpisodes != null ? Math.max(0, event.airedEpisodes - event.watchedEpisodes) : 0;
+  const canIncrement =
+    event.kind === 'anime' &&
+    Boolean(onMarkNext) &&
+    (event.airedEpisodes == null || event.watchedEpisodes < event.airedEpisodes);
+
+  return (
+    <article className="relative isolate flex min-h-[340px] items-end overflow-hidden rounded-[var(--radius-panel)] border border-border bg-[#191c30] text-white sm:items-center">
+      <div className="absolute inset-0 -z-10">
+        <div className="absolute inset-y-0 right-0 h-[68%] w-full sm:h-full sm:w-[78%]">
+          <MediaArtwork
+            posterUrl={event.posterUrl}
+            backdropUrl={cleanBackdrop}
+            preferWide
+            kind={event.kind}
+            imgClassName="object-[32%_center]"
+          />
+        </div>
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-[linear-gradient(transparent_8%,rgba(24,28,48,0.35)_25%,#181c30_68%)] sm:bg-[linear-gradient(90deg,#181c30_0%,#181c30_22%,rgba(24,28,48,0.94)_32%,rgba(24,28,48,0.52)_52%,transparent_75%),linear-gradient(transparent_46%,rgba(16,19,36,0.75))]"
+        />
+      </div>
+
+      <div className="w-full max-w-[490px] p-5 pt-28 sm:p-8 md:p-10">
+        <div className="inline-flex items-center gap-2 rounded-[var(--radius-label)] bg-[#131423]/75 px-2.5 py-1 text-xs font-bold text-[#d9ceff] sm:bg-transparent sm:p-0 sm:text-sm">
+          <Clock3 className="h-4 w-4 shrink-0" aria-hidden />
+          <span>
+            {event.timeLabel ? `${event.timeLabel} · ` : ''}
+            {event.eventLabel}
+          </span>
+        </div>
+
+        <h2 className="mt-2.5 sm:mt-3.5">
+          <button
+            type="button"
+            onClick={onOpen}
+            className="text-left text-2xl font-extrabold leading-[1.08] tracking-[-0.04em] text-white transition-colors hover:text-[#d6caff] sm:text-4xl lg:text-[44px]"
+          >
+            {event.title}
+          </button>
+        </h2>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs font-semibold text-[#e0e0ec] sm:text-sm">
+          {event.rating != null && event.rating > 0 ? (
+            <span className="inline-flex items-center gap-1 font-extrabold text-[#ffdc88]">
+              <Star className="h-3.5 w-3.5 fill-current" aria-hidden />
+              {event.rating.toFixed(1)}
+            </span>
+          ) : null}
+          {event.genre ? (
+            <span className="border-l border-white/25 pl-2.5">{event.genre}</span>
+          ) : null}
+          {event.studio ? (
+            <span className="border-l border-white/25 pl-2.5">{event.studio}</span>
+          ) : null}
+        </div>
+
+        {event.kind === 'anime' ? (
+          <div className="mt-5 max-w-[320px] space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+              <strong className="text-white">
+                {t('progressRatio', {
+                  watched: event.watchedEpisodes,
+                  total: event.totalEpisodes || '?',
+                })}
+              </strong>
+              <span className="text-[#d9ceff]">
+                {unwatched > 0 ? t('availableCount', { count: unwatched }) : t('caughtUp')}
+              </span>
+            </div>
+            <EpisodeProgressMeter
+              watchedEpisodes={event.watchedEpisodes}
+              totalEpisodes={event.totalEpisodes}
+              episodesAired={event.airedEpisodes}
+              status={event.status}
+              heightClassName="h-[6px]"
+            />
+          </div>
+        ) : null}
+
+        <div className="mt-6 flex flex-wrap items-center gap-2.5">
+          {event.kind === 'anime' ? (
+            <Button
+              type="button"
+              disabled={marking}
+              onClick={canIncrement ? onMarkNext : onOpen}
+              className={cn(
+                'min-h-11 gap-2 rounded-[var(--radius-control)] px-4 text-sm font-extrabold',
+                canIncrement
+                  ? 'bg-[#b9a2ff] text-[#1c1334] hover:bg-[#d2c3ff]'
+                  : 'border border-white/20 bg-white/10 text-white hover:bg-white/20',
+              )}
+            >
+              {canIncrement ? <Check className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+              <span>
+                {canIncrement
+                  ? t('markNext', { episode: event.watchedEpisodes + 1 })
+                  : t('caughtUp')}
+              </span>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              onClick={onOpen}
+              className="min-h-11 gap-2 rounded-[var(--radius-control)] bg-[#b9a2ff] px-4 text-sm font-extrabold text-[#1c1334] hover:bg-[#d2c3ff]"
+            >
+              <span>{t('details')}</span>
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onOpen}
+            aria-label={t('details')}
+            className="h-11 w-11 rounded-[var(--radius-control)] border border-white/20 bg-white/10 p-0 text-white hover:bg-white/20 hover:text-white"
+          >
+            <Ellipsis className="h-5 w-5" />
+          </Button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export function MyWeekView() {
+  const t = useTranslations('MyWeek');
+  const locale = useLocale();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const [mode, setMode] = useState<CatalogViewMode>('focus');
+  const [selectedDay, setSelectedDay] = useState<number>(0);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [detailAnime, setDetailAnime] = useState<Anime | null>(null);
+  const [markingId, setMarkingId] = useState<string | null>(null);
+
+  const releasesEnabled = isClientFeatureEnabled('releases');
+  const lang = locale === 'ru' ? 'ru' : 'en';
+  const intlLocale = locale === 'ru' ? 'ru-RU' : 'en-US';
+
+  const animeQuery = useQuery<Anime[]>({
+    queryKey: ['my-week', 'anime'],
+    queryFn: async () => {
+      const res = await fetch('/api/user/anime', { credentials: 'include' });
+      if (!res.ok) throw new Error('Failed to load anime schedule');
+      const data = (await res.json()) as { anime?: Anime[] } | Anime[];
+      return Array.isArray(data) ? data : data.anime ?? [];
+    },
+    staleTime: 60_000,
+  });
+
+  const releasesQuery = useQuery<ReleaseWatchlistItem[]>({
+    queryKey: ['my-week', 'releases', lang],
+    enabled: releasesEnabled,
+    queryFn: async () => {
+      const res = await fetch(`/api/releases/watchlist?lang=${lang}`, {
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error('Failed to load releases watchlist');
+      const data = (await res.json()) as { items?: ReleaseWatchlistItem[] } | ReleaseWatchlistItem[];
+      return Array.isArray(data) ? data : data.items ?? [];
+    },
+    staleTime: 60_000,
+  });
+
+  const today = useMemo(() => startOfLocalDay(new Date()), []);
+  const weekDays = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, offset) => {
+        const date = addDays(today, offset);
+        const weekdayShort = new Intl.DateTimeFormat(intlLocale, { weekday: 'short' }).format(date);
+        const weekdayLong = new Intl.DateTimeFormat(intlLocale, { weekday: 'long' }).format(date);
+        const dayNum = date.getDate();
+        const fullLabel = new Intl.DateTimeFormat(intlLocale, {
+          day: 'numeric',
+          month: 'long',
+        }).format(date);
+        return { offset, date, weekdayShort, weekdayLong, dayNum, fullLabel };
+      }),
+    [today, intlLocale],
+  );
+
+  const weekRangeLabel = useMemo(() => {
+    const first = weekDays[0].date;
+    const last = weekDays[6].date;
+    const fmt = new Intl.DateTimeFormat(intlLocale, { day: 'numeric', month: 'long' });
+    return `${first.getDate()} – ${fmt.format(last)}`;
+  }, [weekDays, intlLocale]);
+
+  const { eventsByDay, continueWatching } = useMemo(() => {
+    const buckets: WeekEvent[][] = Array.from({ length: 7 }, () => []);
+    const animeList = animeQuery.data ?? [];
+    const releaseList = releasesQuery.data ?? [];
+
+    for (const anime of animeList) {
+      if (anime.watchStatus !== 'watching' && anime.watchStatus !== 'rewatching') {
+        continue;
+      }
+      const dayOffset = getDayOffsetForAnime(anime, today);
+      if (dayOffset === null) continue;
+
+      const aired = resolveAiredEpisodesCount({
+        episodesAired: anime.episodesAired ?? null,
+        totalEpisodes: anime.totalEpisodes ?? 0,
+        status: anime.status,
+      });
+
+      const nextEp =
+        aired != null
+          ? Math.min(anime.totalEpisodes || aired + 1, aired + 1)
+          : (anime.watchedEpisodes ?? 0) + 1;
+      const timeLabel = anime.nextEpisodeDate
+        ? new Intl.DateTimeFormat(intlLocale, { hour: '2-digit', minute: '2-digit' }).format(
+            new Date(anime.nextEpisodeDate),
+          )
+        : null;
+      const displayTitle =
+        locale === 'ru' && anime.titleRussian ? anime.titleRussian : anime.titleRomaji || anime.titleRussian;
+
+      buckets[dayOffset].push({
+        key: `anime:${anime.id}`,
+        kind: 'anime',
+        dayOffset,
+        title: displayTitle,
+        originalTitle: anime.titleRomaji || null,
+        posterUrl: anime.coverImage || null,
+        rating: anime.rating ?? null,
+        genre: anime.genres?.[0]?.name ?? null,
+        studio: anime.studio?.name || null,
+        timeLabel,
+        eventLabel: t('episodeOut', { episode: nextEp }),
+        watchedEpisodes: anime.watchedEpisodes ?? 0,
+        totalEpisodes: anime.totalEpisodes ?? 0,
+        airedEpisodes: aired,
+        status: anime.status,
+        anime,
+      });
+    }
+
+    for (const rel of releaseList) {
+      if (rel.status === 'watched') continue;
+      const dateIso = rel.type === 'show' ? rel.nextEpisodeDate : rel.releaseDate;
+      const dayOffset = getDayOffsetForIsoDate(dateIso, today);
+      if (dayOffset === null) continue;
+
+      const title = locale === 'ru' && rel.titleRu ? rel.titleRu : rel.title;
+      const genre = locale === 'ru' && rel.genreRu ? rel.genreRu : rel.genre;
+
+      buckets[dayOffset].push({
+        key: `release:${rel.type}:${rel.tmdbId}`,
+        kind: rel.type === 'movie' ? 'movie' : 'show',
+        dayOffset,
+        title,
+        originalTitle: rel.title,
+        posterUrl: rel.posterPath ? `${TMDB_POSTER_BASE}${rel.posterPath}` : null,
+        tmdbId: rel.tmdbId,
+        rating: rel.rating ?? null,
+        genre: genre ?? null,
+        studio: null,
+        timeLabel: null,
+        eventLabel:
+          rel.type === 'show' && rel.nextEpisodeSeason && rel.nextEpisodeNumber
+            ? t('seasonEpisode', {
+                season: rel.nextEpisodeSeason,
+                episode: rel.nextEpisodeNumber,
+              })
+            : t('digitalRelease'),
+        watchedEpisodes: 0,
+        totalEpisodes: 0,
+        airedEpisodes: null,
+        release: rel,
+      });
+    }
+
+    // Секция «Продолжить просмотр» — аниме в списке watching, где есть непросмотренные вышедшие серии
+    const queue: WeekEvent[] = [];
+    for (const anime of animeList) {
+      if (anime.watchStatus !== 'watching' && anime.watchStatus !== 'rewatching') continue;
+      const aired = resolveAiredEpisodesCount({
+        episodesAired: anime.episodesAired ?? null,
+        totalEpisodes: anime.totalEpisodes ?? 0,
+        status: anime.status,
+      });
+      const watched = anime.watchedEpisodes ?? 0;
+      const displayTitle =
+        locale === 'ru' && anime.titleRussian ? anime.titleRussian : anime.titleRomaji || anime.titleRussian;
+      if (aired != null && aired > watched) {
+        queue.push({
+          key: `queue:${anime.id}`,
+          kind: 'anime',
+          dayOffset: 0,
+          title: displayTitle,
+          originalTitle: anime.titleRomaji || null,
+          posterUrl: anime.coverImage || null,
+          rating: anime.rating ?? null,
+          genre: anime.genres?.[0]?.name ?? null,
+          studio: anime.studio?.name || null,
+          timeLabel: null,
+          eventLabel: t('airedCount', { aired }),
+          watchedEpisodes: watched,
+          totalEpisodes: anime.totalEpisodes ?? 0,
+          airedEpisodes: aired,
+          status: anime.status,
+          anime,
+        });
+      }
+    }
+
+    return { eventsByDay: buckets, continueWatching: queue };
+  }, [animeQuery.data, releasesQuery.data, today, intlLocale, locale, t]);
+
+  const dayEvents = eventsByDay[selectedDay] ?? [];
+  const totalWeekEvents = eventsByDay.reduce((sum, list) => sum + list.length, 0);
+
+  const activeFeature =
+    dayEvents.find((item) => item.key === selectedKey) ?? dayEvents[0] ?? null;
+
+  const handleMarkEpisode = async (anime: Anime, nextEpisode: number, prevEpisode: number) => {
+    setMarkingId(String(anime.id));
+    try {
+      const res = await fetch(`/api/user/anime/${anime.id}/episodes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ episode: nextEpisode }),
+      });
+      if (!res.ok) throw new Error('Failed to update episode');
+      await queryClient.invalidateQueries({ queryKey: ['my-week', 'anime'] });
+
+      const animeTitle =
+        locale === 'ru' && anime.titleRussian ? anime.titleRussian : anime.titleRomaji || anime.titleRussian;
+      toast({
+        title: t('episodeMarked', {
+          title: animeTitle,
+          watched: nextEpisode,
+          total: anime.totalEpisodes || '?',
+        }),
+        action: (
+          <ToastAction
+            altText={t('undo')}
+            onClick={() => {
+              void fetch(`/api/user/anime/${anime.id}/episodes`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({ episode: prevEpisode }),
+              }).then(() => queryClient.invalidateQueries({ queryKey: ['my-week', 'anime'] }));
+            }}
+          >
+            {t('undo')}
+          </ToastAction>
+        ),
+      });
+    } finally {
+      setMarkingId(null);
+    }
+  };
+
+  const handleOpenEvent = (event: WeekEvent) => {
+    if (event.anime) {
+      setDetailAnime(event.anime);
+    } else {
+      router.push('/releases/watchlist');
+    }
+  };
+
+  const isLoading = animeQuery.isLoading && (!releasesEnabled || releasesQuery.isLoading);
+  const isAllError = animeQuery.isError && (!releasesEnabled || releasesQuery.isError);
+  const isDegraded =
+    !isAllError && (animeQuery.isError || (releasesEnabled && releasesQuery.isError));
+
+  return (
+    <div className="mx-auto w-[min(1280px,93%)]">
+      <PageHeading
+        title={t('title')}
+        subtitle={weekRangeLabel}
+        actions={
+          <ViewModeSwitch
+            value={mode}
+            onChange={setMode}
+            modes={['focus', 'list', 'frames', 'portraits']}
+            labels={{
+              focus: t('modes.focus'),
+              list: t('modes.list'),
+              frames: t('modes.frames'),
+              portraits: t('modes.portraits'),
+            }}
+          />
+        }
+      />
+
+      {isDegraded ? (
+        <StateBlock
+          variant="degraded"
+          title={t('degraded')}
+          actionLabel={t('retry')}
+          onAction={() => {
+            void animeQuery.refetch();
+            if (releasesEnabled) void releasesQuery.refetch();
+          }}
+        />
+      ) : null}
+
+      {/* 7-дневная полоса календаря */}
+      <div className="mb-5 grid grid-cols-7 gap-1.5 sm:gap-2.5" role="group" aria-label={t('title')}>
+        {weekDays.map((d) => {
+          const items = eventsByDay[d.offset] ?? [];
+          const active = selectedDay === d.offset;
+          return (
+            <button
+              key={d.offset}
+              type="button"
+              aria-pressed={active}
+              aria-label={`${d.weekdayLong}, ${d.fullLabel}`}
+              onClick={() => {
+                setSelectedDay(d.offset);
+                setSelectedKey(null);
+              }}
+              className={cn(
+                'flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-[var(--radius-control)] border px-1 py-2 text-xs font-bold transition-colors sm:flex-row sm:justify-between sm:px-3.5 sm:text-sm',
+                active
+                  ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
+                  : 'border-border bg-card text-muted-foreground hover:border-[var(--iris)]/50 hover:text-foreground',
+              )}
+            >
+              <span className="truncate capitalize">
+                {d.offset === 0 ? t('today') : d.weekdayShort}
+              </span>
+              <b className="text-lg font-extrabold text-foreground sm:text-xl">{d.dayNum}</b>
+              <span className="flex items-center gap-1" aria-hidden="true">
+                {items.slice(0, 4).map((ev) => (
+                  <i
+                    key={ev.key}
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{
+                      backgroundColor: ev.kind === 'anime' ? 'var(--iris)' : 'var(--mint)',
+                    }}
+                  />
+                ))}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Основной контент дня */}
+      {isLoading ? (
+        <StateBlock variant={mode === 'focus' ? 'loading-hero' : 'loading-deck'} />
+      ) : isAllError ? (
+        <StateBlock
+          variant="error"
+          title={t('degraded')}
+          actionLabel={t('retry')}
+          onAction={() => {
+            void animeQuery.refetch();
+            if (releasesEnabled) void releasesQuery.refetch();
+          }}
+        />
+      ) : totalWeekEvents === 0 && continueWatching.length === 0 ? (
+        <StateBlock
+          variant="empty"
+          title={t('emptyAll')}
+          description={t('emptyAllHint')}
+          actionLabel={t('openAnime')}
+          onAction={() => router.push('/anime')}
+        />
+      ) : dayEvents.length === 0 ? (
+        <StateBlock
+          variant="empty"
+          title={t('emptyDay')}
+          description={t('emptyDayHint')}
+          actionLabel={t('openAnime')}
+          onAction={() => router.push('/anime')}
+        />
+      ) : mode === 'focus' && activeFeature ? (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.95fr)_minmax(320px,1fr)]">
+          <HeroFeatureCard
+            event={activeFeature}
+            marking={markingId === String(activeFeature.anime?.id)}
+            onMarkNext={
+              activeFeature.anime
+                ? () =>
+                    void handleMarkEpisode(
+                      activeFeature.anime!,
+                      activeFeature.watchedEpisodes + 1,
+                      activeFeature.watchedEpisodes,
+                    )
+                : undefined
+            }
+            onOpen={() => handleOpenEvent(activeFeature)}
+          />
+
+          {/* Правая лента расписания дня .agenda */}
+          <section className="flex flex-col justify-start gap-1 rounded-[var(--radius-panel)] border border-border bg-card p-4">
+            <div className="mb-2 flex items-center justify-between px-2">
+              <h2 className="text-lg font-extrabold capitalize tracking-tight">
+                {selectedDay === 0 ? t('today') : weekDays[selectedDay].weekdayLong}
+              </h2>
+              <span className="text-xs font-semibold text-muted-foreground">
+                {weekDays[selectedDay].fullLabel}
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              {dayEvents.map((ev, idx) => {
+                const isSelected = activeFeature.key === ev.key;
+                return (
+                  <button
+                    key={ev.key}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedKey(ev.key)}
+                    className={cn(
+                      'grid min-h-[68px] w-full grid-cols-[44px_12px_40px_1fr] items-center gap-3 rounded-[var(--radius-control)] px-2.5 py-2 text-left transition-colors',
+                      isSelected ? 'bg-accent' : 'hover:bg-muted/70',
+                    )}
+                  >
+                    <time
+                      className={cn(
+                        'text-xs font-bold',
+                        isSelected ? 'text-[var(--iris)]' : 'text-muted-foreground',
+                      )}
+                    >
+                      {ev.timeLabel || (ev.kind === 'anime' ? 'TV' : 'TMDB')}
+                    </time>
+                    <span className="relative flex items-center justify-center">
+                      <i
+                        className="block h-2 w-2 rounded-full"
+                        style={{
+                          backgroundColor: isSelected
+                            ? 'var(--iris)'
+                            : ev.kind === 'anime'
+                              ? 'var(--iris)'
+                              : 'var(--mint)',
+                          boxShadow: isSelected ? '0 0 0 4px rgba(170,143,255,0.2)' : undefined,
+                        }}
+                      />
+                      {idx < dayEvents.length - 1 ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-3.5 h-12 w-px bg-border"
+                        />
+                      ) : null}
+                    </span>
+                    <div className="h-[52px] w-[40px] overflow-hidden rounded-[var(--radius-label)] bg-muted">
+                      <MediaArtwork posterUrl={ev.posterUrl} alt="" kind={ev.kind} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-extrabold leading-tight text-foreground">
+                        {ev.title}
+                      </div>
+                      <div className="mt-1 truncate text-xs font-medium text-muted-foreground">
+                        {ev.eventLabel}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      ) : mode === 'list' ? (
+        <div className="rounded-[var(--radius-panel)] border border-border bg-card px-4 sm:px-5">
+          {dayEvents.map((ev) => (
+            <MediaRow
+              key={ev.key}
+              title={ev.title}
+              subtitle={`${ev.timeLabel ? `${ev.timeLabel} · ` : ''}${ev.eventLabel}`}
+              posterUrl={ev.posterUrl}
+              kind={ev.kind}
+              onOpen={() => handleOpenEvent(ev)}
+              stat={
+                ev.kind === 'anime' ? (
+                  <div className="space-y-1.5">
+                    <div>
+                      {t('progressRatio', {
+                        watched: ev.watchedEpisodes,
+                        total: ev.totalEpisodes || '?',
+                      })}
+                      {ev.airedEpisodes != null ? ` · ${t('airedCount', { aired: ev.airedEpisodes })}` : ''}
+                    </div>
+                    <EpisodeProgressMeter
+                      watchedEpisodes={ev.watchedEpisodes}
+                      totalEpisodes={ev.totalEpisodes}
+                      episodesAired={ev.airedEpisodes}
+                      status={ev.status}
+                    />
+                  </div>
+                ) : (
+                  <span>{ev.genre || ev.eventLabel}</span>
+                )
+              }
+              actions={
+                ev.anime ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={markingId === String(ev.anime.id)}
+                    onClick={() =>
+                      void handleMarkEpisode(
+                        ev.anime!,
+                        ev.watchedEpisodes + 1,
+                        ev.watchedEpisodes,
+                      )
+                    }
+                    className="min-h-11 font-bold"
+                  >
+                    {t('markNextShort')}
+                  </Button>
+                ) : (
+                  <Button asChild size="sm" variant="secondary" className="min-h-11 font-bold">
+                    <Link href="/releases/watchlist">{t('details')}</Link>
+                  </Button>
+                )
+              }
+            />
+          ))}
+        </div>
+      ) : (
+        <div
+          className={cn(
+            'grid gap-4',
+            mode === 'portraits'
+              ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+          )}
+        >
+          {dayEvents.map((ev) => (
+            <MediaCard
+              key={ev.key}
+              title={ev.title}
+              posterUrl={ev.posterUrl}
+              backdropUrl={ev.backdropUrl}
+              kind={ev.kind}
+              mode={mode === 'portraits' ? 'portraits' : 'frames'}
+              onOpen={() => handleOpenEvent(ev)}
+              stamp={
+                <>
+                  <Clock3 className="h-3.5 w-3.5" aria-hidden />
+                  <span>{ev.timeLabel || ev.eventLabel}</span>
+                </>
+              }
+              metaLine={
+                <>
+                  <span>{ev.genre || (ev.kind === 'anime' ? t('animeLabel') : t('showLabel'))}</span>
+                  {ev.rating ? (
+                    <span className="inline-flex items-center gap-1 font-extrabold text-amber-400">
+                      <Star className="h-3 w-3 fill-current" />
+                      {ev.rating.toFixed(1)}
+                    </span>
+                  ) : null}
+                </>
+              }
+              footer={
+                ev.anime ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={markingId === String(ev.anime.id)}
+                    onClick={() =>
+                      void handleMarkEpisode(
+                        ev.anime!,
+                        ev.watchedEpisodes + 1,
+                        ev.watchedEpisodes,
+                      )
+                    }
+                    className="min-h-11 w-full font-bold"
+                  >
+                    {t('markNext', { episode: ev.watchedEpisodes + 1 })}
+                  </Button>
+                ) : (
+                  <Button asChild size="sm" variant="secondary" className="min-h-11 w-full font-bold">
+                    <Link href="/releases/watchlist">{t('details')}</Link>
+                  </Button>
+                )
+              }
+            >
+              {ev.kind === 'anime' ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span>
+                      {ev.watchedEpisodes} / {ev.totalEpisodes || '?'}
+                    </span>
+                    <span className="text-[var(--iris)]">
+                      {ev.airedEpisodes != null && ev.airedEpisodes > ev.watchedEpisodes
+                        ? t('availableCount', { count: ev.airedEpisodes - ev.watchedEpisodes })
+                        : t('caughtUp')}
+                    </span>
+                  </div>
+                  <EpisodeProgressMeter
+                    watchedEpisodes={ev.watchedEpisodes}
+                    totalEpisodes={ev.totalEpisodes}
+                    episodesAired={ev.airedEpisodes}
+                    status={ev.status}
+                  />
+                </div>
+              ) : (
+                <p className="text-xs font-semibold text-muted-foreground">{ev.eventLabel}</p>
+              )}
+            </MediaCard>
+          ))}
+        </div>
+      )}
+
+      {/* Секция «Продолжить просмотр» */}
+      {continueWatching.length > 0 ? (
+        <section className="mt-8">
+          <div className="mb-4 flex items-center gap-2.5">
+            <h2 className="text-xl font-extrabold tracking-tight">{t('continueWatching')}</h2>
+            <span className="rounded-[var(--radius-label)] bg-card px-2 py-0.5 text-xs font-bold text-muted-foreground">
+              {continueWatching.length}
+            </span>
+          </div>
+
+          <div
+            className={cn(
+              'grid gap-4',
+              mode === 'portraits'
+                ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+            )}
+          >
+            {continueWatching.slice(0, 8).map((ev) => {
+              const unwatched =
+                ev.airedEpisodes != null ? Math.max(0, ev.airedEpisodes - ev.watchedEpisodes) : 0;
+              return (
+                <MediaCard
+                  key={ev.key}
+                  title={ev.title}
+                  posterUrl={ev.posterUrl}
+                  kind="anime"
+                  mode={mode === 'portraits' ? 'portraits' : 'frames'}
+                  onOpen={() => handleOpenEvent(ev)}
+                  stamp={
+                    ev.rating ? (
+                      <>
+                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                        <span>{ev.rating.toFixed(1)}</span>
+                      </>
+                    ) : (
+                      <span>{t('animeLabel')}</span>
+                    )
+                  }
+                  metaLine={
+                    <>
+                      <span>{ev.studio || t('animeLabel')}</span>
+                      <span>{t('airedCount', { aired: ev.airedEpisodes ?? 0 })}</span>
+                    </>
+                  }
+                  footer={
+                    ev.anime ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={markingId === String(ev.anime.id)}
+                        onClick={() =>
+                          void handleMarkEpisode(
+                            ev.anime!,
+                            ev.watchedEpisodes + 1,
+                            ev.watchedEpisodes,
+                          )
+                        }
+                        className="min-h-11 w-full font-bold"
+                      >
+                        {t('markNext', { episode: ev.watchedEpisodes + 1 })}
+                      </Button>
+                    ) : null
+                  }
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span>
+                        {ev.watchedEpisodes} / {ev.totalEpisodes || '?'}
+                      </span>
+                      <span className="text-[var(--iris)]">
+                        {t('availableCount', { count: unwatched })}
+                      </span>
+                    </div>
+                    <EpisodeProgressMeter
+                      watchedEpisodes={ev.watchedEpisodes}
+                      totalEpisodes={ev.totalEpisodes}
+                      episodesAired={ev.airedEpisodes}
+                      status={ev.status}
+                    />
+                  </div>
+                </MediaCard>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {detailAnime ? (
+        <AnimeDetailModal
+          anime={detailAnime}
+          open={Boolean(detailAnime)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDetailAnime(null);
+          }}
+          onEpisodesUpdate={(watchedEpisodes) => {
+            setDetailAnime((prev) =>
+              prev ? { ...prev, watchedEpisodes } : prev,
+            );
+            void queryClient.invalidateQueries({ queryKey: ['my-week', 'anime'] });
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

@@ -862,5 +862,39 @@
     "installAction": "Install",
     "installLater": "Not now",
     "installDismiss": "Dismiss install prompt"
+  },
+  "MyWeek": {
+    "title": "My Week",
+    "today": "Today",
+    "modes": {
+      "focus": "Focus",
+      "list": "List",
+      "frames": "Frames",
+      "portraits": "Posters"
+    },
+    "continueWatching": "Continue Watching",
+    "emptyDay": "Nothing scheduled for this day",
+    "emptyDayHint": "Pick another day of the week or browse your anime and releases.",
+    "emptyAll": "Your week is empty",
+    "emptyAllHint": "Connect Shikimori / AniList or add movies and shows to your watchlist.",
+    "openAnime": "Open anime schedule",
+    "openReleases": "Browse releases",
+    "degraded": "Some sources are temporarily unavailable. Showing available items.",
+    "retry": "Retry",
+    "animeLabel": "Anime",
+    "showLabel": "Series",
+    "movieLabel": "Movie",
+    "digitalRelease": "Digital release",
+    "episodeOut": "Episode {episode}",
+    "seasonEpisode": "Season {season} · Ep. {episode}",
+    "availableCount": "{count} available",
+    "caughtUp": "Caught up",
+    "markNext": "Mark episode {episode}",
+    "markNextShort": "+1 ep",
+    "details": "Details",
+    "episodeMarked": "{title} · {watched} of {total}",
+    "undo": "Undo",
+    "progressRatio": "{watched} of {total}",
+    "airedCount": "{aired} aired"
   }
 }

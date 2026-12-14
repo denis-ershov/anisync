@@ -862,5 +862,39 @@
     "installAction": "Установить",
     "installLater": "Не сейчас",
     "installDismiss": "Закрыть подсказку установки"
+  },
+  "MyWeek": {
+    "title": "Моя неделя",
+    "today": "Сегодня",
+    "modes": {
+      "focus": "В фокусе",
+      "list": "Список",
+      "frames": "Кадры",
+      "portraits": "Постеры"
+    },
+    "continueWatching": "Продолжить просмотр",
+    "emptyDay": "На этот день выходов нет",
+    "emptyDayHint": "Выберите другой день недели или откройте расписание аниме и релизов.",
+    "emptyAll": "В вашей неделе пока пусто",
+    "emptyAllHint": "Подключите Shikimori / AniList или добавьте сериалы в список релизов.",
+    "openAnime": "Открыть расписание аниме",
+    "openReleases": "Открыть каталог релизов",
+    "degraded": "Часть источников временно недоступна. Показаны доступные данные.",
+    "retry": "Повторить",
+    "animeLabel": "Аниме",
+    "showLabel": "Сериал",
+    "movieLabel": "Фильм",
+    "digitalRelease": "Цифровой релиз",
+    "episodeOut": "Серия {episode}",
+    "seasonEpisode": "Сезон {season} · Серия {episode}",
+    "availableCount": "Доступно: {count}",
+    "caughtUp": "Догнано",
+    "markNext": "Отметить {episode}-ю серию",
+    "markNextShort": "+1 серия",
+    "details": "Подробнее",
+    "episodeMarked": "{title} · {watched} из {total}",
+    "undo": "Отменить",
+    "progressRatio": "{watched} из {total}",
+    "airedCount": "Вышло {aired}"
   }
 }

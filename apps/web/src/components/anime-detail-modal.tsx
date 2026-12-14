@@ -24,6 +24,7 @@ import type { Anime } from "@/lib/types";
 import { resolveAiredEpisodesCount } from "@/lib/anime-episodes";
 import { formatNextEpisodeShort, formatZonedTime, zonedDateKey } from "@/lib/timezone";
 import { AnimeEpisodeProgressBar } from "@/components/anime-episode-progress";
+import { MediaArtwork, useCleanBackdrop } from "@/components/shared";
 import { useAuth } from "@/contexts/auth-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,9 @@ import { useToast } from "@/hooks/use-toast";
 
 interface AnimeDetailModalProps {
   anime: Anime;
-  children: React.ReactNode;
+  children?: React.ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   onEpisodesUpdate?: (episodes: number) => void;
   onRemoved?: () => void;
 }
@@ -75,7 +78,14 @@ const getAnimeStatusKey = (status: string) => {
   return statusTranslationKeys[normalized] || 'unknown';
 };
 
-export function AnimeDetailModal({ anime, children, onEpisodesUpdate, onRemoved }: AnimeDetailModalProps) {
+export function AnimeDetailModal({
+  anime,
+  children,
+  open: controlledOpen,
+  onOpenChange,
+  onEpisodesUpdate,
+  onRemoved,
+}: AnimeDetailModalProps) {
   const t = useTranslations('AnimeDetailModal');
   const tAnimeCard = useTranslations('AnimeCard');
   const locale = useLocale();
@@ -89,7 +99,23 @@ export function AnimeDetailModal({ anime, children, onEpisodesUpdate, onRemoved 
   const [isUpdating, setIsUpdating] = React.useState(false);
   const [outOfSync, setOutOfSync] = React.useState(Boolean(anime.outOfSync));
   const [syncState, setSyncState] = React.useState(anime.syncState || (anime.outOfSync ? 'failed' : 'synced'));
-  const [open, setOpen] = React.useState(false);
+  const [internalOpen, setInternalOpen] = React.useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = React.useCallback(
+    (next: boolean) => {
+      if (controlledOpen === undefined) {
+        setInternalOpen(next);
+      }
+      onOpenChange?.(next);
+    },
+    [controlledOpen, onOpenChange],
+  );
+  const cleanBackdrop = useCleanBackdrop({
+    enabled: open,
+    mediaType: 'tv',
+    title: anime.titleRomaji || anime.titleRussian,
+    year: anime.releaseYear || null,
+  });
   const [nowTick, setNowTick] = React.useState(() => Date.now());
   const primaryTitle = anime.titleRussian || anime.titleRomaji;
   const secondaryTitle = anime.titleRomaji && anime.titleRomaji !== primaryTitle ? anime.titleRomaji : null;
@@ -305,9 +331,20 @@ export function AnimeDetailModal({ anime, children, onEpisodesUpdate, onRemoved 
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild onClick={(e) => e.stopPropagation()}>{children}</DialogTrigger>
-      <DialogContent className="max-w-4xl p-0">
+      {children ? (
+        <DialogTrigger asChild onClick={(e) => e.stopPropagation()}>{children}</DialogTrigger>
+      ) : null}
+      <DialogContent className="max-w-4xl p-0 max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-[var(--radius-dialog)]">
         <DialogHeader className="relative h-64 md:h-80 overflow-hidden rounded-t-lg p-0">
+          {cleanBackdrop ? (
+            <MediaArtwork
+              posterUrl={anime.coverImage}
+              backdropUrl={cleanBackdrop}
+              preferWide
+              alt={primaryTitle}
+              className="absolute inset-0 h-full w-full"
+            />
+          ) : null}
           <div className="absolute inset-0 pointer-events-none">
             <Image
               src={anime.coverImage}
