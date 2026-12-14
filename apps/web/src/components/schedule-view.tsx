@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarRange } from 'lucide-react';
+import { StateBlock, SubNav } from '@/components/shared';
+import { Button } from '@/components/ui/button';
 import { AnimeCard } from "@/components/anime-card";
 import { AddAnimeDialog } from '@/components/add-anime-dialog';
 import { useLocale, useTranslations } from 'next-intl';
@@ -359,10 +361,8 @@ export function ScheduleView() {
   // Show loading state while checking auth or fetching data
   if (authLoading || loading) {
     return (
-      <div className="container mx-auto px-4 py-8">
-        <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-        </div>
+      <div className="mx-auto w-[min(1280px,93%)] py-6">
+        <StateBlock variant="loading-deck" />
       </div>
     );
   }
@@ -535,8 +535,14 @@ export function ScheduleView() {
   );
 
   return (
-    <main className="container mx-auto px-3 py-4 sm:px-4 sm:py-8">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-8">
+    <div className="mx-auto w-[min(1280px,93%)] pb-8">
+      <SubNav
+        items={[
+          { href: '/anime', label: locale === 'ru' ? 'Расписание' : 'Schedule', active: true },
+          { href: '/seasons', label: locale === 'ru' ? 'Сезоны' : 'Seasons', active: false },
+        ]}
+      />
+      <div className="mb-4 mt-4 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
         <div className="flex min-h-8 items-center gap-2 text-sm">
           {(syncStatus === 'queued' || syncStatus === 'running' || isRefreshing) && (
             <div
@@ -553,13 +559,12 @@ export function ScheduleView() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/seasons"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted sm:min-h-0"
-          >
-            <CalendarRange className="h-4 w-4 text-primary" aria-hidden />
-            <span>{t('nextSeasonCatalog')}</span>
-          </Link>
+          <Button variant="outline" asChild className="min-h-11 gap-1.5 font-bold">
+            <Link href="/seasons">
+              <CalendarRange className="h-4 w-4 text-[var(--iris)]" aria-hidden />
+              <span>{t('nextSeasonCatalog')}</span>
+            </Link>
+          </Button>
           <AddAnimeDialog
             primaryService={primaryService}
             onAdded={() => {
@@ -570,16 +575,17 @@ export function ScheduleView() {
               });
             }}
           />
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={handleForceRefresh}
             disabled={isRefreshing || syncStatus === 'running' || syncStatus === 'queued'}
-            className="min-h-11 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50 sm:min-h-0"
+            className="min-h-11 font-bold"
           >
             {isRefreshing || syncStatus === 'running' || syncStatus === 'queued'
               ? t('syncRefreshing')
               : t('refreshList')}
-          </button>
+          </Button>
         </div>
       </div>
       <div className="space-y-8 sm:space-y-12">
@@ -614,6 +620,6 @@ export function ScheduleView() {
           )}
         </section>
       </div>
-    </main>
+    </div>
   );
 }

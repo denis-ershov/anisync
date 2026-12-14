@@ -20,6 +20,7 @@ import { useLocale, useTranslations } from 'next-intl';
 
 import { TorrentPreferencesDialog } from '@/components/torrents/torrent-preferences-dialog';
 import { Badge } from '@/components/ui/badge';
+import { EpisodeProgressMeter, MediaArtwork, useCleanBackdrop } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -75,6 +76,12 @@ export function TorrentWatchlistDetailModal({
   const { user } = useAuth();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
+  const cleanBackdrop = useCleanBackdrop({
+    enabled: open,
+    mediaType: item.type === 'movie' ? 'movie' : 'tv',
+    title: item.originalTitle || item.title,
+    year: item.year ? Number.parseInt(item.year, 10) : null,
+  });
 
   const toggleMutation = useToggleTorrentWatchlistItem();
   const deleteMutation = useDeleteTorrentWatchlistItem();
@@ -142,27 +149,17 @@ export function TorrentWatchlistDetailModal({
       <DialogTrigger asChild className="h-full">
         {children}
       </DialogTrigger>
-      <DialogContent className="max-h-[min(92vh,900px)] max-w-3xl gap-0 overflow-hidden p-0">
-        <div className="relative h-44 sm:h-52">
-          {item.posterUrl ? (
-            <Image
-              src={item.posterUrl}
-              alt=""
-              fill
-              className="object-cover object-top"
-              sizes="(max-width: 768px) 100vw, 768px"
-              priority
-            />
-          ) : (
-            <div className="flex h-full items-center justify-center bg-muted">
-              {item.type === 'movie' ? (
-                <Film className="h-16 w-16 text-muted-foreground/40" aria-hidden />
-              ) : (
-                <Tv className="h-16 w-16 text-muted-foreground/40" aria-hidden />
-              )}
-            </div>
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-background/20" />
+      <DialogContent className="max-h-[min(92dvh,900px)] max-w-3xl gap-0 overflow-hidden p-0 max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-[var(--radius-dialog)]">
+        <div className="relative h-48 sm:h-56">
+          <MediaArtwork
+            posterUrl={item.posterUrl}
+            backdropUrl={cleanBackdrop}
+            alt={item.title}
+            preferWide
+            kind={item.type === 'movie' ? 'movie' : 'show'}
+            className="h-full w-full"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-background via-background/75 to-background/20" />
           <DialogHeader className="absolute inset-x-0 bottom-0 space-y-2 p-4 sm:p-6">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={item.enabled ? 'default' : 'secondary'}>
@@ -216,21 +213,13 @@ export function TorrentWatchlistDetailModal({
                         })}
                   </p>
                   {episodeProgress.percent != null ? (
-                    <div
-                      className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted"
-                      role="progressbar"
-                      aria-valuenow={episodeProgress.aired}
-                      aria-valuemin={0}
-                      aria-valuemax={episodeProgress.total ?? episodeProgress.aired}
-                    >
-                      <div
-                        className={cn(
-                          'h-full rounded-full transition-all duration-300',
-                          episodeProgress.isComplete ? 'bg-emerald-500' : 'bg-sky-500'
-                        )}
-                        style={{ width: `${episodeProgress.percent}%` }}
-                      />
-                    </div>
+                    <EpisodeProgressMeter
+                      watchedEpisodes={episodeProgress.aired}
+                      totalEpisodes={episodeProgress.total ?? episodeProgress.aired}
+                      episodesAired={episodeProgress.aired}
+                      status={episodeProgress.isComplete ? 'finished' : 'ongoing'}
+                      className="mt-2"
+                    />
                   ) : null}
                 </div>
               ) : null}

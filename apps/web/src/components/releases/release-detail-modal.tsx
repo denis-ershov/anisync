@@ -6,6 +6,7 @@ import { Clock, CheckCircle2, ExternalLink, Eye, Film, Loader2, Star, Trash2, Tv
 import { useLocale, useTranslations } from 'next-intl';
 
 import { useReleasesModule } from '@/components/releases/releases-module-context';
+import { MediaArtwork, useCleanBackdrop } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -130,6 +131,11 @@ export function ReleaseDetailModal() {
   }, [display, locale]);
 
   const posterUrl = display?.posterPath ? `${TMDB_IMAGE_BASE}${display.posterPath}` : null;
+  const cleanBackdrop = useCleanBackdrop({
+    enabled: open && Boolean(tmdbId),
+    tmdbId,
+    mediaType: contentType === 'movie' ? 'movie' : 'tv',
+  });
   const durationLabel = formatDuration(detail?.duration, t);
 
   // Digital / schedule dates живут в catalog/watchlist item; detail API для movie теперь тоже канонический digital.
@@ -238,17 +244,18 @@ export function ReleaseDetailModal() {
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && closeDetail()}>
-      <DialogContent className="max-h-[90vh] w-[min(100vw-1rem,48rem)] overflow-hidden p-0">
+      <DialogContent className="max-h-[92dvh] w-[min(100vw-1rem,48rem)] overflow-hidden p-0 max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-[var(--radius-dialog)]">
         {display ? (
-          <ScrollArea className="max-h-[90vh]">
-            <div className="relative h-44 w-full bg-muted sm:h-56">
-              {posterUrl ? (
-                <Image src={posterUrl} alt={title} fill className="object-cover object-top" sizes="768px" />
-              ) : (
-                <div className="flex h-full items-center justify-center text-muted-foreground">
-                  {display.type === 'movie' ? <Film className="h-12 w-12" /> : <Tv className="h-12 w-12" />}
-                </div>
-              )}
+          <ScrollArea className="max-h-[92dvh]">
+            <div className="relative h-48 w-full bg-muted sm:h-60">
+              <MediaArtwork
+                posterUrl={posterUrl}
+                backdropUrl={cleanBackdrop}
+                alt={title}
+                preferWide
+                kind={display.type === 'movie' ? 'movie' : 'show'}
+                className="h-full w-full"
+              />
               <div className="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-transparent" />
             </div>
 

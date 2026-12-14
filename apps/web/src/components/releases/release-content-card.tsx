@@ -85,11 +85,23 @@ export function ReleaseContentCard({
   return (
     <Card
       className={cn(
-        'h-full overflow-hidden border-border/70 bg-card/60 transition-colors hover:border-border',
+        'relative h-full overflow-hidden border-border bg-card transition-colors hover:border-[var(--iris)]/60',
         layout === 'list' && 'flex items-stretch',
         className
       )}
     >
+      {item.imdbId ? (
+        <a
+          href={`https://www.imdb.com/title/${item.imdbId}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="IMDb"
+          className="absolute right-2 top-2 z-20 inline-flex items-center gap-0.5 rounded-[var(--radius-label)] bg-amber-500 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-black shadow-sm transition-colors hover:bg-amber-400"
+          onClick={(event) => event.stopPropagation()}
+        >
+          IMDb
+        </a>
+      ) : null}
       <button
         type="button"
         className={cn(
@@ -118,18 +130,6 @@ export function ReleaseContentCard({
               {item.type === 'movie' ? t('type.movie') : t('type.show')}
             </Badge>
           </div>
-          {item.imdbId ? (
-            <a
-              href={`https://www.imdb.com/title/${item.imdbId}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="IMDb"
-              className="absolute right-2 top-2 z-10 inline-flex items-center gap-0.5 rounded bg-amber-500 hover:bg-amber-400 text-black px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider shadow-sm transition-colors"
-              onClick={(event) => event.stopPropagation()}
-            >
-              IMDb
-            </a>
-          ) : null}
         </div>
         <CardContent
           className={cn('space-y-2 p-3', layout === 'list' && 'flex min-w-0 flex-1 flex-col justify-center')}

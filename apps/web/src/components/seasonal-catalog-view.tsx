@@ -23,6 +23,7 @@ import { useLocale, useTranslations } from 'next-intl';
 
 import { AnimeEpisodeProgressBar } from '@/components/anime-episode-progress';
 import { Badge } from '@/components/ui/badge';
+import { SubNav } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -227,7 +228,13 @@ export function SeasonalCatalogView() {
     selected.season === nextSeason.season && selected.year === nextSeason.year;
 
   return (
-    <main className="container mx-auto space-y-5 px-3 py-4 sm:px-4 sm:py-6">
+    <div className="mx-auto w-[min(1280px,93%)] space-y-5 pb-8">
+      <SubNav
+        items={[
+          { href: '/anime', label: locale === 'ru' ? 'Расписание' : 'Schedule', active: false },
+          { href: '/seasons', label: locale === 'ru' ? 'Сезоны' : 'Seasons', active: true },
+        ]}
+      />
       {/* Шапка */}
       <div className="flex flex-col gap-4 rounded-xl border border-border/70 bg-card/50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <div className="min-w-0 space-y-1.5">
@@ -686,6 +693,6 @@ export function SeasonalCatalogView() {
           })}
         </div>
       )}
-    </main>
+    </div>
   );
 }
