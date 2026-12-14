@@ -173,8 +173,7 @@ export function Header() {
 
   const handleLogout = async () => {
     await logout();
-    const locale = window.location.pathname.split('/')[1] || 'en';
-    router.push(`/${locale}/login`);
+    router.push('/login');
   };
 
   return (

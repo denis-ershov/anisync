@@ -8,7 +8,7 @@ import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { getLocale } from 'next-intl/server';
 import { UserService } from '@/lib/services/user-service';
-import { Link } from '@/navigation';
+import Link from 'next/link';
 import { SyncService } from '@/lib/services/sync-service';
 import { LibraryService } from '@/lib/services/library-service';
 
@@ -21,17 +21,17 @@ export default async function ProfilePage() {
     const token = cookieStore.get('auth-token')?.value;
     
     if (!token) {
-        redirect('/en/login'); // Use default locale
+        redirect('/login');
     }
     
     const decoded = await UserService.verifySessionToken(token);
     if (!decoded) {
-        redirect('/en/login');
+        redirect('/login');
     }
     
     const user = await UserService.getUserById(decoded.userId);
     if (!user) {
-        redirect('/en/login');
+        redirect('/login');
     }
 
     await SyncService.ensurePrimaryLibraryLoaded(decoded.userId);

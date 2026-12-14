@@ -12,8 +12,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { usePathname, useRouter } from "@/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "@/navigation";
+import { useTranslations } from "next-intl";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/auth-context";
 import { DEFAULT_TIMEZONE, TIMEZONE_OPTIONS } from "@/lib/timezone";
@@ -26,9 +26,7 @@ interface AppearanceSettings {
 
 export default function AppearancePage() {
   const t = useTranslations('Appearance');
-  const locale = useLocale();
   const router = useRouter();
-  const pathname = usePathname();
   const { toast } = useToast();
   const { user, updateUser, checkAuth } = useAuth();
   
@@ -115,9 +113,14 @@ export default function AppearancePage() {
     updateSettings({ theme });
   };
 
-  const handleLanguageChange = (language: 'en' | 'ru') => {
-    updateSettings({ language });
-    router.replace(pathname, {locale: language});
+  const handleLanguageChange = async (language: 'en' | 'ru') => {
+    await updateSettings({ language });
+    await fetch('/api/locale', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ locale: language }),
+    }).catch(() => {});
+    router.refresh();
   };
 
   const handleTimezoneChange = (timezone: string) => {

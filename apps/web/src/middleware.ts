@@ -1,18 +1,40 @@
-import createMiddleware from 'next-intl/middleware';
-import {locales, pathnames} from './navigation';
+import { NextRequest, NextResponse } from 'next/server';
 
-export default createMiddleware({
-  defaultLocale: 'en',
-  locales,
-  pathnames,
-});
- 
+import {
+  LOCALE_COOKIE_MAX_AGE,
+  LOCALE_COOKIE_NAME,
+  normalizeLocale,
+} from '@/lib/i18n/locale';
+
+const LEGACY_LOCALE_PREFIX_RE = /^\/(ru|en)(\/.*)?$/i;
+
+export default function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const match = pathname.match(LEGACY_LOCALE_PREFIX_RE);
+
+  if (match) {
+    const matchedLocale = normalizeLocale(match[1]);
+    const restPath = match[2] && match[2].length > 0 ? match[2] : '/';
+    const targetUrl = request.nextUrl.clone();
+    targetUrl.pathname = restPath;
+
+    const response = NextResponse.redirect(targetUrl, 308);
+    if (matchedLocale) {
+      response.cookies.set(LOCALE_COOKIE_NAME, matchedLocale, {
+        path: '/',
+        maxAge: LOCALE_COOKIE_MAX_AGE,
+        sameSite: 'lax',
+        httpOnly: false,
+      });
+    }
+    return response;
+  }
+
+  return NextResponse.next();
+}
+
 export const config = {
-  // Match only routes that should have locale handling
-  // Exclude: api routes, _next internals, root auth (OAuth callbacks), and any file with extension
   matcher: [
-    // Match all routes except: /api/*, /_next/*, /_vercel/*, files with extensions
-    // But DO match /[locale]/auth/* routes (like /en/auth/login)
-    '/((?!api/|_next/|_static/|_vercel/|offline\\.html|sw\\.js|[\\w-]+\\.\\w+)(?!^auth/).*)',
-  ]
+    '/((?!api/|_next/|_static/|_vercel/|offline\\.html|sw\\.js|[\\w-]+\\.\\w+).*)',
+  ],
 };

@@ -1,14 +1,13 @@
 'use client';
 
-import { PlatformShell } from "@/components/platform-shell";
-import { ScheduleView } from "@/components/schedule-view";
-import { useLocale } from 'next-intl';
-import { useAuth } from '@/contexts/auth-context';
-import { Skeleton } from '@/components/ui/skeleton';
 import { useEffect, useState } from 'react';
 
-export default function Home() {
-  const locale = useLocale();
+import { PlatformShell } from '@/components/platform-shell';
+import { ScheduleView } from '@/components/schedule-view';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/contexts/auth-context';
+
+export default function AnimeSchedulePage() {
   const { user, isLoading } = useAuth();
   const [isClient, setIsClient] = useState(false);
 
@@ -18,28 +17,22 @@ export default function Home() {
 
   useEffect(() => {
     if (!isClient) return;
-    
-    // Wait for auth check to complete
     if (!isLoading && !user) {
-      // Give a small delay to allow auth context to update after redirect
-      // This prevents immediate redirect when coming from login page
       const timeoutId = setTimeout(() => {
         fetch('/api/auth/me', { credentials: 'include' })
-          .then(res => {
+          .then((res) => {
             if (!res.ok) {
-              window.location.href = `/${locale}/login`;
+              window.location.href = '/login';
             }
           })
           .catch(() => {
-            window.location.href = `/${locale}/login`;
+            window.location.href = '/login';
           });
       }, 500);
-      
       return () => clearTimeout(timeoutId);
     }
-  }, [user, isLoading, locale, isClient]);
+  }, [user, isLoading, isClient]);
 
-  // Show loading skeleton while checking authentication
   if (!isClient || isLoading) {
     return (
       <div className="min-h-screen bg-background text-foreground">
@@ -51,7 +44,6 @@ export default function Home() {
     );
   }
 
-  // If not authenticated, return null (redirecting)
   if (!user) {
     return null;
   }

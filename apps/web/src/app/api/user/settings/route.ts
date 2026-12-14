@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCurrentUserId } from '@/lib/api/auth';
+import {
+  LOCALE_COOKIE_MAX_AGE,
+  LOCALE_COOKIE_NAME,
+  normalizeLocale,
+} from '@/lib/i18n/locale';
 import { UserSettingsService } from '@/lib/services/user-service';
 import type { UpdateUserSettingsData } from '@/lib/types';
 
@@ -35,10 +40,22 @@ export async function PUT(request: NextRequest) {
         return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 });
       }
 
-      return NextResponse.json({
+      const response = NextResponse.json({
         message: 'Settings updated successfully',
         settings: updatedSettings,
       });
+
+      const nextLocale = normalizeLocale(body.language);
+      if (nextLocale) {
+        response.cookies.set(LOCALE_COOKIE_NAME, nextLocale, {
+          path: '/',
+          maxAge: LOCALE_COOKIE_MAX_AGE,
+          sameSite: 'lax',
+          httpOnly: false,
+        });
+      }
+
+      return response;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       if (message.includes('must be a connected')) {

@@ -61,7 +61,7 @@ export function LoginForm() {
           title: t('loginSuccess'),
           description: t('welcomeBack'),
         });
-        router.push(`/${locale}`);
+        router.push('/');
         router.refresh();
       } else {
         toast({

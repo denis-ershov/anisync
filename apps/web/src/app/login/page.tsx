@@ -1,6 +1,6 @@
 import { LoginForm } from "@/components/auth/login-form";
 import { LoginMessage } from "@/components/auth/login-message";
-import { Link } from "@/navigation";
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 

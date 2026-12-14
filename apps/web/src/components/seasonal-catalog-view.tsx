@@ -233,7 +233,7 @@ export function SeasonalCatalogView() {
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <Button variant="ghost" size="sm" asChild className="-ml-2 h-8 px-2 text-muted-foreground">
-              <Link href={`/${locale}`}>
+              <Link href="/anime">
                 <ArrowLeft className="mr-1 h-4 w-4" aria-hidden />
                 {t('backToSchedule')}
               </Link>

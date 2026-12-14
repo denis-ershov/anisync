@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useToast } from "@/hooks/use-toast";
 import { useRouter } from "@/navigation";
 
@@ -13,7 +13,6 @@ export default function AccountPage() {
   const t = useTranslations('SettingsAccount');
   const { toast } = useToast();
   const router = useRouter();
-  const locale = useLocale();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -44,7 +43,7 @@ export default function AccountPage() {
         title: t('Password.saveButton'),
         description: t('Password.description'),
       });
-      router.push(`/${locale}/login`);
+      router.push('/login');
     } catch (error) {
       toast({
         variant: 'destructive',
@@ -74,7 +73,7 @@ export default function AccountPage() {
         throw new Error(result.error || 'Failed to delete account');
       }
 
-      router.push(`/${locale}/register`);
+      router.push('/register');
     } catch (error) {
       toast({
         variant: 'destructive',

@@ -1,9 +1,9 @@
 import type {Metadata, Viewport} from 'next';
 import { Sofia_Sans } from 'next/font/google';
-import '../globals.css';
+import './globals.css';
 import { Toaster } from "@/components/ui/toaster";
 import {NextIntlClientProvider} from 'next-intl';
-import {getMessages} from 'next-intl/server';
+import {getLocale, getMessages} from 'next-intl/server';
 import { AuthProvider } from '@/contexts/auth-context';
 import { QueryProvider } from '@/components/providers/query-provider';
 import { SerwistClientProvider } from '@/components/providers/serwist-provider';
@@ -44,12 +44,10 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({
   children,
-  params
 }: Readonly<{
   children: React.ReactNode;
-  params: Promise<{locale: string}>;
 }>) {
-  const {locale} = await params;
+  const locale = await getLocale();
   const messages = await getMessages();
   return (
     <html lang={locale} className={`dark ${sofiaSans.className} ${sofiaSans.variable}`}>

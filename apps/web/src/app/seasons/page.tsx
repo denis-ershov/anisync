@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useLocale } from 'next-intl';
 
 import { PlatformShell } from '@/components/platform-shell';
 import { SeasonalCatalogView } from '@/components/seasonal-catalog-view';
@@ -9,7 +8,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
 
 export default function AnimeSeasonsPage() {
-  const locale = useLocale();
   const { user, isLoading } = useAuth();
   const [isClient, setIsClient] = useState(false);
 
@@ -24,16 +22,16 @@ export default function AnimeSeasonsPage() {
         fetch('/api/auth/me', { credentials: 'include' })
           .then((res) => {
             if (!res.ok) {
-              window.location.href = `/${locale}/login`;
+              window.location.href = '/login';
             }
           })
           .catch(() => {
-            window.location.href = `/${locale}/login`;
+            window.location.href = '/login';
           });
       }, 500);
       return () => clearTimeout(timeoutId);
     }
-  }, [user, isLoading, locale, isClient]);
+  }, [user, isLoading, isClient]);
 
   if (!isClient || isLoading) {
     return (

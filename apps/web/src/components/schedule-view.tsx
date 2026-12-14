@@ -135,11 +135,11 @@ export function ScheduleView() {
           });
           
           if (!authCheck.ok) {
-            router.push(`/${locale}/login?message=please_login`);
+            router.push('/login?message=please_login');
           }
         } catch (error) {
           console.error('[ScheduleView] Auth check error:', error);
-          router.push(`/${locale}/login?message=please_login`);
+          router.push('/login?message=please_login');
         }
       }, 500);
       
@@ -167,7 +167,7 @@ export function ScheduleView() {
 
           // If unauthorized (401), redirect to login
           if (response.status === 401) {
-            router.push(`/${locale}/login?message=session_expired`);
+            router.push('/login?message=session_expired');
             return;
           }
           
@@ -197,7 +197,7 @@ export function ScheduleView() {
           // 404 might mean user/integration not found
           if (response.status === 404) {
             if (errorData.error === 'User not found') {
-              router.push(`/${locale}/login?message=session_expired`);
+              router.push('/login?message=session_expired');
               return;
             }
             if (errorData.error === 'Integration not found') {
@@ -391,7 +391,7 @@ export function ScheduleView() {
 
             <div className="flex justify-center pt-4">
               <button
-                onClick={() => router.push(`/${locale}/settings/integrations`)}
+                onClick={() => router.push('/settings/integrations')}
                 className="px-6 py-3 bg-yellow-500 text-white rounded-lg hover:bg-yellow-600 font-semibold transition-colors flex items-center gap-2"
               >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -454,7 +454,7 @@ export function ScheduleView() {
 
             <div className="flex justify-center pt-4">
               <button
-                onClick={() => router.push(`/${locale}/settings/integrations`)}
+                onClick={() => router.push('/settings/integrations')}
                 className="px-6 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 font-semibold transition-colors flex items-center gap-2"
               >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -554,7 +554,7 @@ export function ScheduleView() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            href={`/${locale}/seasons`}
+            href="/seasons"
             className="inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted sm:min-h-0"
           >
             <CalendarRange className="h-4 w-4 text-primary" aria-hidden />

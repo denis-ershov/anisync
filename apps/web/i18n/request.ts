@@ -1,24 +1,26 @@
-import {notFound} from 'next/navigation';
-import {getRequestConfig} from 'next-intl/server';
- 
-export default getRequestConfig(async ({requestLocale}) => {
-  // Validate that the incoming `locale` parameter is valid
-  const locale = await requestLocale;
-  
-  // If no locale is provided, use default locale
-  if (!locale) {
-    return {
-      locale: 'en',
-      messages: (await import(`../messages/en.json`)).default
-    };
-  }
-  
-  if (!['en', 'ru'].includes(locale as any)) {
-    notFound();
-  }
- 
+import { cookies, headers } from 'next/headers';
+import { getRequestConfig } from 'next-intl/server';
+
+import {
+  DEFAULT_LOCALE,
+  LEGACY_LOCALE_COOKIE_NAME,
+  LOCALE_COOKIE_NAME,
+  normalizeLocale,
+  resolveLocaleFromAcceptLanguage,
+} from '../src/lib/i18n/locale';
+
+export default getRequestConfig(async () => {
+  const cookieStore = await cookies();
+  const headerStore = await headers();
+
+  const locale =
+    normalizeLocale(cookieStore.get(LOCALE_COOKIE_NAME)?.value) ??
+    normalizeLocale(cookieStore.get(LEGACY_LOCALE_COOKIE_NAME)?.value) ??
+    resolveLocaleFromAcceptLanguage(headerStore.get('accept-language')) ??
+    DEFAULT_LOCALE;
+
   return {
     locale,
-    messages: (await import(`../messages/${locale}.json`)).default
+    messages: (await import(`../messages/${locale}.json`)).default,
   };
 });

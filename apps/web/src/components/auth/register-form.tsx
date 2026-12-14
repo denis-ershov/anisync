@@ -66,7 +66,7 @@ export function RegisterForm() {
           description: t('accountCreated'),
         });
         const locale = window.location.pathname.split('/')[1] || 'en';
-        router.push(`/${locale}/login`);
+        router.push('/login');
       } else {
         toast({
           variant: "destructive",

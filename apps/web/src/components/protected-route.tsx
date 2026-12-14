@@ -2,7 +2,6 @@
 
 import { ReactNode, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useLocale } from 'next-intl';
 import { useAuth } from '@/contexts/auth-context';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -11,15 +10,14 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children }: ProtectedRouteProps) {
-  const locale = useLocale();
   const router = useRouter();
   const { user, isLoading } = useAuth();
 
   useEffect(() => {
     if (!isLoading && !user) {
-      router.push(`/${locale}/login`);
+      router.push('/login');
     }
-  }, [user, isLoading, locale, router]);
+  }, [user, isLoading, router]);
 
   // Show loading skeleton while checking authentication
   if (isLoading) {

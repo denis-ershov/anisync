@@ -1,5 +1,5 @@
 import { RegisterForm } from "@/components/auth/register-form";
-import { Link } from "@/navigation";
+import Link from "next/link";
 import { isFeatureEnabled } from "@/lib/feature-flags.server";
 import { getTranslations } from "next-intl/server";
 

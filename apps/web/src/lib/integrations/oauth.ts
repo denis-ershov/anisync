@@ -72,29 +72,28 @@ export async function handleOAuthCallback(request: NextRequest, serviceName: Int
   const error = searchParams.get('error');
   const baseUrl = appConfig.appBaseUrl;
   const cookieStore = await cookies();
-  const locale = cookieStore.get('NEXT_LOCALE')?.value || cookieStore.get('oauth-locale')?.value || 'en';
 
   if (error) {
-    return NextResponse.redirect(`${baseUrl}/${locale}/settings/integrations?error=authorization_denied`);
+    return NextResponse.redirect(`${baseUrl}/settings/integrations?error=authorization_denied`);
   }
 
   if (!code || !state) {
-    return NextResponse.redirect(`${baseUrl}/${locale}/settings/integrations?error=invalid_request`);
+    return NextResponse.redirect(`${baseUrl}/settings/integrations?error=invalid_request`);
   }
 
   const storedState = cookieStore.get(`${serviceName}-oauth-state`)?.value;
   if (!storedState || storedState !== state) {
-    return NextResponse.redirect(`${baseUrl}/${locale}/settings/integrations?error=state_mismatch`);
+    return NextResponse.redirect(`${baseUrl}/settings/integrations?error=state_mismatch`);
   }
 
   const token = cookieStore.get('auth-token')?.value;
   if (!token) {
-    return NextResponse.redirect(`${baseUrl}/${locale}/login`);
+    return NextResponse.redirect(`${baseUrl}/login`);
   }
 
   const decoded = await UserService.verifySessionToken(token);
   if (!decoded) {
-    return NextResponse.redirect(`${baseUrl}/${locale}/login`);
+    return NextResponse.redirect(`${baseUrl}/login`);
   }
 
   const codeVerifier = serviceName === 'myanimelist' ? cookieStore.get(`${serviceName}-code-verifier`)?.value : undefined;
@@ -131,7 +130,7 @@ export async function handleOAuthCallback(request: NextRequest, serviceName: Int
 
   await SyncService.runPrimaryImport(decoded.userId, (settings?.primaryService || serviceName) as IntegrationServiceName);
 
-  const response = NextResponse.redirect(`${baseUrl}/${locale}/settings/integrations?success=connected`);
+  const response = NextResponse.redirect(`${baseUrl}/settings/integrations?success=connected`);
   response.cookies.delete(`${serviceName}-oauth-state`);
   response.cookies.delete(`${serviceName}-code-verifier`);
   response.cookies.delete('oauth-locale');
