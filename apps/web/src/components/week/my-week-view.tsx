@@ -144,14 +144,28 @@ function HeroFeatureCard({
           </span>
         </div>
 
-        <h2 className="mt-2.5 sm:mt-3.5">
+        <h2 className="group/hero-title relative mt-2.5 sm:mt-3.5">
           <button
             type="button"
             onClick={onOpen}
-            className="text-left text-2xl font-extrabold leading-[1.08] tracking-[-0.04em] text-white transition-colors hover:text-[#d6caff] sm:text-4xl lg:text-[44px]"
+            title={event.title}
+            className={cn(
+              'text-left font-extrabold leading-[1.08] tracking-[-0.04em] text-white transition-colors hover:text-[#d6caff]',
+              event.title.length > 48
+                ? 'text-xl sm:text-2xl lg:text-[32px]'
+                : 'text-2xl sm:text-4xl lg:text-[44px]',
+            )}
           >
-            {event.title}
+            <span className="line-clamp-3">{event.title}</span>
           </button>
+          {event.title.length > 48 ? (
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute left-0 top-full z-20 mt-2 max-w-[460px] translate-y-1 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/95 px-3 py-2 text-xs font-bold leading-snug text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover/hero-title:translate-y-0 group-hover/hero-title:opacity-100 group-focus-within/hero-title:translate-y-0 group-focus-within/hero-title:opacity-100"
+            >
+              {event.title}
+            </span>
+          ) : null}
         </h2>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs font-semibold text-[#e0e0ec] sm:text-sm">
