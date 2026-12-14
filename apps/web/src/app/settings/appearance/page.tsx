@@ -1,23 +1,28 @@
 'use client';
 
-import { useState, useEffect } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { useEffect, useState } from 'react';
+import { Check } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+
+import {
+  APP_FONT_OPTIONS,
+  useAppTheme,
+  type AppFontFamily,
+  type AppThemeMode,
+} from '@/components/providers/theme-provider';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { useRouter } from "@/navigation";
-import { useTranslations } from "next-intl";
-import { useToast } from "@/hooks/use-toast";
-import { useAuth } from "@/contexts/auth-context";
-import { useAppTheme, type AppThemeMode } from "@/components/providers/theme-provider";
-import { DEFAULT_TIMEZONE, TIMEZONE_OPTIONS } from "@/lib/timezone";
+} from '@/components/ui/select';
+import { useAuth } from '@/contexts/auth-context';
+import { useToast } from '@/hooks/use-toast';
+import { DEFAULT_TIMEZONE, TIMEZONE_OPTIONS } from '@/lib/timezone';
+import { cn } from '@/lib/utils';
+import { useRouter } from '@/navigation';
 
 interface AppearanceSettings {
   theme: 'light' | 'dark';
@@ -27,49 +32,47 @@ interface AppearanceSettings {
 
 export default function AppearancePage() {
   const t = useTranslations('Appearance');
+  const locale = useLocale();
   const router = useRouter();
   const { toast } = useToast();
   const { user, updateUser, checkAuth } = useAuth();
-  const { setTheme: applyAppTheme } = useAppTheme();
-  
+  const { theme: activeTheme, setTheme: applyAppTheme, font: activeFont, setFont: applyAppFont } =
+    useAppTheme();
+
   const [settings, setSettings] = useState<AppearanceSettings>({
     theme: 'dark',
-    language: 'en',
+    language: locale === 'ru' ? 'ru' : 'en',
     timezone: DEFAULT_TIMEZONE,
   });
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    fetchUserSettings();
-  }, []);
-
-  const fetchUserSettings = async () => {
-    try {
-      const response = await fetch('/api/auth/me');
-      if (response.ok) {
-        const data = await response.json();
-        if (data.user?.settings) {
-          setSettings({
-            theme: data.user.settings.theme ?? 'dark',
-            language: data.user.settings.language ?? 'en',
-            timezone: data.user.settings.timezone ?? DEFAULT_TIMEZONE,
-          });
+    void (async () => {
+      try {
+        const response = await fetch('/api/auth/me');
+        if (response.ok) {
+          const data = await response.json();
+          if (data.user?.settings) {
+            setSettings({
+              theme: data.user.settings.theme ?? 'dark',
+              language: data.user.settings.language ?? (locale === 'ru' ? 'ru' : 'en'),
+              timezone: data.user.settings.timezone ?? DEFAULT_TIMEZONE,
+            });
+          }
         }
+      } catch (error) {
+        console.error('Failed to fetch user settings:', error);
+      } finally {
+        setIsLoading(false);
       }
-    } catch (error) {
-      console.error('Failed to fetch user settings:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    })();
+  }, [locale]);
 
   const updateSettings = async (newSettings: Partial<AppearanceSettings>) => {
     try {
       const response = await fetch('/api/user/settings', {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newSettings),
       });
 
@@ -102,18 +105,28 @@ export default function AppearancePage() {
       } else {
         throw new Error('Failed to update settings');
       }
-    } catch (error) {
+    } catch {
       toast({
-        variant: "destructive",
+        variant: 'destructive',
         title: t('updateError'),
         description: t('updateErrorDescription'),
       });
     }
   };
 
-  const handleThemeChange = (theme: 'light' | 'dark') => {
-    applyAppTheme(theme as AppThemeMode);
-    updateSettings({ theme });
+  const handleThemeSelect = (mode: AppThemeMode) => {
+    applyAppTheme(mode);
+    if (mode === 'dark' || mode === 'light') {
+      void updateSettings({ theme: mode });
+    }
+  };
+
+  const handleFontSelect = (fontId: AppFontFamily) => {
+    applyAppFont(fontId);
+    toast({
+      title: locale === 'ru' ? 'Шрифт применён' : 'Font updated',
+      description: APP_FONT_OPTIONS.find((f) => f.id === fontId)?.label,
+    });
   };
 
   const handleLanguageChange = async (language: 'en' | 'ru') => {
@@ -127,134 +140,175 @@ export default function AppearancePage() {
   };
 
   const handleTimezoneChange = (timezone: string) => {
-    updateSettings({ timezone });
+    void updateSettings({ timezone });
   };
 
   if (isLoading) {
-    return null;
+    return (
+      <div className="space-y-4">
+        <div className="anisync-bone h-44 w-full" />
+        <div className="anisync-bone h-56 w-full" />
+        <div className="anisync-bone h-40 w-full" />
+      </div>
+    );
   }
 
+  const themeCards: Array<{ id: AppThemeMode; label: string; sampleClass: string }> = [
+    {
+      id: 'dark',
+      label: locale === 'ru' ? 'Тёмная' : 'Dark',
+      sampleClass: 'bg-[#101016]',
+    },
+    {
+      id: 'light',
+      label: locale === 'ru' ? 'Светлая' : 'Light',
+      sampleClass: 'bg-[#faf9ff]',
+    },
+    {
+      id: 'system',
+      label: locale === 'ru' ? 'Системная' : 'System',
+      sampleClass: 'bg-[linear-gradient(115deg,#161620_50%,#eeeef8_50%)]',
+    },
+  ];
+
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">{t('title')}</h2>
-        <p className="text-muted-foreground">
-          {t('description')}
+    <div className="space-y-5">
+      {/* Тема оформления */}
+      <section className="rounded-[var(--radius-panel)] border border-border bg-card p-5 sm:p-7">
+        <h2 className="text-xl font-extrabold tracking-tight">{t('Theme.title')}</h2>
+        <p className="mt-1.5 text-sm text-muted-foreground">{t('Theme.description')}</p>
+
+        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {themeCards.map((card) => {
+            const active = activeTheme === card.id;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleThemeSelect(card.id)}
+                className={cn(
+                  'flex flex-col items-start gap-3 rounded-[var(--radius-control)] border p-3 text-left transition-colors',
+                  active
+                    ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
+                    : 'border-border bg-background/50 hover:border-[var(--iris)]/50',
+                )}
+              >
+                <span
+                  className={cn(
+                    'block w-full rounded-[var(--radius-label)] border border-border/60 p-3',
+                    card.sampleClass,
+                  )}
+                >
+                  <i className="mb-1.5 block h-2 w-2/5 rounded-[var(--radius-label)] bg-[#a390fb]" />
+                  <i
+                    className={cn(
+                      'mb-1.5 block h-2 w-3/4 rounded-[var(--radius-label)]',
+                      card.id === 'light' ? 'bg-[#d6d3e2]' : 'bg-[#46405a]',
+                    )}
+                  />
+                  <i
+                    className={cn(
+                      'block h-2 w-3/5 rounded-[var(--radius-label)]',
+                      card.id === 'light' ? 'bg-[#d6d3e2]' : 'bg-[#46405a]',
+                    )}
+                  />
+                </span>
+                <span className="flex w-full items-center justify-between text-sm font-bold">
+                  <span>{card.label}</span>
+                  {active ? <Check className="h-4 w-4" aria-hidden /> : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Выбор шрифта */}
+      <section className="rounded-[var(--radius-panel)] border border-border bg-card p-5 sm:p-7">
+        <h2 className="text-xl font-extrabold tracking-tight">
+          {locale === 'ru' ? 'Шрифт интерфейса' : 'Interface Font'}
+        </h2>
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          {locale === 'ru'
+            ? 'Выберите гарнитуру для всех заголовков, карточек и списков. Применяется мгновенно.'
+            : 'Choose a typeface for headings, cards, and lists. Applied immediately.'}
         </p>
-      </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('Theme.title')}</CardTitle>
-          <CardDescription>
-            {t('Theme.description')}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <RadioGroup 
-            value={settings.theme} 
-            onValueChange={handleThemeChange}
-            className="grid max-w-md grid-cols-2 gap-8 pt-2"
-          >
-            <Label className="[&:has([data-state=checked])>div]:border-primary">
-              <RadioGroupItem value="light" className="sr-only" />
-              <div className="items-center rounded-md border-2 border-muted p-1 hover:border-accent">
-                <div className="space-y-2 rounded-sm bg-[#ecedef] p-2">
-                  <div className="space-y-2 rounded-md bg-white p-2 shadow-sm">
-                    <div className="h-2 w-[80px] rounded-lg bg-[#ecedef]" />
-                    <div className="h-2 w-[100px] rounded-lg bg-[#ecedef]" />
-                  </div>
-                  <div className="flex items-center space-x-2 rounded-md bg-white p-2 shadow-sm">
-                    <div className="h-4 w-4 rounded-full bg-[#ecedef]" />
-                    <div className="h-2 w-[100px] rounded-lg bg-[#ecedef]" />
-                  </div>
-                  <div className="flex items-center space-x-2 rounded-md bg-white p-2 shadow-sm">
-                    <div className="h-4 w-4 rounded-full bg-[#ecedef]" />
-                    <div className="h-2 w-[100px] rounded-lg bg-[#ecedef]" />
-                  </div>
+        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {APP_FONT_OPTIONS.map((opt) => {
+            const active = activeFont === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleFontSelect(opt.id)}
+                style={{ fontFamily: opt.cssFamily }}
+                className={cn(
+                  'flex min-h-[76px] flex-col items-start justify-between gap-1.5 rounded-[var(--radius-control)] border p-3.5 text-left transition-colors',
+                  active
+                    ? 'border-[var(--iris)] bg-accent'
+                    : 'border-border bg-background/50 hover:border-[var(--iris)]/50',
+                )}
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className={cn('text-base font-extrabold', active && 'text-[var(--iris)]')}>
+                    {opt.label}
+                  </span>
+                  {active ? <Check className="h-4 w-4 text-[var(--iris)]" aria-hidden /> : null}
                 </div>
-              </div>
-              <span className="block w-full p-2 text-center font-normal">
-                {t('Theme.light')}
-              </span>
-            </Label>
-            <Label className="[&:has([data-state=checked])>div]:border-primary">
-              <RadioGroupItem value="dark" className="sr-only" />
-              <div className="items-center rounded-md border-2 border-muted bg-popover p-1 hover:border-accent">
-                <div className="space-y-2 rounded-sm bg-slate-950 p-2">
-                  <div className="space-y-2 rounded-md bg-slate-800 p-2 shadow-sm">
-                    <div className="h-2 w-[80px] rounded-lg bg-slate-400" />
-                    <div className="h-2 w-[100px] rounded-lg bg-slate-400" />
-                  </div>
-                  <div className="flex items-center space-x-2 rounded-md bg-slate-800 p-2 shadow-sm">
-                    <div className="h-4 w-4 rounded-full bg-slate-400" />
-                    <div className="h-2 w-[100px] rounded-lg bg-slate-400" />
-                  </div>
-                  <div className="flex items-center space-x-2 rounded-md bg-slate-800 p-2 shadow-sm">
-                    <div className="h-4 w-4 rounded-full bg-slate-400" />
-                    <div className="h-2 w-[100px] rounded-lg bg-slate-400" />
-                  </div>
-                </div>
-              </div>
-              <span className="block w-full p-2 text-center font-normal">
-                {t('Theme.dark')}
-              </span>
-            </Label>
-          </RadioGroup>
-        </CardContent>
-      </Card>
+                <span className="text-xs text-muted-foreground">{opt.sample}</span>
+                <span className="text-sm font-semibold text-foreground/90">
+                  Аа Бб Вв · AniSync 2027 · 08 / 12
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('Language.title')}</CardTitle>
-          <CardDescription>
-            {t('Language.description')}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-           <RadioGroup 
-            value={settings.language} 
-            onValueChange={handleLanguageChange} 
-            className="grid max-w-md grid-cols-2 gap-4 pt-2"
-           >
-            <Label>
-              <RadioGroupItem value="en" className="sr-only" />
-              <div className={`p-4 rounded-md border-2 ${settings.language === 'en' ? 'border-primary' : 'border-muted'} hover:border-accent cursor-pointer`}>
-                English
-              </div>
-            </Label>
-             <Label>
-              <RadioGroupItem value="ru" className="sr-only" />
-              <div className={`p-4 rounded-md border-2 ${settings.language === 'ru' ? 'border-primary' : 'border-muted'} hover:border-accent cursor-pointer`}>
-                Русский
-              </div>
-            </Label>
-          </RadioGroup>
-        </CardContent>
-      </Card>
+      {/* Язык и часовой пояс */}
+      <section className="rounded-[var(--radius-panel)] border border-border bg-card p-5 sm:p-7">
+        <h2 className="text-xl font-extrabold tracking-tight">
+          {locale === 'ru' ? 'Язык и часовой пояс' : 'Language & Timezone'}
+        </h2>
+        <p className="mt-1.5 text-sm text-muted-foreground">{t('Language.description')}</p>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('Timezone.title')}</CardTitle>
-          <CardDescription>
-            {t('Timezone.description')}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="max-w-md">
-          <Select value={settings.timezone} onValueChange={handleTimezoneChange}>
-            <SelectTrigger>
-              <SelectValue placeholder={DEFAULT_TIMEZONE} />
-            </SelectTrigger>
-            <SelectContent>
-              {TIMEZONE_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </CardContent>
-      </Card>
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="appearance-lang">{t('Language.title')}</Label>
+            <Select
+              value={settings.language}
+              onValueChange={(value) => void handleLanguageChange(value as 'en' | 'ru')}
+            >
+              <SelectTrigger id="appearance-lang" className="min-h-11 bg-background">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ru">Русский</SelectItem>
+                <SelectItem value="en">English</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="appearance-tz">{t('Timezone.title')}</Label>
+            <Select value={settings.timezone} onValueChange={handleTimezoneChange}>
+              <SelectTrigger id="appearance-tz" className="min-h-11 bg-background">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TIMEZONE_OPTIONS.map((tz) => (
+                  <SelectItem key={tz.value} value={tz.value}>
+                    {tz.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

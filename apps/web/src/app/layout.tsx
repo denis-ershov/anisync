@@ -1,5 +1,5 @@
 import type {Metadata, Viewport} from 'next';
-import { Manrope } from 'next/font/google';
+import { Inter, Manrope, Plus_Jakarta_Sans, Rubik, Sofia_Sans } from 'next/font/google';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster";
 import {NextIntlClientProvider} from 'next-intl';
@@ -15,6 +15,34 @@ const manrope = Manrope({
   weight: ['400', '500', '600', '700', '800'],
   display: 'swap',
   variable: '--font-manrope',
+});
+
+const sofiaSans = Sofia_Sans({
+  subsets: ['latin', 'cyrillic'],
+  weight: ['400', '500', '600', '700', '800'],
+  display: 'swap',
+  variable: '--font-sofia-sans',
+});
+
+const inter = Inter({
+  subsets: ['latin', 'cyrillic'],
+  weight: ['400', '500', '600', '700', '800'],
+  display: 'swap',
+  variable: '--font-inter',
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ['latin', 'cyrillic-ext'],
+  weight: ['400', '500', '600', '700', '800'],
+  display: 'swap',
+  variable: '--font-jakarta',
+});
+
+const rubik = Rubik({
+  subsets: ['latin', 'cyrillic'],
+  weight: ['400', '500', '600', '700', '800'],
+  display: 'swap',
+  variable: '--font-rubik',
 });
 
 export const metadata: Metadata = {
@@ -50,8 +78,9 @@ export default async function RootLayout({
 }>) {
   const locale = await getLocale();
   const messages = await getMessages();
+  const fontVars = `${manrope.variable} ${sofiaSans.variable} ${inter.variable} ${plusJakartaSans.variable} ${rubik.variable}`;
   return (
-    <html lang={locale} className={`dark ${manrope.className} ${manrope.variable}`} suppressHydrationWarning>
+    <html lang={locale} data-font="manrope" className={`dark ${fontVars}`} suppressHydrationWarning>
       <body className="font-body antialiased">
         <NextIntlClientProvider locale={locale} messages={messages}>
           <ThemeProvider>

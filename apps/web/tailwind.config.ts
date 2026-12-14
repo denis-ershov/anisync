@@ -19,8 +19,8 @@ export default {
     },
     extend: {
       fontFamily: {
-        body: ['var(--font-manrope)', 'Manrope', 'sans-serif'],
-        headline: ['var(--font-manrope)', 'Manrope', 'sans-serif'],
+        body: ['var(--font-active)', 'Manrope', 'sans-serif'],
+        headline: ['var(--font-active)', 'Manrope', 'sans-serif'],
         code: ['monospace'],
       },
       colors: {

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { BrandLogo } from '@/components/brand-logo';
 import { GlobalSearchDialog } from '@/components/global-search-dialog';
 import { NotificationsBell } from '@/components/notifications-bell';
 import { Button } from '@/components/ui/button';
@@ -121,19 +122,7 @@ export function PlatformShell({ children }: PlatformShellProps) {
             className="inline-flex min-h-11 shrink-0 items-center gap-2 text-xl font-extrabold tracking-[-0.04em] text-foreground transition-colors hover:text-[var(--iris)] md:mr-3 md:text-2xl"
             aria-label={`AniSync — ${t('week')}`}
           >
-            <svg
-              width="30"
-              height="30"
-              viewBox="0 0 36 36"
-              aria-hidden="true"
-              className="shrink-0 text-[var(--iris)] md:h-9 md:w-9"
-            >
-              <path
-                fill="currentColor"
-                d="M15 4Q18 0 21 4L35 30H25L18 16 11 30H1Z"
-              />
-              <circle cx="18" cy="27" r="4" fill="var(--mint)" />
-            </svg>
+            <BrandLogo className="h-8 w-8 md:h-9 md:w-9" />
             <span>AniSync</span>
           </Link>
 

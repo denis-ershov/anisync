@@ -95,12 +95,27 @@
 }
 
 @layer base {
+  html {
+    --font-active: var(--font-manrope), Manrope, 'Segoe UI', sans-serif;
+  }
+  html[data-font='sofia-sans'] {
+    --font-active: var(--font-sofia-sans), 'Sofia Sans', 'Segoe UI', sans-serif;
+  }
+  html[data-font='inter'] {
+    --font-active: var(--font-inter), Inter, 'Segoe UI', sans-serif;
+  }
+  html[data-font='jakarta'] {
+    --font-active: var(--font-jakarta), 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
+  }
+  html[data-font='rubik'] {
+    --font-active: var(--font-rubik), Rubik, 'Segoe UI', sans-serif;
+  }
   * {
     @apply border-border;
   }
   body {
     @apply bg-background text-foreground;
-    font-family: var(--font-manrope), Manrope, 'Segoe UI', sans-serif;
+    font-family: var(--font-active);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
