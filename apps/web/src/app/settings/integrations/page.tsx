@@ -343,10 +343,10 @@ export default function IntegrationsPage() {
   const canCatalogSync = Boolean(primaryService) && secondaryCandidates.length > 0;
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">{t('title')}</h2>
-        <p className="text-muted-foreground">
+    <div className="space-y-6">
+      <div className="space-y-1">
+        <h2 className="text-xl font-extrabold tracking-tight">{t('title')}</h2>
+        <p className="text-sm text-muted-foreground">
           {t('description')}
         </p>
       </div>
@@ -361,7 +361,7 @@ export default function IntegrationsPage() {
         <CardContent className="space-y-4">
           <RadioGroup value={primaryService || ''} onValueChange={handlePrimaryServiceChange}>
             {connectedServices.map((service) => (
-              <div key={service.name} className="flex items-center space-x-2 rounded-lg border p-4">
+              <div key={service.name} className="flex items-center space-x-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-4 transition-colors hover:border-[var(--iris)]/50">
                 <RadioGroupItem value={service.name} id={`primary-${service.name}`} />
                 <Label htmlFor={`primary-${service.name}`} className="flex items-center space-x-3 cursor-pointer w-full">
                   <IntegrationServiceIcon service={service.name} size={32} />
@@ -391,7 +391,7 @@ export default function IntegrationsPage() {
             onValueChange={handleSecondaryServiceChange}
             disabled={!primaryService || secondaryCandidates.length === 0}
           >
-            <div className="flex items-center space-x-2 rounded-lg border p-4">
+            <div className="flex items-center space-x-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-4 transition-colors hover:border-[var(--iris)]/50">
               <RadioGroupItem value="__none__" id="secondary-none" />
               <Label htmlFor="secondary-none" className="cursor-pointer w-full">
                 <p className="font-medium">{t('SecondaryService.none')}</p>
@@ -399,7 +399,7 @@ export default function IntegrationsPage() {
               </Label>
             </div>
             {secondaryCandidates.map((service) => (
-              <div key={service.name} className="flex items-center space-x-2 rounded-lg border p-4">
+              <div key={service.name} className="flex items-center space-x-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-4 transition-colors hover:border-[var(--iris)]/50">
                 <RadioGroupItem value={service.name} id={`secondary-${service.name}`} />
                 <Label htmlFor={`secondary-${service.name}`} className="flex items-center space-x-3 cursor-pointer w-full">
                   <IntegrationServiceIcon service={service.name} size={32} />

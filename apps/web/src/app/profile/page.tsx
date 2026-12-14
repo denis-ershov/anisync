@@ -48,7 +48,7 @@ export default async function ProfilePage() {
         <PlatformShell>
             <div className="mx-auto w-[min(1280px,93%)] space-y-5 py-6">
                 {/* Градиентная шапка профиля .profileHead из демо */}
-                <section className="grid grid-cols-1 items-center gap-5 rounded-[var(--radius-panel)] border border-border bg-[linear-gradient(115deg,#332d55,hsl(var(--card))_70%)] p-6 text-white sm:grid-cols-[auto_1fr_auto] sm:p-7">
+                <section className="grid grid-cols-1 items-center gap-5 rounded-[var(--radius-panel)] border border-border bg-[#443b65] p-6 text-white dark:bg-[linear-gradient(115deg,#332d55,hsl(var(--card))_70%)] sm:grid-cols-[auto_1fr_auto] sm:p-7">
                     <Avatar className="h-[78px] w-[78px] border border-white/20">
                         <AvatarFallback className="bg-[#514580] text-2xl font-extrabold text-[#dbcbff]">
                             {user.username.charAt(0).toUpperCase()}

@@ -19,6 +19,7 @@ import {
   getCurrentAnimeSeason,
   getNextAnimeSeason,
 } from '@/lib/anime-seasons';
+import { mapLibraryResponseToAnimeList } from '@/lib/anime-api-mapper';
 import type { Anime } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -50,8 +51,8 @@ export function ProfileCollectionSection() {
     queryFn: async () => {
       const res = await fetch('/api/user/anime', { credentials: 'include' });
       if (!res.ok) throw new Error('Failed to load collection');
-      const data = (await res.json()) as { anime?: Anime[] } | Anime[];
-      return Array.isArray(data) ? data : data.anime ?? [];
+      const data = await res.json();
+      return mapLibraryResponseToAnimeList(data);
     },
     staleTime: 60_000,
   });

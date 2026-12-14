@@ -66,6 +66,7 @@ export default async function SettingsLayout({ children }: SettingsLayoutProps) 
     })
     .map((item) => ({
       href: item.href,
+      iconKey: item.title as 'profile' | 'account' | 'appearance' | 'notifications' | 'integrations' | 'apiKeys' | 'adminImport',
       title: t(`nav.${item.title}` as 'profile' | 'account' | 'appearance' | 'notifications' | 'integrations' | 'apiKeys' | 'adminImport'),
     }));
 

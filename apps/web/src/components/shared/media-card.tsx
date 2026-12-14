@@ -94,7 +94,8 @@ export function MediaCard({
   });
 
   const effectiveBackdrop = backdropUrl || resolvedBackdrop;
-  const isLongTitle = title.length > 34;
+  const safeTitle = typeof title === 'string' ? title : '';
+  const isLongTitle = safeTitle.length > 34;
 
   return (
     <article
@@ -114,8 +115,8 @@ export function MediaCard({
           type="button"
           onClick={onOpen}
           disabled={!onOpen}
-          title={title}
-          aria-label={openAriaLabel || title}
+          title={safeTitle}
+          aria-label={openAriaLabel || safeTitle}
           className={cn(
             'group/art absolute inset-0 block h-full w-full p-0 text-left focus-visible:outline-offset-[-4px]',
             onOpen && 'cursor-pointer',
@@ -124,7 +125,7 @@ export function MediaCard({
           <MediaArtwork
             posterUrl={posterUrl}
             backdropUrl={effectiveBackdrop}
-            alt={title}
+            alt={safeTitle}
             preferWide={isFrames}
             kind={kind}
             imgClassName="group-hover:scale-[1.035]"
@@ -141,10 +142,10 @@ export function MediaCard({
 
           <span className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] bg-gradient-to-t from-[#0b0a15]/85 via-[#0b0a15]/45 to-transparent px-3.5 pb-3 pt-11">
             <strong
-              title={title}
+              title={safeTitle}
               className="line-clamp-2 text-[15px] font-extrabold leading-[1.2] tracking-[-0.025em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)] sm:text-[17px]"
             >
-              {title}
+              {safeTitle}
             </strong>
           </span>
 
@@ -154,7 +155,7 @@ export function MediaCard({
               role="tooltip"
               className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-[3] translate-y-1 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/95 px-3 py-2 text-xs font-bold leading-snug text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover/art:translate-y-0 group-hover/art:opacity-100 group-focus-visible/art:translate-y-0 group-focus-visible/art:opacity-100"
             >
-              {title}
+              {safeTitle}
             </span>
           ) : null}
         </button>

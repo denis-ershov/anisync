@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/hooks/use-toast';
 import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
+import { mapLibraryResponseToAnimeList } from '@/lib/anime-api-mapper';
 import { isClientFeatureEnabled } from '@/lib/feature-flags';
 import type { ReleaseWatchlistItem } from '@/lib/releases/types';
 import type { Anime } from '@/lib/types';
@@ -257,8 +258,8 @@ export function MyWeekView() {
     queryFn: async () => {
       const res = await fetch('/api/user/anime', { credentials: 'include' });
       if (!res.ok) throw new Error('Failed to load anime schedule');
-      const data = (await res.json()) as { anime?: Anime[] } | Anime[];
-      return Array.isArray(data) ? data : data.anime ?? [];
+      const data = await res.json();
+      return mapLibraryResponseToAnimeList(data);
     },
     staleTime: 60_000,
   });

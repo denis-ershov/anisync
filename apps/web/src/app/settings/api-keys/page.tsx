@@ -206,10 +206,10 @@ export default function ApiKeysSettingsPage() {
   const canSubmit = name.trim().length > 0 && (scopeAnime || scopeReleases) && !isCreating;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div className="space-y-1">
-        <h2 className="text-2xl font-bold tracking-tight">{t('title')}</h2>
-        <p className="text-sm text-muted-foreground sm:text-base">{t('description')}</p>
+        <h2 className="text-xl font-extrabold tracking-tight">{t('title')}</h2>
+        <p className="text-sm text-muted-foreground">{t('description')}</p>
       </div>
 
       {revealedKey && (
