@@ -1,14 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Image from 'next/image';
-import Link from 'next/link';
 import {
-  AlertTriangle,
-  ArrowLeft,
   BookmarkPlus,
-  CalendarRange,
-  Check,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -16,17 +11,24 @@ import {
   RefreshCw,
   Search,
   Star,
-  Tv,
   X,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
-import { AnimeEpisodeProgressBar } from '@/components/anime-episode-progress';
-import { Badge } from '@/components/ui/badge';
-import { SubNav } from '@/components/shared';
+import {
+  EpisodeProgressMeter,
+  MediaCard,
+  MediaDetailDialog,
+  PageHeading,
+  SourceChip,
+  StateBlock,
+  SubNav,
+  useCleanBackdrop,
+  ViewModeSwitch,
+  type CatalogViewMode,
+} from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/hooks/use-toast';
 import {
   ANIME_SEASONS,
@@ -86,6 +88,16 @@ export function SeasonalCatalogView() {
   const [hideDropped, setHideDropped] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [addingId, setAddingId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
+  const [detailItem, setDetailItem] = useState<SeasonalAnimeItem | null>(null);
+
+  const detailBackdrop = useCleanBackdrop({
+    enabled: Boolean(detailItem),
+    existingBackdropUrl: detailItem?.bannerImage ?? null,
+    mediaType: detailItem?.kind?.toLowerCase() === 'movie' ? 'movie' : 'tv',
+    title: detailItem?.titleSecondary || detailItem?.title || null,
+    year: selected.year,
+  });
 
   const loadSeason = useCallback(
     async (ref: AnimeSeasonRef, options?: { force?: boolean }) => {
@@ -178,6 +190,22 @@ export function SeasonalCatalogView() {
         };
       });
 
+      setDetailItem((prev) =>
+        prev && prev.externalAnimeId === item.externalAnimeId
+          ? {
+              ...prev,
+              userEntry: {
+                watchStatus: 'planned',
+                watchedEpisodes: 0,
+                totalEpisodes: prev.episodes,
+                personalRating: null,
+                isContinuing: false,
+                isOnHold: false,
+              },
+            }
+          : prev,
+      );
+
       toast({ title: t('addedToPlanned', { title: item.title }) });
     } catch (err) {
       toast({
@@ -228,471 +256,504 @@ export function SeasonalCatalogView() {
     selected.season === nextSeason.season && selected.year === nextSeason.year;
 
   return (
-    <div className="mx-auto w-[min(1280px,93%)] space-y-5 pb-8">
+    <div className="mx-auto w-[min(1280px,93%)] pb-8">
       <SubNav
         items={[
           { href: '/anime', label: locale === 'ru' ? 'Расписание' : 'Schedule', active: false },
           { href: '/seasons', label: locale === 'ru' ? 'Сезоны' : 'Seasons', active: true },
         ]}
       />
-      {/* Шапка */}
-      <div className="flex flex-col gap-4 rounded-xl border border-border/70 bg-card/50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button variant="ghost" size="sm" asChild className="-ml-2 h-8 px-2 text-muted-foreground">
-              <Link href="/anime">
-                <ArrowLeft className="mr-1 h-4 w-4" aria-hidden />
-                {t('backToSchedule')}
-              </Link>
+
+      <PageHeading
+        title={`${t(`seasonNames.${selected.season}`)} ${selected.year}`}
+        subtitle={
+          data?.catalogSources?.length
+            ? data.catalogSources.map((s) => tCard(`source.${s}`)).join(' + ')
+            : undefined
+        }
+        actions={
+          <>
+            <Button
+              type="button"
+              variant={isCurrentSelected ? 'default' : 'secondary'}
+              size="sm"
+              className="min-h-11 font-bold"
+              onClick={() => setSelected(currentSeason)}
+            >
+              {t('currentSeason')}
             </Button>
-            {data?.catalogSources && data.catalogSources.length > 0 ? (
-              <Badge variant="outline" className="text-[11px] whitespace-nowrap">
-                {t('catalogSourcesLabel', {
-                  sources: data.catalogSources.map((s) => tCard(`source.${s}`)).join(' + '),
-                })}
-              </Badge>
-            ) : null}
-            {data?.service ? (
-              <Badge variant="secondary" className="text-[11px] whitespace-nowrap">
-                {t('userSourceLabel', { source: tCard(`source.${data.service}`) })}
-              </Badge>
+            <Button
+              type="button"
+              variant={isNextSelected ? 'default' : 'secondary'}
+              size="sm"
+              className="min-h-11 font-bold"
+              onClick={() => setSelected(nextSeason)}
+            >
+              {t('nextSeason')}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              className="h-11 w-11"
+              onClick={() => void loadSeason(selected, { force: true })}
+              disabled={loading || refreshing}
+              aria-label={t('refresh')}
+              title={t('refresh')}
+            >
+              <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} aria-hidden />
+            </Button>
+            <ViewModeSwitch
+              value={viewMode}
+              onChange={setViewMode}
+              modes={['frames', 'portraits']}
+              labels={{
+                focus: locale === 'ru' ? 'В фокусе' : 'Focus',
+                list: locale === 'ru' ? 'Список' : 'List',
+                frames: locale === 'ru' ? 'Кадры' : 'Frames',
+                portraits: locale === 'ru' ? 'Постеры' : 'Posters',
+              }}
+            />
+          </>
+        }
+      />
+
+      {/* SeasonNav + Поиск в единой строке на десктопе (как в демо) */}
+      <div className="mb-4 grid grid-cols-1 gap-3 xl:grid-cols-2 xl:items-center">
+        <div className="flex items-center gap-1.5 rounded-[var(--radius-panel)] border border-border bg-card p-1.5">
+          <button
+            type="button"
+            onClick={() => setSelected((prev) => getPrevAnimeSeason(prev))}
+            aria-label={t('prevSeason')}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+          </button>
+
+          {ANIME_SEASONS.map((seasonKey) => {
+            const active = selected.season === seasonKey;
+            return (
+              <button
+                key={seasonKey}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelected((prev) => ({ ...prev, season: seasonKey }))}
+                className={cn(
+                  'min-h-11 flex-1 rounded-[var(--radius-control)] px-2 text-xs font-bold transition-colors sm:text-sm',
+                  active
+                    ? 'bg-accent text-[var(--iris)]'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                {t(`seasonNames.${seasonKey}`)}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setSelected((prev) => getNextAnimeSeason(prev))}
+            aria-label={t('nextSeasonShort')}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-[200px] flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t('searchPlaceholder')}
+              className="min-h-11 bg-card pl-9 pr-9"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label={t('clearSearch')}
+                className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </button>
             ) : null}
           </div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
-            <CalendarRange className="h-6 w-6 shrink-0 text-primary" aria-hidden />
-            <span>
-              {t(`seasonNames.${selected.season}`)} {selected.year}
-            </span>
-          </h1>
-          <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            variant={isCurrentSelected ? 'default' : 'outline'}
-            size="sm"
-            className="min-h-10 sm:min-h-9"
-            onClick={() => setSelected(currentSeason)}
-          >
-            {t('currentSeason')}
-          </Button>
-          <Button
-            type="button"
-            variant={isNextSelected ? 'default' : 'outline'}
-            size="sm"
-            className="min-h-10 sm:min-h-9"
-            onClick={() => setSelected(nextSeason)}
-          >
-            {t('nextSeason')}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-10 w-10 sm:h-9 sm:w-9"
-            onClick={() => void loadSeason(selected, { force: true })}
-            disabled={loading || refreshing}
-            aria-label={t('refresh')}
-            title={t('refresh')}
-          >
-            <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} aria-hidden />
-          </Button>
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-bold text-foreground">
+            <input
+              type="checkbox"
+              checked={hideDropped}
+              onChange={(e) => setHideDropped(e.target.checked)}
+              className="h-5 w-5 accent-[var(--iris)]"
+            />
+            <span>{t('filters.hideDropped')}</span>
+          </label>
         </div>
       </div>
 
-      {/* Переключатель сезонов */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/50 p-2.5 sm:p-3">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="min-h-9 px-2.5"
-          onClick={() => setSelected((prev) => getPrevAnimeSeason(prev))}
-        >
-          <ChevronLeft className="mr-1 h-4 w-4" aria-hidden />
-          <span className="hidden sm:inline">{t('prevSeason')}</span>
-        </Button>
-
-        <div className="flex flex-wrap items-center justify-center gap-1.5">
-          {ANIME_SEASONS.map((seasonKey) => (
-            <Button
-              key={seasonKey}
-              type="button"
-              size="sm"
-              variant={selected.season === seasonKey ? 'default' : 'ghost'}
-              className="h-8 px-3 text-xs sm:text-sm"
-              onClick={() => setSelected((prev) => ({ ...prev, season: seasonKey }))}
-            >
-              {t(`seasonNames.${seasonKey}`)}
-            </Button>
-          ))}
-        </div>
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="min-h-9 px-2.5"
-          onClick={() => setSelected((prev) => getNextAnimeSeason(prev))}
-        >
-          <span className="hidden sm:inline">{t('nextSeasonShort')}</span>
-          <ChevronRight className="ml-1 h-4 w-4" aria-hidden />
-        </Button>
-      </div>
-
-      {/* Поиск и быстрые фильтры */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="relative w-full lg:max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t('searchPlaceholder')}
-            className="min-h-10 pl-9 pr-9"
-          />
-          {searchQuery ? (
+      {/* Быстрые фильтры */}
+      <div className="mb-5 flex flex-wrap items-center gap-1.5">
+        {(
+          [
+            ['all', t('filters.all', { count: data?.counts.total ?? 0 })],
+            ['watching', t('filters.watching', { count: data?.counts.watching ?? 0 })],
+            ['on_hold', t('filters.onHold', { count: data?.counts.onHold ?? 0 })],
+            ['planned', t('filters.planned', { count: data?.counts.planned ?? 0 })],
+            ['sequels', t('filters.sequels', { count: data?.counts.sequels ?? 0 })],
+          ] as const
+        ).map(([key, label]) => {
+          const active = quickFilter === key;
+          return (
             <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label={t('clearSearch')}
-              className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden />
-            </button>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              ['all', t('filters.all', { count: data?.counts.total ?? 0 })],
-              ['watching', t('filters.watching', { count: data?.counts.watching ?? 0 })],
-              ['on_hold', t('filters.onHold', { count: data?.counts.onHold ?? 0 })],
-              ['planned', t('filters.planned', { count: data?.counts.planned ?? 0 })],
-              ['sequels', t('filters.sequels', { count: data?.counts.sequels ?? 0 })],
-            ] as const
-          ).map(([key, label]) => (
-            <Button
               key={key}
               type="button"
-              size="sm"
-              variant={quickFilter === key ? 'secondary' : 'outline'}
-              className="h-8 text-xs"
+              aria-pressed={active}
               onClick={() => setQuickFilter(key)}
+              className={cn(
+                'min-h-10 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+                active
+                  ? 'bg-accent text-[var(--iris)]'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+              )}
             >
               {label}
-            </Button>
-          ))}
-
-          <Button
-            type="button"
-            size="sm"
-            variant={hideDropped ? 'destructive' : 'outline'}
-            className="h-8 text-xs"
-            onClick={() => setHideDropped((v) => !v)}
-          >
-            {t('filters.hideDropped')}
-          </Button>
-        </div>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Состояния загрузки / ошибки / списка */}
+      {/* Сетка карточек */}
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 9 }).map((_, idx) => (
-            <Skeleton key={idx} className="h-48 w-full rounded-xl" />
-          ))}
-        </div>
+        <StateBlock variant="loading-deck" skeletonCount={8} />
       ) : error ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 p-4">
-          <p className="text-sm text-destructive">{error}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void loadSeason(selected)}>
-            {t('retry')}
-          </Button>
-        </div>
+        <StateBlock
+          variant="error"
+          title={error}
+          actionLabel={t('retry')}
+          onAction={() => void loadSeason(selected)}
+        />
       ) : filteredItems.length === 0 ? (
-        <div className="rounded-xl border border-dashed px-6 py-12 text-center">
-          <p className="font-medium">{t('emptyTitle')}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{t('emptyDescription')}</p>
-        </div>
+        <StateBlock variant="empty" title={t('emptyTitle')} description={t('emptyDescription')} />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div
+          className={cn(
+            'grid gap-4',
+            viewMode === 'portraits'
+              ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+          )}
+        >
           {filteredItems.map((item) => {
             const kindLabel = formatKindLabel(item.kind);
             const isAdding = addingId === item.externalAnimeId;
+            const sources = item.sourceServices?.length ? item.sourceServices : [item.service];
+            const prequel = item.prequelMatch;
+            const prequelBorderClass =
+              prequel?.state === 'dropped'
+                ? 'border-rose-400 text-rose-400'
+                : prequel?.state === 'completed'
+                  ? 'border-[var(--mint)] text-[var(--mint)]'
+                  : 'border-amber-400 text-amber-400';
 
             return (
-              <article
+              <MediaCard
                 key={`${item.service}-${item.externalAnimeId}`}
-                className={cn(
-                  'group flex overflow-hidden rounded-xl border bg-card/70 transition-colors hover:border-primary/40 hover:bg-card',
-                  item.prequelMatch?.state === 'dropped' && 'border-destructive/35',
-                  item.userEntry?.isContinuing && 'border-primary/40',
-                  item.userEntry?.isOnHold && 'border-amber-500/40',
-                )}
-              >
-                {/* Постер */}
-                <div className="relative w-28 shrink-0 bg-muted sm:w-32">
-                  {item.coverImage ? (
-                    <Image
-                      src={item.coverImage}
-                      alt={item.title}
-                      fill
-                      sizes="(max-width: 640px) 112px, 128px"
-                      className="object-cover"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="flex h-full min-h-44 items-center justify-center text-muted-foreground">
-                      <Tv className="h-8 w-8 opacity-40" aria-hidden />
-                    </div>
-                  )}
-
-                  {item.score != null && item.score > 0 ? (
-                    <div className="absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
-                      <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
+                title={item.title}
+                posterUrl={item.coverImage}
+                backdropUrl={item.bannerImage ?? null}
+                kind={item.kind?.toLowerCase() === 'movie' ? 'movie' : 'anime'}
+                mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
+                onOpen={() => setDetailItem(item)}
+                stamp={
+                  item.airedOn ? (
+                    <>
+                      <CalendarDays className="h-3.5 w-3.5" aria-hidden />
+                      <span>{item.airedOn}</span>
+                    </>
+                  ) : kindLabel ? (
+                    <span>{kindLabel}</span>
+                  ) : undefined
+                }
+                corner={
+                  item.score != null && item.score > 0 ? (
+                    <span className="inline-flex min-h-7 items-center gap-1 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/85 px-2 py-1 text-xs font-extrabold text-amber-300 backdrop-blur-md">
+                      <Star className="h-3.5 w-3.5 fill-current" aria-hidden />
                       {item.score.toFixed(1)}
+                    </span>
+                  ) : undefined
+                }
+                metaLine={
+                  <>
+                    <span className="truncate">{item.studios[0] || item.genres[0] || 'TV'}</span>
+                    <span className="shrink-0">
+                      {item.episodes && item.episodes > 0
+                        ? t('episodesCount', { count: item.episodes })
+                        : kindLabel || 'TV'}
+                    </span>
+                  </>
+                }
+                footer={
+                  !item.userEntry ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isAdding}
+                      onClick={() => void handleAddPlanned(item)}
+                      className="min-h-11 w-full gap-1.5 font-bold"
+                    >
+                      {isAdding ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                      ) : (
+                        <BookmarkPlus className="h-4 w-4" aria-hidden />
+                      )}
+                      <span>{t('addToPlanned')}</span>
+                    </Button>
+                  ) : (
+                    <div className="flex min-h-11 w-full items-center justify-center rounded-[var(--radius-control)] border border-border bg-accent/60 px-3 text-xs font-extrabold text-[var(--iris)]">
+                      {tCard(`status.${item.userEntry.watchStatus}`)}
+                      {item.userEntry.personalRating
+                        ? ` · ★ ${item.userEntry.personalRating}/10`
+                        : ''}
                     </div>
-                  ) : null}
-
-                  {(kindLabel || item.episodes) ? (
-                    <div className="absolute bottom-1.5 left-1.5 right-1.5 flex flex-wrap gap-1">
-                      {kindLabel ? (
-                        <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
-                          {kindLabel}
-                        </span>
+                  )
+                }
+              >
+                {/* Контекст предыдущего сезона (кликабельная ссылка + оценка) */}
+                {prequel ? (
+                  prequel.prequelUrl ? (
+                    <a
+                      href={prequel.prequelUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className={cn(
+                        'grid grid-cols-[1fr_auto] items-center gap-x-2 border-l-[3px] pl-2.5 text-xs transition-colors hover:underline',
+                        prequelBorderClass,
+                      )}
+                    >
+                      <span className="truncate text-muted-foreground">
+                        {prequel.prequelTitle} ↗
+                      </span>
+                      <b className="col-start-1 font-extrabold">
+                        {t(`prequel.${prequel.state}`)}
+                      </b>
+                      {prequel.personalRating != null && prequel.personalRating > 0 ? (
+                        <em className="col-start-2 row-span-2 row-start-1 font-extrabold not-italic">
+                          ★ {prequel.personalRating}
+                        </em>
                       ) : null}
-                      {item.episodes && item.episodes > 0 ? (
-                        <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
-                          {t('episodesCount', { count: item.episodes })}
-                        </span>
+                    </a>
+                  ) : (
+                    <div
+                      className={cn(
+                        'grid grid-cols-[1fr_auto] items-center gap-x-2 border-l-[3px] pl-2.5 text-xs',
+                        prequelBorderClass,
+                      )}
+                    >
+                      <span className="truncate text-muted-foreground">{prequel.prequelTitle}</span>
+                      <b className="col-start-1 font-extrabold">
+                        {t(`prequel.${prequel.state}`)}
+                      </b>
+                      {prequel.personalRating != null && prequel.personalRating > 0 ? (
+                        <em className="col-start-2 row-span-2 row-start-1 font-extrabold not-italic">
+                          ★ {prequel.personalRating}
+                        </em>
                       ) : null}
                     </div>
-                  ) : null}
-                </div>
+                  )
+                ) : item.userEntry && item.userEntry.watchedEpisodes > 0 ? (
+                  <EpisodeProgressMeter
+                    watchedEpisodes={item.userEntry.watchedEpisodes}
+                    totalEpisodes={item.userEntry.totalEpisodes ?? item.episodes ?? 0}
+                    episodesAired={item.episodesAired}
+                    status={item.status}
+                  />
+                ) : (
+                  <p className="line-clamp-1 text-xs text-muted-foreground">
+                    {item.genres.slice(0, 3).join(' · ') || kindLabel || 'TV'}
+                  </p>
+                )}
 
-                {/* Контент карточки */}
-                <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3">
-                  <div className="space-y-2">
-                    <div>
-                      {item.url ? (
+                {/* Кликабельные чипы источников (Shikimori / AniList / MAL) */}
+                {sources.length > 0 ? (
+                  <div className="grid grid-cols-3 gap-1">
+                    {sources.map((src) => {
+                      const href = item.urls?.[src] ?? (src === item.service ? item.url : null);
+                      const shortLabel =
+                        src === 'shikimori' ? 'Shiki' : src === 'anilist' ? 'AL' : 'MAL';
+                      return href ? (
                         <a
-                          href={item.url}
+                          key={src}
+                          href={href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-start gap-1 text-sm font-semibold leading-snug hover:text-primary hover:underline underline-offset-4"
+                          onClick={(e) => e.stopPropagation()}
+                          title={tCard(`source.${src}`)}
+                          className="inline-flex min-h-9 items-center justify-center rounded-[var(--radius-control)] bg-[var(--iris)]/12 px-1.5 text-xs font-extrabold text-[var(--iris)] transition-colors hover:bg-[var(--iris)]/24"
                         >
-                          <span className="line-clamp-2">{item.title}</span>
-                          <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 opacity-60" aria-hidden />
+                          {shortLabel}
                         </a>
                       ) : (
-                        <h3 className="line-clamp-2 text-sm font-semibold leading-snug">{item.title}</h3>
-                      )}
-                      {item.titleSecondary ? (
-                        <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                          {item.titleSecondary}
-                        </p>
-                      ) : null}
-                    </div>
-
-                    {/* Студия и дата */}
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                      {item.studios.length > 0 ? (
-                        <span className="font-medium text-foreground/80 line-clamp-1">
-                          {item.studios.join(', ')}
+                        <span
+                          key={src}
+                          className="inline-flex min-h-9 items-center justify-center rounded-[var(--radius-control)] bg-muted px-1.5 text-xs font-bold text-muted-foreground"
+                        >
+                          {shortLabel}
                         </span>
-                      ) : null}
-                      {item.airedOn ? <span>· {item.airedOn}</span> : null}
-                    </div>
-
-                    {/* Статус в списке пользователя (прямое совпадение) */}
-                    {item.userEntry ? (
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge
-                            variant={
-                              item.userEntry.isContinuing
-                                ? 'default'
-                                : item.userEntry.watchStatus === 'dropped'
-                                  ? 'destructive'
-                                  : 'secondary'
-                            }
-                            className={cn(
-                              'text-[11px] whitespace-nowrap',
-                              item.userEntry.isOnHold &&
-                                'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300',
-                              item.userEntry.watchStatus === 'completed' &&
-                                'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-                            )}
-                          >
-                            {item.userEntry.isContinuing
-                              ? t('userBadge.continuing', {
-                                  watched: item.userEntry.watchedEpisodes,
-                                  total: item.userEntry.totalEpisodes ?? '?',
-                                })
-                              : item.userEntry.isOnHold
-                                ? t('userBadge.onHold', {
-                                    watched: item.userEntry.watchedEpisodes,
-                                    total: item.userEntry.totalEpisodes ?? '?',
-                                  })
-                                : tCard(`watchStatus.${item.userEntry.watchStatus}`)}
-                          </Badge>
-                          {item.userEntry.personalRating != null && item.userEntry.personalRating > 0 ? (
-                            <Badge variant="outline" className="gap-1 text-[11px] whitespace-nowrap">
-                              <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
-                              {item.userEntry.personalRating}/10
-                            </Badge>
-                          ) : null}
-                        </div>
-                        {(item.userEntry.isContinuing || item.userEntry.isOnHold) && (
-                          <AnimeEpisodeProgressBar
-                            watchedEpisodes={item.userEntry.watchedEpisodes}
-                            totalEpisodes={item.userEntry.totalEpisodes ?? item.episodes ?? 0}
-                            episodesAired={item.episodesAired}
-                            status={item.status}
-                            variant="compact"
-                          />
-                        )}
-                      </div>
-                    ) : null}
-
-                    {/* Связь с предыдущим сезоном (статус + оценка + кликабельная ссылка) */}
-                    {item.prequelMatch ? (
-                      <div
-                        className={cn(
-                          'rounded-lg border px-2.5 py-2 text-xs',
-                          item.prequelMatch.state === 'dropped'
-                            ? 'border-rose-500/45 bg-rose-500/15 text-rose-800 dark:border-rose-400/40 dark:bg-rose-500/20 dark:text-rose-200'
-                            : item.prequelMatch.state === 'unfinished'
-                              ? 'border-amber-500/45 bg-amber-500/15 text-amber-900 dark:border-amber-400/40 dark:bg-amber-500/20 dark:text-amber-200'
-                              : 'border-emerald-500/45 bg-emerald-500/15 text-emerald-900 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-200',
-                        )}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-1 font-semibold">
-                          <span className="inline-flex items-center gap-1.5">
-                            {item.prequelMatch.state !== 'completed' ? (
-                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                            ) : (
-                              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                            )}
-                            {item.prequelMatch.state === 'dropped'
-                              ? t('prequel.dropped')
-                              : item.prequelMatch.state === 'unfinished'
-                                ? t('prequel.unfinished', {
-                                    status: tCard(`watchStatus.${item.prequelMatch.watchStatus}`),
-                                  })
-                                : t('prequel.completed')}
-                          </span>
-                          {item.prequelMatch.personalRating != null &&
-                          item.prequelMatch.personalRating > 0 ? (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-black/15 px-1.5 py-0.5 font-semibold dark:bg-black/30">
-                              <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
-                              {item.prequelMatch.personalRating}/10
-                            </span>
-                          ) : null}
-                        </div>
-                        {item.prequelMatch.prequelTitle ? (
-                          item.prequelMatch.prequelUrl ? (
-                            <a
-                              href={item.prequelMatch.prequelUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mt-1 inline-flex max-w-full items-center gap-1 text-[11px] font-medium underline decoration-current/40 underline-offset-2 transition-colors hover:decoration-current"
-                            >
-                              <span className="truncate">
-                                {item.prequelMatch.prequelTitle}
-                                {item.prequelMatch.state === 'unfinished' &&
-                                item.prequelMatch.totalEpisodes
-                                  ? ` (${item.prequelMatch.watchedEpisodes}/${item.prequelMatch.totalEpisodes})`
-                                  : ''}
-                              </span>
-                              <ExternalLink className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
-                            </a>
-                          ) : (
-                            <p className="mt-1 line-clamp-1 text-[11px] opacity-90">
-                              {item.prequelMatch.prequelTitle}
-                              {item.prequelMatch.state === 'unfinished' &&
-                              item.prequelMatch.totalEpisodes
-                                ? ` (${item.prequelMatch.watchedEpisodes}/${item.prequelMatch.totalEpisodes})`
-                                : ''}
-                            </p>
-                          )
-                        ) : null}
-                      </div>
-                    ) : null}
-
-                    {/* Жанры */}
-                    {item.genres.length > 0 ? (
-                      <div className="flex flex-wrap gap-1">
-                        {item.genres.slice(0, 3).map((genre) => (
-                          <Badge key={genre} variant="outline" className="px-1.5 py-0 text-[10px]">
-                            {genre}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    {item.description ? (
-                      <p className="line-clamp-2 text-xs text-muted-foreground">{item.description}</p>
-                    ) : null}
+                      );
+                    })}
                   </div>
-
-                  {/* Действие + кликабельные источники */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    {!item.userEntry ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-9 min-w-[110px] flex-1 text-xs sm:h-8"
-                        disabled={isAdding}
-                        onClick={() => void handleAddPlanned(item)}
-                      >
-                        {isAdding ? (
-                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
-                        ) : (
-                          <BookmarkPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                        )}
-                        {t('addToPlanned')}
-                      </Button>
-                    ) : (
-                      <span />
-                    )}
-                    {(item.sourceServices?.length ? item.sourceServices : [item.service]).length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-1">
-                        {(item.sourceServices?.length ? item.sourceServices : [item.service]).map((src) => {
-                          const href = item.urls?.[src] ?? (src === item.service ? item.url : null);
-                          const label = tCard(`source.${src}`);
-                          return href ? (
-                            <a
-                              key={src}
-                              href={href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-secondary/60 px-2 py-1 text-[11px] font-medium text-foreground/90 whitespace-nowrap transition-colors hover:border-primary/60 hover:bg-primary/15 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <span>{label}</span>
-                              <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-75" aria-hidden />
-                            </a>
-                          ) : (
-                            <span
-                              key={src}
-                              className="rounded-md border border-border/70 bg-muted/60 px-2 py-1 text-[11px] font-medium text-foreground/80 whitespace-nowrap"
-                            >
-                              {label}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </article>
+                ) : null}
+              </MediaCard>
             );
           })}
         </div>
       )}
+
+      {/* Единая модалка подробностей сезонного тайтла */}
+      {detailItem ? (
+        <MediaDetailDialog
+          open={Boolean(detailItem)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDetailItem(null);
+          }}
+          title={detailItem.title}
+          originalTitle={detailItem.titleSecondary}
+          posterUrl={detailItem.coverImage}
+          backdropUrl={detailBackdrop}
+          kind={detailItem.kind?.toLowerCase() === 'movie' ? 'movie' : 'anime'}
+          rating={detailItem.score}
+          badges={[
+            formatKindLabel(detailItem.kind) || 'TV',
+            detailItem.userEntry
+              ? tCard(`status.${detailItem.userEntry.watchStatus}`)
+              : `${t(`seasonNames.${selected.season}`)} ${selected.year}`,
+          ]}
+          tags={[
+            detailItem.airedOn || selected.year,
+            detailItem.episodes ? t('episodesCount', { count: detailItem.episodes }) : null,
+            detailItem.genres[0] || null,
+            detailItem.studios[0] || null,
+          ]}
+          leftColumn={
+            <>
+              <section className="space-y-2">
+                <h3 className="text-sm font-extrabold">
+                  {locale === 'ru' ? 'Описание' : 'Synopsis'}
+                </h3>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {detailItem.description || '—'}
+                </p>
+              </section>
+
+              <section className="space-y-2">
+                <h3 className="text-sm font-extrabold">
+                  {locale === 'ru' ? 'На сервисах' : 'Sources'}
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {(detailItem.sourceServices?.length
+                    ? detailItem.sourceServices
+                    : [detailItem.service]
+                  ).map((src) => {
+                    const href =
+                      detailItem.urls?.[src] ?? (src === detailItem.service ? detailItem.url : null);
+                    return href ? (
+                      <SourceChip key={src} href={href} label={tCard(`source.${src}`)} />
+                    ) : null;
+                  })}
+                </div>
+              </section>
+            </>
+          }
+          rightColumn={
+            <>
+              <div className="flex items-center gap-3 rounded-[var(--radius-panel)] border border-[var(--iris)]/25 bg-[var(--iris)]/10 px-4 py-3">
+                <CalendarDays className="h-5 w-5 shrink-0 text-[var(--iris)]" aria-hidden />
+                <div>
+                  <div className="text-xs font-bold text-[var(--iris)]">
+                    {t(`seasonNames.${selected.season}`)} {selected.year}
+                  </div>
+                  <div className="text-sm font-extrabold">
+                    {detailItem.airedOn || `${t(`seasonNames.${selected.season}`)} ${selected.year}`}
+                  </div>
+                </div>
+              </div>
+
+              {detailItem.prequelMatch ? (
+                <div className="space-y-1.5 border-t border-border pt-3">
+                  <div className="text-xs font-bold text-muted-foreground">
+                    {locale === 'ru' ? 'Предыдущий сезон' : 'Previous season'}
+                  </div>
+                  {detailItem.prequelMatch.prequelUrl ? (
+                    <a
+                      href={detailItem.prequelMatch.prequelUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-sm font-extrabold text-[var(--iris)] hover:underline"
+                    >
+                      <span>{detailItem.prequelMatch.prequelTitle}</span>
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                    </a>
+                  ) : (
+                    <div className="text-sm font-extrabold">
+                      {detailItem.prequelMatch.prequelTitle}
+                    </div>
+                  )}
+                  <div className="text-xs text-muted-foreground">
+                    {t(`prequel.${detailItem.prequelMatch.state}`)}
+                    {detailItem.prequelMatch.personalRating
+                      ? ` · ★ ${detailItem.prequelMatch.personalRating}/10`
+                      : ''}
+                  </div>
+                </div>
+              ) : null}
+
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div className="border-t border-border pt-2.5">
+                  <dt className="text-xs text-muted-foreground">
+                    {locale === 'ru' ? 'Студия' : 'Studio'}
+                  </dt>
+                  <dd className="mt-0.5 font-bold">{detailItem.studios.join(', ') || '—'}</dd>
+                </div>
+                <div className="border-t border-border pt-2.5">
+                  <dt className="text-xs text-muted-foreground">
+                    {locale === 'ru' ? 'Серий' : 'Episodes'}
+                  </dt>
+                  <dd className="mt-0.5 font-bold">{detailItem.episodes || '—'}</dd>
+                </div>
+              </dl>
+            </>
+          }
+          footer={
+            !detailItem.userEntry ? (
+              <Button
+                type="button"
+                disabled={addingId === detailItem.externalAnimeId}
+                onClick={() => void handleAddPlanned(detailItem)}
+                className="min-h-11 gap-1.5 font-extrabold"
+              >
+                <BookmarkPlus className="h-4 w-4" />
+                <span>{t('addToPlanned')}</span>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setDetailItem(null)}
+                className="min-h-11 font-bold"
+              >
+                {tCard(`status.${detailItem.userEntry.watchStatus}`)}
+              </Button>
+            )
+          }
+        />
+      ) : null}
     </div>
   );
 }
