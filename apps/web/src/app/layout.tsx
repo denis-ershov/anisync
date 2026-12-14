@@ -1,5 +1,4 @@
 import type {Metadata, Viewport} from 'next';
-import { Inter, Manrope, Plus_Jakarta_Sans, Rubik, Sofia_Sans } from 'next/font/google';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster";
 import {NextIntlClientProvider} from 'next-intl';
@@ -10,40 +9,8 @@ import { SerwistClientProvider } from '@/components/providers/serwist-provider';
 import { ThemeProvider } from '@/components/providers/theme-provider';
 import { PwaInstallPrompt } from '@/components/pwa/install-prompt';
 
-const manrope = Manrope({
-  subsets: ['latin', 'cyrillic'],
-  weight: ['400', '500', '600', '700', '800'],
-  display: 'swap',
-  variable: '--font-manrope',
-});
-
-const sofiaSans = Sofia_Sans({
-  subsets: ['latin', 'cyrillic'],
-  weight: ['400', '500', '600', '700', '800'],
-  display: 'swap',
-  variable: '--font-sofia-sans',
-});
-
-const inter = Inter({
-  subsets: ['latin', 'cyrillic'],
-  weight: ['400', '500', '600', '700', '800'],
-  display: 'swap',
-  variable: '--font-inter',
-});
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ['latin', 'cyrillic-ext'],
-  weight: ['400', '500', '600', '700', '800'],
-  display: 'swap',
-  variable: '--font-jakarta',
-});
-
-const rubik = Rubik({
-  subsets: ['latin', 'cyrillic'],
-  weight: ['400', '500', '600', '700', '800'],
-  display: 'swap',
-  variable: '--font-rubik',
-});
+const GOOGLE_FONTS_HREF =
+  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Rubik:wght@400;500;600;700;800&family=Sofia+Sans:wght@400;500;600;700;800&display=swap';
 
 export const metadata: Metadata = {
   applicationName: 'AniSync',
@@ -78,9 +45,14 @@ export default async function RootLayout({
 }>) {
   const locale = await getLocale();
   const messages = await getMessages();
-  const fontVars = `${manrope.variable} ${sofiaSans.variable} ${inter.variable} ${plusJakartaSans.variable} ${rubik.variable}`;
   return (
-    <html lang={locale} data-font="manrope" className={`dark ${fontVars}`} suppressHydrationWarning>
+    <html lang={locale} data-font="manrope" className="dark" suppressHydrationWarning>
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link rel="stylesheet" href={GOOGLE_FONTS_HREF} />
+      </head>
       <body className="font-body antialiased">
         <NextIntlClientProvider locale={locale} messages={messages}>
           <ThemeProvider>
