@@ -1,22 +1,12 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
-import Image from 'next/image';
-import { Clock, CheckCircle2, ExternalLink, Eye, Film, Loader2, Star, Trash2, Tv, Waves } from 'lucide-react';
+import { CalendarDays, Clock, CheckCircle2, Eye, Loader2, Play, Trash2, Waves } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { useReleasesModule } from '@/components/releases/releases-module-context';
-import { MediaArtwork, useCleanBackdrop } from '@/components/shared';
-import { Badge } from '@/components/ui/badge';
+import { MediaDetailDialog, SourceChip, useCleanBackdrop } from '@/components/shared';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
 import { isClientFeatureEnabled } from '@/lib/feature-flags';
 import {
@@ -242,192 +232,188 @@ export function ReleaseDetailModal() {
     }
   };
 
+  if (!display) {
+    return null;
+  }
+
+  const tmdbUrl = `https://www.themoviedb.org/${display.type === 'movie' ? 'movie' : 'tv'}/${display.tmdbId}`;
+
   return (
-    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && closeDetail()}>
-      <DialogContent className="max-h-[92dvh] w-[min(100vw-1rem,48rem)] overflow-hidden p-0 max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-[var(--radius-dialog)]">
-        {display ? (
-          <ScrollArea className="max-h-[92dvh]">
-            <div className="relative h-48 w-full bg-muted sm:h-60">
-              <MediaArtwork
-                posterUrl={posterUrl}
-                backdropUrl={cleanBackdrop}
-                alt={title}
-                preferWide
-                kind={display.type === 'movie' ? 'movie' : 'show'}
-                className="h-full w-full"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-transparent" />
+    <MediaDetailDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) closeDetail();
+      }}
+      title={title}
+      originalTitle={display.originalTitle}
+      posterUrl={posterUrl}
+      backdropUrl={cleanBackdrop}
+      kind={display.type === 'movie' ? 'movie' : 'show'}
+      rating={display.rating}
+      badges={[
+        display.type === 'movie' ? t('type.movie') : t('type.show'),
+        watchlistItem ? t(`status.${watchlistItem.status}`) : '',
+      ]}
+      tags={[display.year, genre, durationLabel]}
+      leftColumn={
+        detailLoading ? (
+          <div className="space-y-3 py-2" aria-busy="true">
+            <div className="anisync-bone h-20 w-full" />
+            <div className="anisync-bone h-12 w-3/4" />
+          </div>
+        ) : (
+          <>
+            {overview ? (
+              <section className="space-y-2">
+                <h3 className="text-sm font-extrabold tracking-tight">{t('detail.overview')}</h3>
+                <p className="text-sm leading-relaxed text-muted-foreground">{overview}</p>
+              </section>
+            ) : null}
+
+            {detail?.cast && detail.cast.length > 0 ? (
+              <section className="space-y-2">
+                <h3 className="text-sm font-extrabold tracking-tight">{t('detail.cast')}</h3>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {detail.cast.join(', ')}
+                </p>
+              </section>
+            ) : null}
+
+            <div className="flex flex-wrap gap-2">
+              {imdbId ? (
+                <SourceChip
+                  href={`https://www.imdb.com/title/${imdbId}`}
+                  label={`IMDb · ${imdbId}`}
+                  tone="imdb"
+                />
+              ) : null}
+              <SourceChip href={tmdbUrl} label="TMDB" />
             </div>
-
-            <div className="space-y-4 p-4 sm:p-6">
-              <DialogHeader className="space-y-2 text-left">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="secondary">
-                    {display.type === 'movie' ? t('type.movie') : t('type.show')}
-                  </Badge>
-                  {watchlistItem ? (
-                    <Badge variant="outline">{t(`status.${watchlistItem.status}`)}</Badge>
-                  ) : null}
+          </>
+        )
+      }
+      rightColumn={
+        <>
+          {digitalReleaseLabel ? (
+            <div className="flex items-center gap-3 rounded-[var(--radius-panel)] border border-[var(--iris)]/25 bg-[var(--iris)]/10 px-4 py-3">
+              <CalendarDays className="h-5 w-5 shrink-0 text-[var(--iris)]" aria-hidden />
+              <div>
+                <div className="text-xs font-bold text-[var(--iris)]">
+                  {t('detail.digitalRelease')}
                 </div>
-                <DialogTitle className="text-xl sm:text-2xl">{title}</DialogTitle>
-                {display.originalTitle && display.originalTitle !== title ? (
-                  <p className="text-sm font-medium text-muted-foreground">
-                    {display.originalTitle}
-                  </p>
-                ) : null}
-                <DialogDescription className="flex flex-wrap items-center gap-3 text-sm">
-                  <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                    <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-                    {display.rating && display.rating > 0 ? display.rating.toFixed(1) : '—'}
-                  </span>
-                  {display.year ? <span>{display.year}</span> : null}
-                  {genre ? <span>{genre}</span> : null}
-                  {durationLabel ? <span>{durationLabel}</span> : null}
-                  {imdbId ? (
-                    <a
-                      href={`https://www.imdb.com/title/${imdbId}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-500 hover:bg-amber-500/25 transition-colors"
-                    >
-                      IMDb
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  ) : null}
-                </DialogDescription>
-              </DialogHeader>
-
-              {(digitalReleaseLabel || nextEpisode) && (
-                <div className="space-y-3">
-                  {digitalReleaseLabel ? (
-                    <div className="rounded-xl border bg-card/60 px-4 py-3 text-sm">
-                      <p className="font-medium">{t('detail.digitalRelease')}</p>
-                      <p className="text-muted-foreground">{digitalReleaseLabel}</p>
-                    </div>
-                  ) : null}
-
-                  {nextEpisode ? (
-                    <div className="rounded-xl border bg-card/60 px-4 py-3 text-sm">
-                      <p className="font-medium">
-                        {nextEpisodeIsPremiere ? t('detail.seasonPremiere') : t('detail.nextEpisode')}
-                      </p>
-                      <p className="text-muted-foreground">
-                        {nextEpisodeIsPremiere
-                          ? t('detail.seasonPremiereLine', {
-                              season: nextEpisode.season,
-                              date: nextEpisodeDateLabel ?? '—',
-                            })
-                          : t('detail.nextEpisodeLine', {
-                              season: nextEpisode.season,
-                              episode: nextEpisode.episode,
-                              date: nextEpisodeDateLabel ?? '—',
-                            })}
-                      </p>
-                    </div>
-                  ) : null}
-                </div>
-              )}
-
-              {detailLoading ? (
-                <div className="flex items-center justify-center py-8 text-muted-foreground">
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                  {t('detail.loading')}
-                </div>
-              ) : (
-                <>
-                  {overview ? (
-                    <div className="space-y-2">
-                      <h3 className="text-sm font-semibold">{t('detail.overview')}</h3>
-                      <p className="text-sm leading-relaxed text-muted-foreground">{overview}</p>
-                    </div>
-                  ) : null}
-
-                  {detail?.cast && detail.cast.length > 0 ? (
-                    <div className="space-y-2">
-                      <h3 className="text-sm font-semibold">{t('detail.cast')}</h3>
-                      <p className="text-sm text-muted-foreground">{detail.cast.join(', ')}</p>
-                    </div>
-                  ) : null}
-
-                  {detail?.trailerKey ? (
-                    <Button asChild variant="outline" className="w-full sm:w-auto">
-                      <a
-                        href={`https://www.youtube.com/watch?v=${detail.trailerKey}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <ExternalLink className="mr-2 h-4 w-4" />
-                        {t('detail.trailer')}
-                      </a>
-                    </Button>
-                  ) : null}
-                </>
-              )}
-
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                {!torrentsEnabled ? null : (
-                  <Button
-                    type="button"
-                    variant={torrentWatchlistItem ? 'secondary' : 'outline'}
-                    disabled={!imdbId || addTorrentMutation.isPending || detailLoading}
-                    onClick={() => void handleWatchTorrent()}
-                    className="min-h-11"
-                  >
-                    {addTorrentMutation.isPending ? (
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    ) : (
-                      <Waves className="mr-2 h-4 w-4" />
-                    )}
-                    {torrentWatchlistItem ? t('detail.torrentsAlreadyWatching') : t('detail.torrentsWatch')}
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant={watchlistItem?.status === 'plan' ? 'default' : 'outline'}
-                  disabled={actionLoading || detailLoading}
-                  onClick={() => void handleStatus('plan')}
-                  className="min-h-11"
-                >
-                  <Clock className="mr-2 h-4 w-4" />
-                  {t('status.plan')}
-                </Button>
-                <Button
-                  type="button"
-                  variant={watchlistItem?.status === 'watching' ? 'default' : 'outline'}
-                  disabled={actionLoading || detailLoading}
-                  onClick={() => void handleStatus('watching')}
-                  className="min-h-11"
-                >
-                  <Eye className="mr-2 h-4 w-4" />
-                  {t('status.watching')}
-                </Button>
-                <Button
-                  type="button"
-                  variant={watchlistItem?.status === 'watched' ? 'default' : 'outline'}
-                  disabled={actionLoading || detailLoading}
-                  onClick={() => void handleStatus('watched')}
-                  className="min-h-11"
-                >
-                  <CheckCircle2 className="mr-2 h-4 w-4" />
-                  {t('status.watched')}
-                </Button>
-                {!watchlistItem ? null : (
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    disabled={actionLoading || detailLoading}
-                    onClick={() => void handleRemove()}
-                    className="min-h-11 sm:ml-auto"
-                  >
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    {t('detail.remove')}
-                  </Button>
-                )}
+                <div className="text-sm font-extrabold">{digitalReleaseLabel}</div>
               </div>
             </div>
-          </ScrollArea>
-        ) : null}
-      </DialogContent>
-    </Dialog>
+          ) : null}
+
+          {nextEpisode ? (
+            <div className="flex items-center gap-3 rounded-[var(--radius-panel)] border border-[var(--iris)]/25 bg-[var(--iris)]/10 px-4 py-3">
+              <CalendarDays className="h-5 w-5 shrink-0 text-[var(--iris)]" aria-hidden />
+              <div>
+                <div className="text-xs font-bold text-[var(--iris)]">
+                  {nextEpisodeIsPremiere ? t('detail.seasonPremiere') : t('detail.nextEpisode')}
+                </div>
+                <div className="text-sm font-extrabold">
+                  {nextEpisodeIsPremiere
+                    ? t('detail.seasonPremiereLine', {
+                        season: nextEpisode.season,
+                        date: nextEpisodeDateLabel ?? '—',
+                      })
+                    : t('detail.nextEpisodeLine', {
+                        season: nextEpisode.season,
+                        episode: nextEpisode.episode,
+                        date: nextEpisodeDateLabel ?? '—',
+                      })}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          <section className="space-y-2.5">
+            <h3 className="text-sm font-extrabold tracking-tight">{t('tabs.watchlist')}</h3>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Button
+                type="button"
+                variant={watchlistItem?.status === 'plan' ? 'default' : 'secondary'}
+                disabled={actionLoading || detailLoading}
+                onClick={() => void handleStatus('plan')}
+                className="min-h-11 gap-1.5 font-bold"
+              >
+                <Clock className="h-4 w-4" />
+                <span>{t('status.plan')}</span>
+              </Button>
+              <Button
+                type="button"
+                variant={watchlistItem?.status === 'watching' ? 'default' : 'secondary'}
+                disabled={actionLoading || detailLoading}
+                onClick={() => void handleStatus('watching')}
+                className="min-h-11 gap-1.5 font-bold"
+              >
+                <Eye className="h-4 w-4" />
+                <span>{t('status.watching')}</span>
+              </Button>
+              <Button
+                type="button"
+                variant={watchlistItem?.status === 'watched' ? 'default' : 'secondary'}
+                disabled={actionLoading || detailLoading}
+                onClick={() => void handleStatus('watched')}
+                className="min-h-11 gap-1.5 font-bold"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>{t('status.watched')}</span>
+              </Button>
+            </div>
+          </section>
+        </>
+      }
+      footer={
+        <>
+          {watchlistItem ? (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={actionLoading || detailLoading}
+              onClick={() => void handleRemove()}
+              className="mr-auto min-h-11 gap-1.5 text-destructive hover:bg-destructive/15 hover:text-destructive"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span className="hidden sm:inline">{t('detail.remove')}</span>
+            </Button>
+          ) : null}
+
+          {detail?.trailerKey ? (
+            <Button asChild variant="secondary" className="min-h-11 gap-1.5 font-bold">
+              <a
+                href={`https://www.youtube.com/watch?v=${detail.trailerKey}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Play className="h-4 w-4" />
+                <span>{t('detail.trailer')}</span>
+              </a>
+            </Button>
+          ) : null}
+
+          {torrentsEnabled ? (
+            <Button
+              type="button"
+              variant={torrentWatchlistItem ? 'secondary' : 'default'}
+              disabled={!imdbId || addTorrentMutation.isPending || detailLoading}
+              onClick={() => void handleWatchTorrent()}
+              className="min-h-11 gap-1.5 font-extrabold"
+            >
+              {addTorrentMutation.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Waves className="h-4 w-4" />
+              )}
+              <span>
+                {torrentWatchlistItem ? t('detail.torrentsAlreadyWatching') : t('detail.torrentsWatch')}
+              </span>
+            </Button>
+          ) : null}
+        </>
+      }
+    />
   );
 }

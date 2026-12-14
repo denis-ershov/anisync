@@ -1,18 +1,12 @@
 'use client';
 
-import Image from 'next/image';
-import { CheckCircle2, Clock, Eye, Film, Plus, Star, Tv } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Clock, Eye, Plus, Star } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
-import { Badge } from '@/components/ui/badge';
+import { MediaCard, MediaRow, SourceChip } from '@/components/shared';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import type { ReleaseCatalogItem, ReleaseWatchlistStatus } from '@/lib/releases/types';
-import {
-  formatReleaseDateLabel,
-  isSeasonPremiere,
-} from '@/modules/releases/utils';
-import { cn } from '@/lib/utils';
+import { formatReleaseDateLabel, isSeasonPremiere } from '@/modules/releases/utils';
 
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w342';
 
@@ -47,7 +41,6 @@ export function ReleaseContentCard({
   const t = useTranslations('Releases');
 
   const title = locale === 'ru' && item.titleRu ? item.titleRu : item.title;
-  const originalTitle = item.originalTitle && item.originalTitle !== title ? item.originalTitle : null;
   const genre = locale === 'ru' && item.genreRu ? item.genreRu : item.genre;
   const posterUrl = item.posterPath ? `${TMDB_IMAGE_BASE}${item.posterPath}` : null;
 
@@ -67,9 +60,7 @@ export function ReleaseContentCard({
     }
 
     const dateLabel = formatReleaseDateLabel(next.airDate, locale);
-    if (!dateLabel) {
-      return null;
-    }
+    if (!dateLabel) return null;
 
     if (isSeasonPremiere(next.episode)) {
       return t('card.seasonPremiere', { season: next.season, date: dateLabel });
@@ -82,130 +73,134 @@ export function ReleaseContentCard({
     });
   })();
 
-  return (
-    <Card
-      className={cn(
-        'relative h-full overflow-hidden border-border bg-card transition-colors hover:border-[var(--iris)]/60',
-        layout === 'list' && 'flex items-stretch',
-        className
-      )}
-    >
-      {item.imdbId ? (
-        <a
-          href={`https://www.imdb.com/title/${item.imdbId}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="IMDb"
-          className="absolute right-2 top-2 z-20 inline-flex items-center gap-0.5 rounded-[var(--radius-label)] bg-amber-500 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-black shadow-sm transition-colors hover:bg-amber-400"
-          onClick={(event) => event.stopPropagation()}
-        >
-          IMDb
-        </a>
-      ) : null}
-      <button
-        type="button"
-        className={cn(
-          'block w-full text-left',
-          layout === 'list' && 'flex min-w-0 items-stretch',
-          onOpen && 'cursor-pointer'
-        )}
-        onClick={() => onOpen?.(item)}
-        disabled={!onOpen}
-      >
-        <div
-          className={cn(
-            'relative aspect-[2/3] w-full bg-muted',
-            layout === 'list' && 'aspect-auto min-h-32 w-24 shrink-0 sm:w-28'
-          )}
-        >
-          {posterUrl ? (
-            <Image src={posterUrl} alt={title} fill className="object-cover" sizes="(max-width: 640px) 100vw, 20vw" />
-          ) : (
-            <div className="flex h-full items-center justify-center text-muted-foreground">
-              {item.type === 'movie' ? <Film className="h-10 w-10" /> : <Tv className="h-10 w-10" />}
-            </div>
-          )}
-          <div className="absolute left-2 top-2 z-10 flex items-center gap-1.5">
-            <Badge variant="secondary" className="shadow-sm font-medium">
-              {item.type === 'movie' ? t('type.movie') : t('type.show')}
-            </Badge>
-          </div>
-        </div>
-        <CardContent
-          className={cn('space-y-2 p-3', layout === 'list' && 'flex min-w-0 flex-1 flex-col justify-center')}
-        >
-          <div className="space-y-0.5">
-            <h3 className="line-clamp-2 text-sm font-semibold leading-tight text-foreground">{title}</h3>
-            {originalTitle ? (
-              <p className="line-clamp-1 text-[11px] font-medium text-muted-foreground/80">
-                {originalTitle}
-              </p>
-            ) : null}
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground line-clamp-1 pt-0.5">
-              {item.year ? <span>{item.year}</span> : null}
-              {item.year && genre ? <span className="opacity-60">•</span> : null}
-              {genre ? <span className="truncate">{genre}</span> : null}
-            </div>
-          </div>
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground pt-1 border-t border-border/40">
-            <span className="inline-flex items-center gap-1 font-medium text-foreground">
-              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-              {item.rating && item.rating > 0 ? item.rating.toFixed(1) : '—'}
-            </span>
-            {scheduleLabel ? (
-              <span className="min-w-0 truncate text-right text-xs font-medium text-primary">
-                {scheduleLabel}
-              </span>
-            ) : null}
-          </div>
-        </CardContent>
-      </button>
-      {onStatusChange ? (
-        <div className={cn('px-3 pb-3', layout === 'list' && 'flex shrink-0 items-center py-3 pl-0')}>
-          <div className="flex w-full gap-1" role="group" aria-label={t('filters.status')}>
-            {STATUS_OPTIONS.map((status) => {
-              const Icon = STATUS_ICONS[status];
-              const active = watchlistStatus === status;
-
-              return (
-                <Button
-                  key={status}
-                  type="button"
-                  variant={active ? 'default' : 'outline'}
-                  size="sm"
-                  className="min-h-11 flex-1 px-2"
-                  aria-label={t(`status.${status}`)}
-                  aria-pressed={active}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    if (!active) {
-                      onStatusChange(item, status);
-                    }
-                  }}
-                >
-                  <Icon className="h-4 w-4" />
-                </Button>
-              );
-            })}
-          </div>
-        </div>
-      ) : onStatusClick ? (
-        <div className={cn('px-3 pb-3', layout === 'list' && 'flex shrink-0 items-center py-3 pl-0')}>
+  const actionControls = onStatusChange ? (
+    <div className="flex w-full items-center gap-1.5" role="group" aria-label={t('filters.status')}>
+      {STATUS_OPTIONS.map((status) => {
+        const Icon = STATUS_ICONS[status];
+        const active = watchlistStatus === status;
+        return (
           <Button
+            key={status}
             type="button"
-            variant={watchlistStatus ? 'secondary' : 'default'}
+            variant={active ? 'default' : 'secondary'}
             size="sm"
-            className="min-h-11 w-full"
+            className="min-h-11 flex-1 px-2 font-bold"
+            aria-label={t(`status.${status}`)}
+            aria-pressed={active}
             onClick={(event) => {
               event.stopPropagation();
-              onStatusClick(item);
+              if (!active) onStatusChange(item, status);
             }}
           >
-            <StatusIcon className="mr-2 h-4 w-4" />
-            {statusLabel}
+            <Icon className="h-4 w-4" />
           </Button>
+        );
+      })}
+      {item.imdbId ? (
+        <SourceChip
+          href={`https://www.imdb.com/title/${item.imdbId}`}
+          label="IMDb"
+          tone="imdb"
+          className="min-h-11 shrink-0"
+        />
+      ) : null}
+    </div>
+  ) : onStatusClick ? (
+    <div className="flex w-full items-center gap-1.5">
+      <Button
+        type="button"
+        variant={watchlistStatus ? 'secondary' : 'default'}
+        size="sm"
+        className="min-h-11 flex-1 gap-1.5 font-bold"
+        onClick={(event) => {
+          event.stopPropagation();
+          onStatusClick(item);
+        }}
+      >
+        <StatusIcon className="h-4 w-4" />
+        <span className="truncate">{statusLabel}</span>
+      </Button>
+      {item.imdbId ? (
+        <SourceChip
+          href={`https://www.imdb.com/title/${item.imdbId}`}
+          label="IMDb"
+          tone="imdb"
+          className="min-h-11 shrink-0"
+        />
+      ) : null}
+    </div>
+  ) : item.imdbId ? (
+    <SourceChip
+      href={`https://www.imdb.com/title/${item.imdbId}`}
+      label="IMDb"
+      tone="imdb"
+      className="min-h-11 w-full justify-center"
+    />
+  ) : null;
+
+  if (layout === 'list') {
+    return (
+      <div className="rounded-[var(--radius-panel)] border border-border bg-card px-4">
+        <MediaRow
+          title={title}
+          subtitle={[item.year, genre].filter(Boolean).join(' · ')}
+          posterUrl={posterUrl}
+          kind={item.type === 'movie' ? 'movie' : 'show'}
+          onOpen={onOpen ? () => onOpen(item) : undefined}
+          stat={
+            <div className="space-y-1">
+              {item.rating && item.rating > 0 ? (
+                <div className="inline-flex items-center gap-1 font-extrabold text-amber-400">
+                  <Star className="h-3.5 w-3.5 fill-current" />
+                  {item.rating.toFixed(1)}
+                </div>
+              ) : null}
+              {scheduleLabel ? (
+                <div className="truncate text-xs font-semibold text-[var(--iris)]">
+                  {scheduleLabel}
+                </div>
+              ) : null}
+            </div>
+          }
+          actions={actionControls}
+          className={className}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <MediaCard
+      title={title}
+      posterUrl={posterUrl}
+      kind={item.type === 'movie' ? 'movie' : 'show'}
+      mode="portraits"
+      onOpen={onOpen ? () => onOpen(item) : undefined}
+      className={className}
+      stamp={
+        item.rating && item.rating > 0 ? (
+          <>
+            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden />
+            <span>{item.rating.toFixed(1)}</span>
+          </>
+        ) : (
+          <span>{item.type === 'movie' ? t('type.movie') : t('type.show')}</span>
+        )
+      }
+      metaLine={
+        <>
+          <span className="truncate">{genre || (item.type === 'movie' ? t('type.movie') : t('type.show'))}</span>
+          {item.year ? <span className="shrink-0">{item.year}</span> : null}
+        </>
+      }
+      footer={actionControls}
+    >
+      {scheduleLabel ? (
+        <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+          <CalendarDays className="h-3.5 w-3.5 shrink-0 text-[var(--iris)]" aria-hidden />
+          <span className="truncate">{scheduleLabel}</span>
         </div>
       ) : null}
-    </Card>
+    </MediaCard>
   );
 }
