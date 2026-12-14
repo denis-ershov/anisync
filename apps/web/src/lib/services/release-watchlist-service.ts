@@ -6,6 +6,11 @@ import { enqueueReleaseWatchlistRefresh } from '@/lib/queue/queues';
 import { MovieDigitalReleaseDateService } from '@/lib/services/movie-digital-release-date-service';
 import { ReleaseScheduleDateService } from '@/lib/services/release-schedule-date-service';
 import { ReleaseWatchlistRefreshService } from '@/lib/services/release-watchlist-refresh-service';
+import {
+  normalizeWatchedProgress,
+  summarizeWatchedProgress,
+  type ShowWatchedProgressMap,
+} from '@/lib/releases/show-progress';
 
 export type ReleaseWatchlistItemDto = {
   id: number;
@@ -26,6 +31,9 @@ export type ReleaseWatchlistItemDto = {
   nextEpisodeDate: string | null;
   watchedSeason: number | null;
   watchedEpisodes: number;
+  watchedProgress: ShowWatchedProgressMap;
+  airedEpisodesTotal: number | null;
+  totalSeasons: number | null;
   addedAt: string;
 };
 
@@ -52,6 +60,9 @@ function toDto(entry: ReleaseWatchlistEntry): ReleaseWatchlistItemDto {
     id: entry.id,
     watchedSeason: entry.watchedSeason,
     watchedEpisodes: entry.watchedEpisodes,
+    watchedProgress: normalizeWatchedProgress(entry.watchedProgress),
+    airedEpisodesTotal: entry.airedEpisodesTotal ?? null,
+    totalSeasons: entry.totalSeasons ?? null,
     tmdbId: entry.tmdbId,
     type: entry.type,
     title: entry.title,
@@ -179,6 +190,52 @@ export class ReleaseWatchlistService {
       .where(and(eq(releaseWatchlistEntries.userId, userId), eq(releaseWatchlistEntries.id, id),
         eq(releaseWatchlistEntries.type, 'show')))
       .returning();
+    return row ? toDto(row) : null;
+  }
+
+  static async updateWatchedProgress(
+    userId: number,
+    id: number,
+    input: {
+      watchedProgress: ShowWatchedProgressMap;
+      airedEpisodesTotal?: number | null;
+      totalSeasons?: number | null;
+    },
+  ) {
+    const normalized = normalizeWatchedProgress(input.watchedProgress);
+    const summary = summarizeWatchedProgress(normalized);
+    const setPayload: Partial<typeof releaseWatchlistEntries.$inferInsert> = {
+      watchedProgress: normalized,
+      watchedSeason: summary.latestSeason ?? 1,
+      watchedEpisodes: summary.latestSeasonWatchedCount,
+    };
+    if (
+      typeof input.airedEpisodesTotal === 'number' &&
+      Number.isInteger(input.airedEpisodesTotal) &&
+      input.airedEpisodesTotal >= 0
+    ) {
+      setPayload.airedEpisodesTotal = input.airedEpisodesTotal;
+    }
+    if (
+      typeof input.totalSeasons === 'number' &&
+      Number.isInteger(input.totalSeasons) &&
+      input.totalSeasons >= 0
+    ) {
+      setPayload.totalSeasons = input.totalSeasons;
+    }
+
+    const [row] = await db
+      .update(releaseWatchlistEntries)
+      .set(setPayload)
+      .where(
+        and(
+          eq(releaseWatchlistEntries.userId, userId),
+          eq(releaseWatchlistEntries.id, id),
+          eq(releaseWatchlistEntries.type, 'show'),
+        ),
+      )
+      .returning();
+
     return row ? toDto(row) : null;
   }
 

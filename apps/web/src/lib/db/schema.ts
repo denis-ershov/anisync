@@ -465,6 +465,12 @@ export const releaseWatchlistEntries = pgTable(
     status: text('status', { enum: releaseWatchlistStatuses }).notNull(),
     watchedSeason: integer('watched_season'),
     watchedEpisodes: integer('watched_episodes').notNull().default(0),
+    watchedProgress: jsonb('watched_progress')
+      .$type<Record<string, number[]>>()
+      .default({})
+      .notNull(),
+    airedEpisodesTotal: integer('aired_episodes_total'),
+    totalSeasons: integer('total_seasons'),
     title: text('title').notNull(),
     titleRu: text('title_ru'),
     rating: doublePrecision('rating'),

@@ -63,6 +63,10 @@
    - `/torrents` полностью пересобран по демо: `.health`-баннер, тулбар с диалогами «По IMDb ID» и «Автообновление», `ViewModeSwitch` (`Кадры/Постеры/Список`), карточки на `MediaCard`/`MediaRow` и модалка на `MediaDetailDialog`.
    - `/profile` дополнен секциями «Моя коллекция» (с фильтрами, видами и модалкой) и «В планах на сезоны».
    - `/releases/dashboard`, `/releases/discover`, `/releases/watchlist`, 5 оставшихся страниц `/settings/*`, мобильный `<select>` в `SidebarNav` и `public/offline.html` приведены к единой дизайн-системе.
+9. **Посезонный и поэпизодный трекер сериалов (Релизы + Моя неделя):**
+   - Миграция `0015_release_watched_progress.sql`: добавлены `watched_progress` (`jsonb`), `aired_episodes_total` и `total_seasons` в `release_watchlist_entries`.
+   - `getContentDetail` теперь возвращает список сезонов (`aired` / `airing` / `announced`) с количеством вышедших и анонсированных сезонов и серий; добавлен эндпоинт `GET /api/releases/content/[tmdbId]/season/[seasonNumber]`.
+   - В модалке сериала (`ReleaseProgress`) можно отмечать как отдельные вышедшие серии (невышедшие заблокированы с датой выхода), так и целые сезоны одним кликом; «Продолжить просмотр» в «Моей неделе» точно считает непросмотренные вышедшие серии для всех сезонов (включая 1-й).
 
 ## 2026-12-11 (feat/seasons-and-discover-search-pagination: сезонный каталог аниме и пагинация поиска релизов)
 

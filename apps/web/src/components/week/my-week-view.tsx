@@ -22,6 +22,7 @@ import { useMarkEpisode } from '@/hooks/use-mark-episode';
 import { useAuth } from '@/contexts/auth-context';
 import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
 import { mapLibraryResponseToAnimeList } from '@/lib/anime-api-mapper';
+import { evaluateShowContinueWatching } from '@/lib/releases/show-progress';
 import { isClientFeatureEnabled } from '@/lib/feature-flags';
 import type { ReleaseWatchlistItem } from '@/lib/releases/types';
 import type { Anime } from '@/lib/types';
@@ -451,16 +452,16 @@ function WeekContent() {
       if (weekKeys.has(`release:${rel.type}:${rel.tmdbId}`)) continue;
 
       if (rel.type === 'show') {
-        // Первые сезоны сериалов не выводим — невозможно надёжно проверить, просмотрены ли они
-        const effectiveSeason = rel.watchedSeason ?? rel.nextEpisodeSeason ?? 1;
-        if (effectiveSeason <= 1) continue;
-
-        const seen = rel.watchedEpisodes ?? 0;
-        const aired =
-          rel.nextEpisodeNumber && (!rel.watchedSeason || rel.watchedSeason === rel.nextEpisodeSeason)
-            ? rel.nextEpisodeNumber - 1
-            : null;
-        if (aired !== null && seen >= aired) continue;
+        const evalResult = evaluateShowContinueWatching({
+          status: rel.status,
+          watchedProgress: rel.watchedProgress,
+          watchedSeason: rel.watchedSeason,
+          watchedEpisodes: rel.watchedEpisodes,
+          airedEpisodesTotal: rel.airedEpisodesTotal,
+          nextEpisodeSeason: rel.nextEpisodeSeason,
+          nextEpisodeNumber: rel.nextEpisodeNumber,
+        });
+        if (!evalResult.include) continue;
 
         queue.push({
           key: `continue:show:${rel.id}`,
@@ -474,10 +475,10 @@ function WeekContent() {
           genre: (locale === 'ru' && rel.genreRu ? rel.genreRu : rel.genre) ?? null,
           studio: null,
           timeLabel: null,
-          eventLabel: `S${effectiveSeason}`,
-          watchedEpisodes: seen,
-          totalEpisodes: 0,
-          airedEpisodes: aired,
+          eventLabel: evalResult.seasonLabel,
+          watchedEpisodes: evalResult.watched,
+          totalEpisodes: evalResult.aired ?? 0,
+          airedEpisodes: evalResult.aired,
           release: rel,
         });
       } else if (rel.type === 'movie') {

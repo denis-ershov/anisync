@@ -23,6 +23,18 @@ async function patchHandler(request: NextRequest, context: SloRouteContext) {
 
   try {
     const body = await request.json();
+    if (body && typeof body === 'object' && 'watchedProgress' in body) {
+      if (body.watchedProgress == null || typeof body.watchedProgress !== 'object' || Array.isArray(body.watchedProgress)) {
+        return NextResponse.json({ error: 'Invalid watchedProgress' }, { status: 400 });
+      }
+      const updated = await ReleaseWatchlistService.updateWatchedProgress(userId, id, {
+        watchedProgress: body.watchedProgress as Record<string, number[]>,
+        airedEpisodesTotal:
+          typeof body.airedEpisodesTotal === 'number' ? body.airedEpisodesTotal : undefined,
+        totalSeasons: typeof body.totalSeasons === 'number' ? body.totalSeasons : undefined,
+      });
+      return updated ? NextResponse.json(updated) : NextResponse.json({ error: 'Item not found' }, { status: 404 });
+    }
     if (body && ('watchedEpisodes' in Object(body) || 'watchedSeason' in Object(body))) {
       const { watchedSeason, watchedEpisodes } = body;
       if (body.status !== undefined || !Number.isInteger(watchedSeason) || watchedSeason < 1 || watchedSeason > 999 ||

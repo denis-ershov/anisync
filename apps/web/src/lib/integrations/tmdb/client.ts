@@ -1338,6 +1338,61 @@ export async function getContentDetail(
   const trailer =
     detail.videos?.results?.find(v => v.site === "YouTube" && v.type === "Trailer")?.key ?? null;
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const rawSeasons =
+    type === "show"
+      ? (detail.seasons ?? [])
+          .filter((s) => (s.season_number ?? 0) >= 1)
+          .sort((a, b) => a.season_number - b.season_number)
+      : [];
+
+  const lastAiredSeason = detail.last_episode_to_air?.season_number ?? null;
+  const lastAiredEpisode = detail.last_episode_to_air?.episode_number ?? null;
+  const nextEpSeason = detail.next_episode_to_air?.season_number ?? nextEpisode?.season ?? null;
+
+  const seasons = rawSeasons.map((s) => {
+    const epCount = Math.max(0, s.episode_count ?? 0);
+    const airDate = s.air_date ?? null;
+    const isFutureByDate = !airDate || airDate > todayIso;
+
+    let status: "aired" | "airing" | "announced" = "announced";
+    let airedEpisodesCount = 0;
+
+    if (lastAiredSeason != null && s.season_number < lastAiredSeason) {
+      status = "aired";
+      airedEpisodesCount = epCount;
+    } else if (lastAiredSeason != null && s.season_number === lastAiredSeason) {
+      airedEpisodesCount =
+        lastAiredEpisode != null
+          ? epCount > 0
+            ? Math.min(epCount, lastAiredEpisode)
+            : lastAiredEpisode
+          : epCount;
+      const hasMoreInSameSeason =
+        nextEpSeason === s.season_number || (epCount > 0 && airedEpisodesCount < epCount);
+      status = hasMoreInSameSeason ? "airing" : "aired";
+    } else if (lastAiredSeason != null && s.season_number > lastAiredSeason) {
+      status = "announced";
+      airedEpisodesCount = 0;
+    } else if (!isFutureByDate) {
+      status = "aired";
+      airedEpisodesCount = epCount;
+    }
+
+    return {
+      seasonNumber: s.season_number,
+      name: s.name || `Season ${s.season_number}`,
+      episodeCount: epCount,
+      airedEpisodesCount,
+      airDate,
+      status,
+    };
+  });
+
+  const airedSeasonsCount = seasons.filter((s) => s.status !== "announced").length;
+  const announcedSeasonsCount = seasons.filter((s) => s.status === "announced").length;
+  const airedEpisodesTotal = seasons.reduce((sum, s) => sum + s.airedEpisodesCount, 0);
+
   return {
     tmdbId: detail.id,
     type,
@@ -1358,10 +1413,74 @@ export async function getContentDetail(
     trailerKey: trailer,
     nextEpisode,
     imdbId,
-    totalSeasons: type === "show" ? (detail.number_of_seasons ?? null) : null,
+    totalSeasons: type === "show" ? (detail.number_of_seasons ?? seasons.length ?? null) : null,
     totalEpisodes: type === "show" ? (detail.number_of_episodes ?? null) : null,
     seasonEpisodeCount: seasonMeta?.seasonEpisodeCount ?? null,
+    ...(type === "show"
+      ? {
+          seasons,
+          airedSeasonsCount,
+          announcedSeasonsCount,
+          airedEpisodesTotal,
+        }
+      : {}),
   };
+}
+
+export async function getShowSeasonEpisodes(
+  tmdbId: number,
+  seasonNumber: number,
+  lang = "ru",
+) {
+  const tmdbLang = lang === "ru" ? "ru-RU" : "en-US";
+  const cacheKey = `tmdb:show_season_eps:${tmdbId}:s${seasonNumber}:${tmdbLang}:v1`;
+  const cached = await cacheRead<{
+    seasonNumber: number;
+    name: string;
+    episodes: Array<{
+      episodeNumber: number;
+      name: string;
+      airDate: string | null;
+      isAired: boolean;
+      runtime: number | null;
+    }>;
+  }>(cacheKey);
+  if (cached) return cached;
+
+  const data = await get<{
+    name?: string;
+    season_number?: number;
+    episodes?: Array<{
+      episode_number: number;
+      name?: string;
+      air_date?: string | null;
+      runtime?: number | null;
+    }>;
+  }>(`/tv/${tmdbId}/season/${seasonNumber}`, { language: tmdbLang });
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const episodes = (data.episodes ?? [])
+    .filter((ep) => Number.isInteger(ep.episode_number) && ep.episode_number >= 1)
+    .map((ep) => {
+      const airDate = ep.air_date ?? null;
+      const isAired = Boolean(airDate && airDate <= todayIso);
+      return {
+        episodeNumber: ep.episode_number,
+        name: ep.name || `Episode ${ep.episode_number}`,
+        airDate,
+        isAired,
+        runtime: ep.runtime ?? null,
+      };
+    });
+
+  const result = {
+    seasonNumber: data.season_number ?? seasonNumber,
+    name: data.name || `Season ${seasonNumber}`,
+    episodes,
+  };
+
+  await cacheWrite(cacheKey, result, 6 * 60 * 60 * 1000); // 6 hours
+  return result;
 }
 
 /**

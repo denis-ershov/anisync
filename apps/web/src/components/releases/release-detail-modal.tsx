@@ -356,9 +356,13 @@ export function ReleaseDetailModal() {
                 variant={watchlistItem?.status === 'on_hold' ? 'default' : 'secondary'}
                 onClick={() => void handleStatus('on_hold')}>{t('status.on_hold')}</Button>
             </div>
-            {watchlistItem?.type === 'show' && <ReleaseProgress key={watchlistItem.id} item={watchlistItem} />}
           </section>
         </>
+      }
+      fullWidthBottom={
+        watchlistItem?.type === 'show' && detail?.seasons?.length ? (
+          <ReleaseProgress key={watchlistItem.id} item={watchlistItem} detail={detail} />
+        ) : undefined
       }
       footer={
         <>

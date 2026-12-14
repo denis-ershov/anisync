@@ -42,6 +42,31 @@ export type ReleaseGenre = {
   name: string;
 };
 
+export type ReleaseSeasonStatus = 'aired' | 'airing' | 'announced';
+
+export type ReleaseSeasonSummary = {
+  seasonNumber: number;
+  name: string;
+  episodeCount: number;
+  airedEpisodesCount: number;
+  airDate: string | null;
+  status: ReleaseSeasonStatus;
+};
+
+export type ReleaseSeasonEpisode = {
+  episodeNumber: number;
+  name: string;
+  airDate: string | null;
+  isAired: boolean;
+  runtime: number | null;
+};
+
+export type ReleaseSeasonDetail = {
+  seasonNumber: number;
+  name: string;
+  episodes: ReleaseSeasonEpisode[];
+};
+
 export type ReleaseWatchlistItem = {
   id: number;
   tmdbId: number;
@@ -50,6 +75,9 @@ export type ReleaseWatchlistItem = {
   titleRu: string | null;
   watchedEpisodes?: number;
   watchedSeason?: number | null;
+  watchedProgress?: Record<string, number[]>;
+  airedEpisodesTotal?: number | null;
+  totalSeasons?: number | null;
   status: ReleaseWatchlistStatus;
   rating: number | null;
   popularity: number | null;
@@ -80,4 +108,10 @@ export type ReleaseContentDetail = ReleaseCatalogItem & {
   cast?: string[];
   trailerKey?: string | null;
   imdbId?: string | null;
+  totalSeasons?: number | null;
+  totalEpisodes?: number | null;
+  airedSeasonsCount?: number;
+  announcedSeasonsCount?: number;
+  airedEpisodesTotal?: number;
+  seasons?: ReleaseSeasonSummary[];
 };

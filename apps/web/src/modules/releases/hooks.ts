@@ -7,11 +7,13 @@ import {
   deleteReleaseWatchlistItem,
   fetchReleaseContentDetail,
   fetchReleaseGenres,
+  fetchReleaseSeasonDetail,
   fetchReleaseWatchlist,
   fetchReleaseWatchlistStats,
   fetchUpcomingCatalog,
   searchReleaseContent,
   updateReleaseWatchlistItem,
+  type ReleaseWatchlistPatchInput,
 } from '@/lib/releases/api';
 import { releaseQueryKeys, type UpcomingCatalogParams } from '@/lib/releases/query-keys';
 import { useLocale, useTranslations } from 'next-intl';
@@ -30,6 +32,7 @@ export function useInvalidateReleaseWatchlist() {
 
   return () => {
     void queryClient.invalidateQueries({ queryKey: releaseQueryKeys.watchlist.root });
+    void queryClient.invalidateQueries({ queryKey: ['my-week', 'releases'] });
   };
 }
 
@@ -92,6 +95,20 @@ export function useReleaseContentDetail(
   });
 }
 
+export function useReleaseSeasonDetail(
+  tmdbId: number | null,
+  seasonNumber: number | null,
+  lang: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['releases', 'season', tmdbId ?? 0, seasonNumber ?? 0, lang],
+    queryFn: () => fetchReleaseSeasonDetail(tmdbId!, seasonNumber!, lang),
+    enabled: enabled && tmdbId !== null && seasonNumber !== null && seasonNumber >= 1,
+    ...defaultQueryOptions,
+  });
+}
+
 export function useAddToReleaseWatchlist() {
   const invalidateWatchlist = useInvalidateReleaseWatchlist();
 
@@ -111,7 +128,7 @@ export function useUpdateReleaseWatchlistItem() {
   const { toast } = useToast();
 
   return useMutation({
-    mutationFn: ({ id, status }: { id: number; status: ReleaseWatchlistStatus | { watchedSeason: number; watchedEpisodes: number } }) =>
+    mutationFn: ({ id, status }: { id: number; status: ReleaseWatchlistPatchInput }) =>
       updateReleaseWatchlistItem(id, status),
     onMutate: ({ id }) => current(id)?.status,
     onSuccess: (_, { id, status }, previous) => {

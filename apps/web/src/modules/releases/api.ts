@@ -3,6 +3,7 @@ import type {
   ReleaseCatalogPage,
   ReleaseContentDetail,
   ReleaseGenre,
+  ReleaseSeasonDetail,
   ReleaseWatchlistItem,
   ReleaseWatchlistStats,
   ReleaseWatchlistStatus,
@@ -110,7 +111,16 @@ export async function addToReleaseWatchlist(payload: Record<string, unknown>) {
   return parseJson<ReleaseWatchlistItem>(response);
 }
 
-export async function updateReleaseWatchlistItem(id: number, status: ReleaseWatchlistStatus | { watchedSeason: number; watchedEpisodes: number }) {
+export type ReleaseWatchlistPatchInput =
+  | ReleaseWatchlistStatus
+  | { watchedSeason: number; watchedEpisodes: number }
+  | {
+      watchedProgress: Record<string, number[]>;
+      airedEpisodesTotal?: number | null;
+      totalSeasons?: number | null;
+    };
+
+export async function updateReleaseWatchlistItem(id: number, status: ReleaseWatchlistPatchInput) {
   const response = await fetch(`/api/releases/watchlist/${id}`, {
     method: 'PATCH',
     credentials: 'include',
@@ -118,6 +128,18 @@ export async function updateReleaseWatchlistItem(id: number, status: ReleaseWatc
     body: JSON.stringify(typeof status === 'string' ? { status } : status),
   });
   return parseJson<ReleaseWatchlistItem>(response);
+}
+
+export async function fetchReleaseSeasonDetail(
+  tmdbId: number,
+  seasonNumber: number,
+  lang: string,
+) {
+  const response = await fetch(
+    withLang(`/api/releases/content/${tmdbId}/season/${seasonNumber}`, lang),
+    { credentials: 'include' },
+  );
+  return parseJson<ReleaseSeasonDetail>(response);
 }
 
 export async function deleteReleaseWatchlistItem(id: number) {
