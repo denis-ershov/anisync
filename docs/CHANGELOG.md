@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-14 (feat/unified-redesign-i18n-rich-tg: редизайн по единой системе, cookie i18n без /ru /en, фикс дедупликации сезонов, TMDB textless backdrops и Telegram Rich Messages)
+
+**Файлы:**
+- `apps/web/src/lib/anime-seasons.ts`, `apps/web/src/lib/services/anime-season-service.ts`, `apps/web/tests/anime-seasons.test.ts`
+- `apps/web/src/lib/i18n/locale.ts`, `apps/web/i18n/request.ts`, `apps/web/src/middleware.ts`, `apps/web/src/navigation.ts`, `apps/web/src/app/api/locale/route.ts`, `apps/web/tests/i18n-locale.test.ts`
+- `apps/web/src/app/**` (миграция маршрутов из `[locale]` в корень, новая главная `/` «Моя неделя», `/anime`)
+- `apps/web/src/app/globals.css`, `apps/web/tailwind.config.ts`, `apps/web/src/components/providers/theme-provider.tsx`, `apps/web/src/components/platform-shell.tsx`, `apps/web/src/components/global-search-dialog.tsx`
+- `apps/web/src/lib/integrations/tmdb/backdrops.ts`, `apps/web/src/app/api/media/backdrop/route.ts`, `apps/web/tests/tmdb-backdrops.test.ts`
+- `apps/web/src/components/shared/**`, `apps/web/src/components/week/my-week-view.tsx`
+- `apps/web/src/components/schedule-view.tsx`, `apps/web/src/components/seasonal-catalog-view.tsx`, `apps/web/src/components/anime-detail-modal.tsx`, `apps/web/src/components/releases/*`, `apps/web/src/components/torrents/torrent-watchlist-detail-modal.tsx`
+- `apps/web/src/lib/integrations/telegram/download-token.ts`, `apps/web/src/lib/integrations/telegram/rich-message.ts`, `apps/web/src/lib/integrations/telegram/bot.ts`, `apps/web/src/app/api/torrents/dl/[token]/route.ts`, `apps/web/tests/telegram-rich-messages.test.ts`
+- `apps/web/src/app/profile/page.tsx`, `apps/web/src/app/settings/appearance/page.tsx`, `apps/web/src/app/settings/notifications/page.tsx`, `apps/web/messages/ru.json`, `apps/web/messages/en.json`
+
+**Причины:** унификация дизайна и переиспользуемых компонентов по всему проекту, переход на чистые URL без `/ru` и `/en`, устранение дублей в сезонном каталоге, чистые фоны TMDB без текста и переход уведомлений Telegram на Bot API 10.1 (`sendRichMessage`) с безопасными ссылками скачивания.
+
+**Изменения:**
+1. **Дедупликация «Сезонов»:** добавлены сбор всех алиасов (`ru/en/romaji/native/synonyms`), каноническая нормализация сезонов (`3rd Season` / `Season 3` / `III` / `3` → `s3`), компактные ключи без пробелов и переиндексация после слияния.
+2. **Мультиязычность без `/ru` `/en`:** маршруты перенесены в корень `src/app/`, локаль определяется через cookie `anisync_locale` → настройки профиля → `Accept-Language` → `en`; старые `/ru/*` и `/en/*` редиректятся с `308`.
+3. **Единая дизайн-система и оболочка:** палитра `#101016`/`#1a1b24`, акценты `--iris`/`--mint`, шрифт `Manrope`, `ThemeProvider` (`dark/light/system`), единая шапка `PlatformShell`, мобильный таббар и глобальный поиск `Ctrl+K`.
+4. **Shared-примитивы и TMDB textless backdrops:** созданы `MediaCard`, `MediaRow`, `MediaDetailDialog`, 9-состояний `EpisodeProgressMeter`, `MediaArtwork` с blur-fallback, `StateBlock`, а также серверный резолвер чистых TMDB backdrops (`iso_639_1 === null`, кеш 7 дней).
+5. **Главная «Моя неделя» (`/`):** 7-дневный календарь (аниме + релизы), 4 режима (`В фокусе`, `Список`, `Кадры`, `Постеры`), Hero-карточка + Agenda и «Продолжить просмотр» с Undo-тостом.
+6. **Telegram Rich Messages (Bot API 10.1):** `buildTorrentRichMessagePayload` (`compact`/`standard`/`premium`), `sendTelegramRichMessage` с fallback на `sendPhoto`, подписанные временные ссылки `/api/torrents/dl/[token]` (HMAC-SHA256) без раскрытия API-ключа Prowlarr и настройки оформления в `/settings/notifications`.
+
 ## 2026-12-11 (feat/seasons-and-discover-search-pagination: сезонный каталог аниме и пагинация поиска релизов)
 
 **Файлы:**

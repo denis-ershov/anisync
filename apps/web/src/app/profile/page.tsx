@@ -1,4 +1,4 @@
-import { Header } from "@/components/header";
+import { PlatformShell } from "@/components/platform-shell";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -44,9 +44,8 @@ export default async function ProfilePage() {
     });
 
     return (
-        <>
-            <Header />
-            <div className="container mx-auto px-4 py-8">
+        <PlatformShell>
+            <div className="mx-auto w-[min(1280px,93%)] py-8">
                 <Card className="max-w-4xl mx-auto">
                     <CardHeader className="flex flex-col sm:flex-row items-center gap-6">
                         <Avatar className="h-24 w-24">
@@ -93,6 +92,6 @@ export default async function ProfilePage() {
                     </CardContent>
                 </Card>
             </div>
-        </>
+        </PlatformShell>
     );
 }

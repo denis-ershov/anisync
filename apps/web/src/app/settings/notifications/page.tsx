@@ -1,18 +1,26 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 import type { NotificationPreferences } from '@/lib/types';
 
 export default function NotificationsSettingsPage() {
   const t = useTranslations('SettingsNotifications');
+  const locale = useLocale();
   const { toast } = useToast();
 
   const [prefs, setPrefs] = useState<NotificationPreferences>({
@@ -20,6 +28,9 @@ export default function NotificationsSettingsPage() {
     telegram: false,
     email: false,
     telegramChatId: '',
+    telegramStyle: 'standard',
+    telegramShowMedia: true,
+    telegramShowDescription: true,
   });
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -37,6 +48,9 @@ export default function NotificationsSettingsPage() {
         telegram: np.telegram ?? false,
         email: np.email ?? false,
         telegramChatId: np.telegramChatId ?? '',
+        telegramStyle: np.telegramStyle ?? 'standard',
+        telegramShowMedia: np.telegramShowMedia ?? true,
+        telegramShowDescription: np.telegramShowDescription ?? true,
       });
     } catch {
       toast({
@@ -66,6 +80,9 @@ export default function NotificationsSettingsPage() {
             telegram: Boolean(prefs.telegram && chatId),
             email: prefs.email ?? false,
             telegramChatId: chatId,
+            telegramStyle: prefs.telegramStyle ?? 'standard',
+            telegramShowMedia: prefs.telegramShowMedia ?? true,
+            telegramShowDescription: prefs.telegramShowDescription ?? true,
           },
         }),
       });
@@ -81,6 +98,9 @@ export default function NotificationsSettingsPage() {
         telegram: np.telegram ?? false,
         email: np.email ?? false,
         telegramChatId: np.telegramChatId ?? '',
+        telegramStyle: np.telegramStyle ?? 'standard',
+        telegramShowMedia: np.telegramShowMedia ?? true,
+        telegramShowDescription: np.telegramShowDescription ?? true,
       });
 
       toast({
@@ -153,6 +173,64 @@ export default function NotificationsSettingsPage() {
               }
             />
             <p className="text-sm text-muted-foreground">{t('telegramChatIdHint')}</p>
+          </div>
+
+          <div className="space-y-4 rounded-[var(--radius-panel)] border border-border bg-muted/30 p-4">
+            <div className="space-y-2">
+              <Label htmlFor="telegram-style">
+                {locale === 'ru' ? 'Оформление сообщений Telegram (Rich Messages)' : 'Telegram message layout (Rich Messages)'}
+              </Label>
+              <Select
+                value={prefs.telegramStyle ?? 'standard'}
+                onValueChange={(value) =>
+                  setPrefs((prev) => ({
+                    ...prev,
+                    telegramStyle: value as 'compact' | 'standard' | 'premium',
+                  }))
+                }
+              >
+                <SelectTrigger id="telegram-style" className="min-h-11">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="compact">
+                    {locale === 'ru' ? 'Компактное — для большого потока' : 'Compact — high volume'}
+                  </SelectItem>
+                  <SelectItem value="standard">
+                    {locale === 'ru' ? 'Стандартное (Cinematic) — рекомендуется' : 'Standard (Cinematic) — recommended'}
+                  </SelectItem>
+                  <SelectItem value="premium">
+                    {locale === 'ru' ? 'Расширенное (Premium) — с таблицей и обложкой 16:9' : 'Premium — table layout & 16:9 backdrop'}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex min-h-11 items-center justify-between gap-4">
+              <Label htmlFor="telegram-show-media">
+                {locale === 'ru' ? 'Показывать обложку (backdrop / постер)' : 'Show cover artwork (backdrop / poster)'}
+              </Label>
+              <Switch
+                id="telegram-show-media"
+                checked={prefs.telegramShowMedia !== false}
+                onCheckedChange={(checked) =>
+                  setPrefs((prev) => ({ ...prev, telegramShowMedia: checked }))
+                }
+              />
+            </div>
+
+            <div className="flex min-h-11 items-center justify-between gap-4">
+              <Label htmlFor="telegram-show-desc">
+                {locale === 'ru' ? 'Показывать раскрывающееся описание' : 'Show expandable description'}
+              </Label>
+              <Switch
+                id="telegram-show-desc"
+                checked={prefs.telegramShowDescription !== false}
+                onCheckedChange={(checked) =>
+                  setPrefs((prev) => ({ ...prev, telegramShowDescription: checked }))
+                }
+              />
+            </div>
           </div>
 
           <Button

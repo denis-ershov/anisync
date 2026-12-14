@@ -16,6 +16,7 @@ import { useRouter } from "@/navigation";
 import { useTranslations } from "next-intl";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/auth-context";
+import { useAppTheme, type AppThemeMode } from "@/components/providers/theme-provider";
 import { DEFAULT_TIMEZONE, TIMEZONE_OPTIONS } from "@/lib/timezone";
 
 interface AppearanceSettings {
@@ -29,6 +30,7 @@ export default function AppearancePage() {
   const router = useRouter();
   const { toast } = useToast();
   const { user, updateUser, checkAuth } = useAuth();
+  const { setTheme: applyAppTheme } = useAppTheme();
   
   const [settings, setSettings] = useState<AppearanceSettings>({
     theme: 'dark',
@@ -110,6 +112,7 @@ export default function AppearancePage() {
   };
 
   const handleThemeChange = (theme: 'light' | 'dark') => {
+    applyAppTheme(theme as AppThemeMode);
     updateSettings({ theme });
   };
 

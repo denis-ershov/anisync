@@ -1,4 +1,5 @@
 import { createLogger } from '@/lib/observability/logger';
+import type { TelegramRichMessagePayload } from '@/lib/integrations/telegram/rich-message';
 
 const log = createLogger('integrations:telegram');
 
@@ -244,4 +245,57 @@ export function formatTorrentNotification(input: {
   }
 
   return header + info;
+}
+
+/**
+ * Отправляет структурированное сообщение через Telegram Bot API 10.1 (`sendRichMessage`)
+ * с автоматическим fallback на `sendTelegramMessage` (`sendPhoto` / `sendMessage`),
+ * если клиент/API отклоняет Rich Message.
+ */
+export async function sendTelegramRichMessage(input: {
+  payload: TelegramRichMessagePayload;
+  fallbackText: string;
+  fallbackPhotoUrl?: string | null;
+  chatId?: string | null;
+}): Promise<boolean> {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const targetChat = (input.chatId || process.env.TELEGRAM_CHAT_ID || '').trim();
+  if (!token || !targetChat) {
+    return sendTelegramMessage({
+      text: input.fallbackText,
+      chatId: input.chatId,
+      photoUrl: input.fallbackPhotoUrl,
+    });
+  }
+
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${token}/sendRichMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: targetChat,
+        rich_message: input.payload.rich_message,
+        ...(input.payload.reply_markup ? { reply_markup: input.payload.reply_markup } : {}),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    if (response.ok) {
+      return true;
+    }
+
+    const errBody = await response.text().catch(() => '');
+    log.warn(
+      { status: response.status, body: errBody, targetChat },
+      'Telegram sendRichMessage failed; falling back to legacy HTML message',
+    );
+  } catch (err) {
+    log.warn({ err, targetChat }, 'Telegram sendRichMessage network error; falling back to legacy HTML message');
+  }
+
+  return sendTelegramMessage({
+    text: input.fallbackText,
+    chatId: input.chatId,
+    photoUrl: input.fallbackPhotoUrl,
+  });
 }
