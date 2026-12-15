@@ -29,10 +29,27 @@ import {
 } from '@/lib/integrations/telegram/types';
 import type { NotificationPreferences } from '@/lib/types';
 
+type WatchlistPreviewSource = {
+  id: number;
+  title: string;
+  type: string;
+  year: string | null;
+  imdbId: string;
+  hasRelease: boolean;
+};
+
 type PreviewResponse = {
+  sourceMode: 'watchlist' | 'scenario';
+  activeWatchlistItemId: number | null;
+  watchlistItems: WatchlistPreviewSource[];
   activeStyle: TelegramCanonicalStyle;
   payload: TelegramRichMessagePayload;
   variants: Record<TelegramCanonicalStyle, TelegramRichMessagePayload>;
+  meta?: {
+    isSeries: boolean;
+    seasonTotal: number | null;
+    airedEpisodes: number | null;
+  };
 };
 
 const VARIANT_META: Record<
@@ -247,7 +264,7 @@ export function TelegramPreview({
   onSelectStyle?: (style: TelegramCanonicalStyle) => void;
 }) {
   const ru = useLocale() === 'ru';
-  const [scenario, setScenario] = useState<TelegramSampleScenarioId>('new_episodes');
+  const [sourceSelection, setSourceSelection] = useState<string>('auto');
   const [viewMode, setViewMode] = useState<'single' | 'all'>('single');
   const [lightTheme, setLightTheme] = useState(false);
   const [phoneWidth, setPhoneWidth] = useState(false);
@@ -260,25 +277,51 @@ export function TelegramPreview({
   const progressScale = normalizeProgressScale(prefs.telegramProgressScale);
   const showMedia = prefs.telegramShowMedia !== false;
   const showDescription = prefs.telegramShowDescription !== false;
-  const scenarioMeta = getSampleScenario(scenario);
 
-  const queryOptions = { scenario, style: activeStyle, progressScale, showMedia, showDescription };
+  const isScenarioSelection = sourceSelection.startsWith('scenario:');
+  const isWatchlistSelection = sourceSelection.startsWith('watchlist:');
+  const selectedScenario: TelegramSampleScenarioId = isScenarioSelection
+    ? (sourceSelection.slice('scenario:'.length) as TelegramSampleScenarioId)
+    : 'new_episodes';
+  const selectedWatchlistId = isWatchlistSelection
+    ? Number.parseInt(sourceSelection.slice('watchlist:'.length), 10)
+    : undefined;
+  const sourceParam: 'auto' | 'watchlist' | 'scenario' = isScenarioSelection
+    ? 'scenario'
+    : isWatchlistSelection
+      ? 'watchlist'
+      : 'auto';
+
+  const queryOptions = {
+    source: sourceParam,
+    watchlistItemId: selectedWatchlistId,
+    scenario: selectedScenario,
+    style: activeStyle,
+    progressScale,
+    showMedia,
+    showDescription,
+  };
 
   const preview = useQuery<PreviewResponse>({
     queryKey: ['telegram-preview-native', queryOptions],
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({
-        scenario,
+        source: sourceParam,
         style: activeStyle,
         progressScale,
         showMedia: String(showMedia),
         showDescription: String(showDescription),
       });
+      if (selectedWatchlistId) {
+        params.set('watchlistItemId', String(selectedWatchlistId));
+      } else if (isScenarioSelection) {
+        params.set('scenario', selectedScenario);
+      }
       const response = await fetch('/api/user/telegram/test?' + params, { signal });
       if (!response.ok) throw new Error('Failed to load preview');
       return response.json();
     },
-    staleTime: 300_000,
+    staleTime: 60_000,
     retry: false,
   });
 
@@ -286,10 +329,22 @@ export function TelegramPreview({
     setSending(true);
     setResult('');
     try {
+      const effectiveSource = preview.data?.sourceMode ?? sourceParam;
+      const effectiveWatchlistId =
+        effectiveSource === 'watchlist'
+          ? (selectedWatchlistId ?? preview.data?.activeWatchlistItemId ?? undefined)
+          : undefined;
       const response = await fetch('/api/user/telegram/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(queryOptions),
+        body: JSON.stringify({
+          source: effectiveSource,
+          ...(effectiveWatchlistId ? { watchlistItemId: effectiveWatchlistId } : { scenario: selectedScenario }),
+          style: activeStyle,
+          progressScale,
+          showMedia,
+          showDescription,
+        }),
       });
       if (response.status === 429) {
         setResult(ru ? 'Повторите через минуту.' : 'Try again in a minute.');
@@ -317,14 +372,24 @@ export function TelegramPreview({
   const displayedStyles: TelegramCanonicalStyle[] =
     viewMode === 'all' ? ['cinematic', 'editorial', 'dense'] : [activeStyle];
 
+  const scenarioMeta = getSampleScenario(selectedScenario);
+  const effectiveIsSeries =
+    preview.data?.sourceMode === 'watchlist'
+      ? Boolean(preview.data.meta?.isSeries)
+      : scenarioMeta.isSeries;
+  const effectiveSeasonTotal =
+    preview.data?.sourceMode === 'watchlist'
+      ? (preview.data.meta?.seasonTotal ?? null)
+      : scenarioMeta.seasonTotal;
+
   const resolvedScale = resolveProgressScale(progressScale, activeStyle);
-  const legendText = !scenarioMeta.isSeries
+  const legendText = !effectiveIsSeries
     ? ''
-    : !scenarioMeta.seasonTotal
+    : !effectiveSeasonTotal
       ? ru
         ? 'Нет сведений о расписании. Прочерк означает, что значение неизвестно.'
         : 'No schedule data. Dash means unknown.'
-      : scenarioMeta.seasonTotal > 12
+      : effectiveSeasonTotal > 12
         ? ru
           ? 'Для длинных сезонов (>12 серий) показаны точные числа без шкалы.'
           : 'Long seasons (>12 episodes) show exact numbers without a bar.'
@@ -420,23 +485,46 @@ export function TelegramPreview({
 
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor="telegram-preview-scenario" className="text-xs font-medium text-muted-foreground">
-          {ru ? 'Сценарий:' : 'Scenario:'}
+          {ru ? 'Источник примера:' : 'Preview source:'}
         </label>
         <select
           id="telegram-preview-scenario"
           className="min-h-10 max-w-full rounded-md border border-border bg-card px-2.5 text-sm"
-          value={scenario}
+          value={
+            sourceSelection === 'auto' && preview.data?.activeWatchlistItemId
+              ? `watchlist:${preview.data.activeWatchlistItemId}`
+              : sourceSelection === 'auto'
+                ? 'scenario:new_episodes'
+                : sourceSelection
+          }
           onChange={(e) => {
-            setScenario(e.target.value as TelegramSampleScenarioId);
+            setSourceSelection(e.target.value);
             setResult('');
           }}
         >
-          {TELEGRAM_SAMPLE_SCENARIOS.map((item) => (
-            <option key={item.id} value={item.id}>
-              {ru ? item.labelRu : item.labelEn}
-            </option>
-          ))}
+          {preview.data?.watchlistItems?.length ? (
+            <optgroup label={ru ? 'Из моего мониторинга (БД + TMDB)' : 'From my watchlist (DB + TMDB)'}>
+              {preview.data.watchlistItems.map((item) => (
+                <option key={item.id} value={`watchlist:${item.id}`}>
+                  {item.title}
+                  {item.year ? ` (${item.year})` : ''}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+          <optgroup label={ru ? 'Демо-сценарии (граничные случаи)' : 'Demo scenarios (edge cases)'}>
+            {TELEGRAM_SAMPLE_SCENARIOS.map((item) => (
+              <option key={item.id} value={`scenario:${item.id}`}>
+                {ru ? item.labelRu : item.labelEn}
+              </option>
+            ))}
+          </optgroup>
         </select>
+        {preview.data?.sourceMode === 'watchlist' ? (
+          <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-500">
+            {ru ? 'Живые данные БД + TMDB' : 'Live DB + TMDB'}
+          </span>
+        ) : null}
       </div>
 
       {preview.isError ? (

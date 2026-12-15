@@ -3,11 +3,22 @@ import { z } from 'zod';
 import { requireCurrentUserId } from '@/lib/api/auth';
 import { checkRateLimit } from '@/lib/api/rate-limit';
 import { UserSettingsService } from '@/lib/services/user-service';
-import { buildSample, prepareSample, resolveDemoBackdrop } from '@/lib/integrations/telegram/prepare';
+import {
+  buildSample,
+  prepareMessage,
+  prepareSample,
+  resolveDemoBackdrop,
+} from '@/lib/integrations/telegram/prepare';
+import {
+  buildLiveWatchlistMessageInput,
+  listUserWatchlistPreviewSources,
+} from '@/lib/integrations/telegram/live-sample';
 import { deliverTelegramMessage } from '@/lib/integrations/telegram/bot';
 import {
+  footer,
   normalizeTelegramStyle,
   type TelegramCanonicalStyle,
+  type TelegramRichMessagePayload,
   type TelegramSampleScenarioId,
 } from '@/lib/integrations/telegram/types';
 import { env } from '@/lib/config';
@@ -26,13 +37,22 @@ const scenarioEnum = z.enum([
   'error',
 ]);
 
-const legacyEventEnum = z.enum(['new', 'new_episode', 'new_season', 'update', 'full_season', 'error']);
+const legacyEventEnum = z.enum([
+  'new',
+  'new_episode',
+  'new_season',
+  'update',
+  'full_season',
+  'error',
+]);
 
 const styleEnum = z.enum(['cinematic', 'editorial', 'dense', 'standard', 'premium', 'compact']);
 const scaleEnum = z.enum(['auto', 'color', 'mono', 'line', 'numbers']);
 
-const postOptionsSchema = z
+const optionsSchema = z
   .object({
+    source: z.enum(['auto', 'watchlist', 'scenario']).default('auto'),
+    watchlistItemId: z.coerce.number().int().positive().optional(),
     scenario: scenarioEnum.optional(),
     event: legacyEventEnum.optional(),
     style: styleEnum.default('cinematic'),
@@ -70,7 +90,7 @@ export async function POST(request: NextRequest) {
   if (!request.headers.get('content-type')?.startsWith('application/json')) {
     return new NextResponse(null, { status: 415 });
   }
-  const parsed = postOptionsSchema.safeParse(await request.json().catch(() => null));
+  const parsed = optionsSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return new NextResponse(null, { status: 400 });
 
   const prefs = (await UserSettingsService.getUserSettings(userId))?.notificationPreferences;
@@ -84,11 +104,32 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null, { status: 429 });
   }
 
+  const canonicalStyle = normalizeTelegramStyle(parsed.data.style);
+
+  if (parsed.data.source !== 'scenario' && parsed.data.watchlistItemId) {
+    const liveInput = await buildLiveWatchlistMessageInput({
+      userId,
+      watchlistItemId: parsed.data.watchlistItemId,
+      style: canonicalStyle,
+      progressScale: parsed.data.progressScale,
+      showMedia: parsed.data.showMedia,
+      showDescription: parsed.data.showDescription,
+      appBaseUrl: env.APP_BASE_URL,
+    });
+    if (liveInput) {
+      const delivery = await prepareMessage(liveInput);
+      delivery.payload.rich_message.blocks.push(footer('Тестовое сообщение AniSync'));
+      delivery.fallbackText += '\n\n<i>Тестовое сообщение AniSync</i>';
+      const format = await deliverTelegramMessage({ ...delivery, chatId });
+      return NextResponse.json({ format }, { status: format === 'failed' ? 502 : 200 });
+    }
+  }
+
   const scenario = resolveScenario(parsed.data.scenario, parsed.data.event);
   const sample = await prepareSample(
     {
       scenario,
-      style: normalizeTelegramStyle(parsed.data.style),
+      style: canonicalStyle,
       progressScale: parsed.data.progressScale,
       showMedia: parsed.data.showMedia,
       showDescription: parsed.data.showDescription,
@@ -101,9 +142,13 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  if (!(await requireCurrentUserId(request))) return new NextResponse(null, { status: 401 });
+  const userId = await requireCurrentUserId(request);
+  if (!userId) return new NextResponse(null, { status: 401 });
+
   const params = request.nextUrl.searchParams;
-  const parsed = postOptionsSchema.safeParse({
+  const parsed = optionsSchema.safeParse({
+    source: params.get('source') ?? 'auto',
+    watchlistItemId: params.get('watchlistItemId') ?? undefined,
     scenario: params.get('scenario') ?? undefined,
     event: params.get('event') ?? undefined,
     style: params.get('style') ?? 'cinematic',
@@ -113,11 +158,59 @@ export async function GET(request: NextRequest) {
   });
   if (!parsed.success) return new NextResponse(null, { status: 400 });
 
+  const watchlistItems = await listUserWatchlistPreviewSources(userId);
+  const activeStyle = normalizeTelegramStyle(parsed.data.style);
+  const styles: TelegramCanonicalStyle[] = ['cinematic', 'editorial', 'dense'];
+
+  const targetWatchlistId =
+    parsed.data.source === 'scenario'
+      ? null
+      : (parsed.data.watchlistItemId ?? watchlistItems[0]?.id ?? null);
+
+  if (targetWatchlistId) {
+    const baseLiveInput = await buildLiveWatchlistMessageInput({
+      userId,
+      watchlistItemId: targetWatchlistId,
+      style: activeStyle,
+      progressScale: parsed.data.progressScale,
+      showMedia: parsed.data.showMedia,
+      showDescription: parsed.data.showDescription,
+      appBaseUrl: env.APP_BASE_URL,
+    });
+
+    if (baseLiveInput) {
+      const variants = Object.fromEntries(
+        await Promise.all(
+          styles.map(async (style) => {
+            const delivery = await prepareMessage({ ...baseLiveInput, style });
+            return [style, delivery.payload] as const;
+          }),
+        ),
+      ) as Record<TelegramCanonicalStyle, TelegramRichMessagePayload>;
+
+      return NextResponse.json(
+        {
+          sourceMode: 'watchlist' as const,
+          activeWatchlistItemId: targetWatchlistId,
+          watchlistItems,
+          activeStyle,
+          payload: variants[activeStyle],
+          variants,
+          meta: {
+            isSeries: baseLiveInput.itemType !== 'movie',
+            seasonTotal: baseLiveInput.seasonTotal ?? null,
+            airedEpisodes: baseLiveInput.airedEpisodes ?? null,
+          },
+        },
+        { headers: { 'Cache-Control': 'private, max-age=60' } },
+      );
+    }
+  }
+
   const scenario = resolveScenario(parsed.data.scenario, parsed.data.event);
   const backdrop =
     parsed.data.showMedia && scenario !== 'error' ? await resolveDemoBackdrop() : null;
 
-  const styles: TelegramCanonicalStyle[] = ['cinematic', 'editorial', 'dense'];
   const variants = Object.fromEntries(
     await Promise.all(
       styles.map(async (style) => {
@@ -136,15 +229,15 @@ export async function GET(request: NextRequest) {
         return [style, delivery.payload] as const;
       }),
     ),
-  ) as Record<TelegramCanonicalStyle, ReturnType<typeof buildSample> extends Promise<infer T> ? T extends { payload: infer P } ? P : never : never>;
-
-  const activeStyle = normalizeTelegramStyle(parsed.data.style);
-  const activePayload = variants[activeStyle];
+  ) as Record<TelegramCanonicalStyle, TelegramRichMessagePayload>;
 
   return NextResponse.json(
     {
+      sourceMode: 'scenario' as const,
+      activeWatchlistItemId: null,
+      watchlistItems,
       activeStyle,
-      payload: activePayload,
+      payload: variants[activeStyle],
       variants,
     },
     { headers: { 'Cache-Control': 'private, max-age=300' } },

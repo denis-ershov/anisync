@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-15 · fix/telegram-db-sync · Исправление обновления раздач в БД и живой предпросмотр из БД + TMDB
+
+- Исправлено обновление раздач в БД при смене `infoHash` (`btih`) на трекере: поиск `existing` в `torrent_releases` теперь идёт также по стабильным алиасам/трекер-ID, при обновлении перезаписываются `infoHash`, `title`, `size`, `currentEpisode`, `totalEpisodes`, `lastUpdate`, а в `torrent_watchlist` обновляются `pinnedReleaseTitle`, `pinnedReleaseKey` и `pinnedReleaseAliases`.
+- `resolveReleaseSummary` сортирует `latestRelease` по `COALESCE(last_update, created_at) DESC`. Ручная отправка `notifyRelease` синхронизирует релиз в `torrent_releases` и `pinnedReleaseTitle`.
+- `notifyChannels` сверяет устаревший/отстающий прогресс сезона через TMDB (`getShowEpisodeProgress`) и сохраняет актуальные `airedEpisodes` / `seasonEpisodeCount` обратно в `torrent_watchlist`.
+- `GET/POST /api/user/telegram/test` и `TelegramPreview` по умолчанию используют реальные записи пользователя из `torrent_watchlist` + `torrent_releases` + свежие данные TMDB (с возможностью переключиться на любой тайтл из мониторинга или на демо-сценарии).
+- Файлы в `apps/web`: `src/lib/services/torrent-watcher-service.ts`, `src/lib/services/torrent-local-store.ts`, `src/lib/integrations/telegram/live-sample.ts`, `src/app/api/user/telegram/test/route.ts`, `src/components/telegram-preview.tsx`, а также `docs/CHANGELOG.md` и `docs/API_ARCHITECTURE.md`.
+- Миграций БД и breaking changes нет. Откат — предыдущий образ web и worker.
+
 ## 2026-12-15 · feat/telegram-native-rich · Нативные Telegram Bot API 10.5 Rich Messages (A/B/C + предпросмотр)
 
 - Полностью удалена генерация JPEG-карточек (`premium-card.ts`, `sharp`, шрифт `Manrope.ttf`, `attach://card` / multipart). Единственным изображением в сообщении остаётся оригинальный backdrop TMDB (или постер).

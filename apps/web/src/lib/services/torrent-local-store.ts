@@ -216,7 +216,7 @@ async function resolveReleaseSummary(imdbId: string): Promise<{
     .select()
     .from(torrentReleases)
     .where(eq(torrentReleases.imdbId, imdbId))
-    .orderBy(desc(torrentReleases.createdAt))
+    .orderBy(desc(sql`COALESCE(${torrentReleases.lastUpdate}, ${torrentReleases.createdAt})`))
     .limit(1);
 
   return {

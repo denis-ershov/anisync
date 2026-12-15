@@ -1,5 +1,5 @@
 import { prepareMessage } from '@/lib/integrations/telegram/prepare';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { db, torrentNotificationLog, torrentReleases, torrentWatchlist, userSettings } from '@/lib/db';
 import { ProwlarrClient } from '@/lib/integrations/prowlarr/client';
@@ -336,17 +336,49 @@ async function notifyChannels(input: {
       }).catch(() => null)
     : null;
 
-  const seasonNumber = input.item.type === 'movie' || input.changeType === 'error' ? null
-    : episodeInfo(input.releaseTitle).season ?? input.item.targetSeason ?? input.item.airedSeason;
+  const epInfo = episodeInfo(input.releaseTitle);
+  const seasonNumber =
+    input.item.type === 'movie' || input.changeType === 'error'
+      ? null
+      : (epInfo.season ?? input.item.targetSeason ?? input.item.airedSeason);
   const matches = seasonNumber != null && seasonNumber === input.item.airedSeason;
   let seasonTotal = matches ? input.item.seasonEpisodeCount : null;
   let airedEpisodes = matches ? input.item.airedEpisodes : null;
-  if (sendTelegram && seasonNumber && input.item.tmdbId && (seasonTotal == null || airedEpisodes == null)) {
+
+  const progressStaleMs = 6 * 60 * 60 * 1000;
+  const isScheduleStale =
+    !input.item.updatedAt || Date.now() - input.item.updatedAt.getTime() > progressStaleMs;
+  const releaseAheadOfStoredAired =
+    epInfo.end != null && airedEpisodes != null && epInfo.end > airedEpisodes;
+
+  if (
+    sendTelegram &&
+    seasonNumber &&
+    input.item.tmdbId &&
+    (seasonTotal == null || airedEpisodes == null || isScheduleStale || releaseAheadOfStoredAired)
+  ) {
     const { getShowEpisodeProgress } = await import('@/lib/integrations/tmdb/client');
     const progress = await getShowEpisodeProgress(input.item.tmdbId, seasonNumber).catch(() => null);
     if (progress?.season === seasonNumber) {
       seasonTotal = progress.totalEpisodes ?? seasonTotal;
       airedEpisodes = progress.airedEpisodes ?? airedEpisodes;
+      // Сохраняем актуальный прогресс сезона обратно в torrent_watchlist
+      if (
+        progress.airedEpisodes !== input.item.airedEpisodes ||
+        progress.totalEpisodes !== input.item.seasonEpisodeCount ||
+        progress.season !== input.item.airedSeason
+      ) {
+        void db
+          .update(torrentWatchlist)
+          .set({
+            airedSeason: progress.season,
+            airedEpisodes: progress.airedEpisodes ?? input.item.airedEpisodes,
+            seasonEpisodeCount: progress.totalEpisodes ?? input.item.seasonEpisodeCount,
+            updatedAt: new Date(),
+          })
+          .where(eq(torrentWatchlist.id, input.item.id))
+          .catch(() => undefined);
+      }
     }
   }
 
@@ -426,15 +458,16 @@ export function shouldAdoptExistingRelease(input: {
   return input.huntingMode && input.sameContent && input.notificationCount === 0;
 }
 
-async function persistHuntingPin(
+async function persistPinnedReleaseState(
   item: WatchlistRow,
   release: ProwlarrRelease,
   infoHash: string,
   title: string
 ) {
   const identity = computeReleaseIdentity(release);
+  const existingAliases = Array.from(pinnedIdentities(item));
   const aliases = Array.from(
-    new Set([infoHash.toLowerCase(), ...identity.aliases].filter(Boolean))
+    new Set([infoHash.toLowerCase(), ...identity.aliases, ...existingAliases].filter(Boolean))
   );
   await db
     .update(torrentWatchlist)
@@ -445,6 +478,42 @@ async function persistHuntingPin(
       updatedAt: new Date(),
     })
     .where(eq(torrentWatchlist.id, item.id));
+}
+
+async function findExistingRelease(
+  imdbId: string,
+  infoHash: string,
+  candidateAliases: string[],
+  pinnedAliases: Set<string>,
+  isPinnedMatch: boolean
+) {
+  const [byExactHash] = await db
+    .select()
+    .from(torrentReleases)
+    .where(and(eq(torrentReleases.imdbId, imdbId), eq(torrentReleases.infoHash, infoHash)))
+    .limit(1);
+  if (byExactHash) return byExactHash;
+
+  // При обновлении раздачи на трекере (добавлены серии) btih меняется,
+  // но trackerIdentity / закреплённые алиасы остаются прежними — ищем по ним.
+  const lookupKeys = Array.from(
+    new Set(
+      [
+        infoHash.toLowerCase(),
+        ...candidateAliases.map((a) => a.toLowerCase()),
+        ...(isPinnedMatch ? Array.from(pinnedAliases) : []),
+      ].filter(Boolean)
+    )
+  );
+  if (!lookupKeys.length) return undefined;
+
+  const [byAlias] = await db
+    .select()
+    .from(torrentReleases)
+    .where(and(eq(torrentReleases.imdbId, imdbId), inArray(torrentReleases.infoHash, lookupKeys)))
+    .orderBy(desc(sql`COALESCE(${torrentReleases.lastUpdate}, ${torrentReleases.createdAt})`))
+    .limit(1);
+  return byAlias;
 }
 
 async function notifyMonitorError(item: WatchlistRow) {
@@ -493,28 +562,37 @@ async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<
     const episode = extractEpisodeInfo(title);
     const publishedAt = release.publishDate ? new Date(release.publishDate) : null;
 
-    const [existing] = await db
-      .select()
-      .from(torrentReleases)
-      .where(and(eq(torrentReleases.imdbId, item.imdbId), eq(torrentReleases.infoHash, infoHash)))
-      .limit(1);
+    const identity = computeReleaseIdentity(release);
+    const isPinnedMatch = pinned.size > 0 && releaseMatchesPinned(release, pinned);
+    const existing = await findExistingRelease(
+      item.imdbId,
+      infoHash,
+      identity.aliases,
+      pinned,
+      isPinnedMatch
+    );
 
     let changeType: TelegramTorrentEventType | null = null;
+    let persistedReleaseId: number | null = existing?.id ?? null;
 
     if (!existing) {
-      await db.insert(torrentReleases).values({
-        imdbId: item.imdbId,
-        title,
-        infoHash,
-        quality,
-        size: size ?? undefined,
-        seeders: seeders ?? undefined,
-        tracker,
-        publishedAt: publishedAt && !Number.isNaN(publishedAt.getTime()) ? publishedAt : undefined,
-        contentHash,
-        currentEpisode: episode?.current,
-        totalEpisodes: episode?.total ?? item.seasonEpisodeCount ?? undefined,
-      });
+      const [inserted] = await db
+        .insert(torrentReleases)
+        .values({
+          imdbId: item.imdbId,
+          title,
+          infoHash,
+          quality,
+          size: size ?? undefined,
+          seeders: seeders ?? undefined,
+          tracker,
+          publishedAt: publishedAt && !Number.isNaN(publishedAt.getTime()) ? publishedAt : undefined,
+          contentHash,
+          currentEpisode: episode?.current,
+          totalEpisodes: episode?.total ?? item.seasonEpisodeCount ?? undefined,
+        })
+        .returning({ id: torrentReleases.id });
+      persistedReleaseId = inserted?.id ?? null;
       changeType = classifyRelease(title);
     } else {
       const sameContent =
@@ -546,7 +624,7 @@ async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<
               })
               .where(eq(torrentReleases.id, existing.id));
             notified += 1;
-            await persistHuntingPin(item, release, infoHash, title);
+            await persistPinnedReleaseState(item, release, infoHash, title);
           }
         }
         continue;
@@ -554,6 +632,7 @@ async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<
       await db
         .update(torrentReleases)
         .set({
+          infoHash,
           title,
           quality,
           size: size ?? existing.size,
@@ -562,7 +641,7 @@ async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<
           lastUpdate: new Date(),
           contentHash,
           currentEpisode: episode?.current ?? existing.currentEpisode,
-          totalEpisodes: episode?.total ?? existing.totalEpisodes,
+          totalEpisodes: episode?.total ?? item.seasonEpisodeCount ?? existing.totalEpisodes,
         })
         .where(eq(torrentReleases.id, existing.id));
       changeType = classifyRelease(title, existing.title, existing.currentEpisode);
@@ -580,16 +659,18 @@ async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<
     });
 
     if (delivered) {
-      await db
-        .update(torrentReleases)
-        .set({
-          notificationCount: sql`${torrentReleases.notificationCount} + 1`,
-          lastNotifiedAt: new Date(),
-        })
-        .where(and(eq(torrentReleases.imdbId, item.imdbId), eq(torrentReleases.infoHash, infoHash)));
+      if (persistedReleaseId != null) {
+        await db
+          .update(torrentReleases)
+          .set({
+            notificationCount: sql`${torrentReleases.notificationCount} + 1`,
+            lastNotifiedAt: new Date(),
+          })
+          .where(eq(torrentReleases.id, persistedReleaseId));
+      }
       notified += 1;
-      if (huntingMode && notified === 1) {
-        await persistHuntingPin(item, release, infoHash, title);
+      if ((huntingMode && notified === 1) || isPinnedMatch) {
+        await persistPinnedReleaseState(item, release, infoHash, title);
       }
     }
   }
@@ -858,11 +939,93 @@ export class TorrentWatcherService {
       }
     }
 
+    const manualReleaseObj: ProwlarrRelease = {
+      title,
+      magnetUrl: magnetUrl || undefined,
+      downloadUrl: downloadUrl || undefined,
+      link: infoUrl || undefined,
+      indexer: input.tracker || undefined,
+      size: size ?? undefined,
+      seeders: seeders ?? undefined,
+    };
+
     const telegramOk = await notifyChannels({
-      userId, item: { ...item, telegramChatId: finalChatId },
-      release: { magnetUrl: magnetUrl || undefined, downloadUrl: downloadUrl || undefined, link: infoUrl || undefined },
-      releaseTitle: title, quality, size, seeders, changeType: classifyRelease(title), manual: true,
+      userId,
+      item: { ...item, telegramChatId: finalChatId },
+      release: manualReleaseObj,
+      releaseTitle: title,
+      quality,
+      size,
+      seeders,
+      changeType: classifyRelease(title),
+      manual: true,
     });
+
+    // Синхронизируем отправленный вручную релиз в torrent_releases и pinnedReleaseTitle
+    try {
+      const manualInfoHash =
+        extractInfoHashFromMagnet(magnetUrl) || input.releaseKey.trim().toLowerCase();
+      if (manualInfoHash) {
+        const pinned = pinnedIdentities(item);
+        const isPinned =
+          pinned.size > 0 &&
+          Array.from(wanted).some((key) => pinned.has(key));
+        const existing = await findExistingRelease(
+          item.imdbId,
+          manualInfoHash,
+          Array.from(wanted),
+          pinned,
+          isPinned
+        );
+        const { contentHash } = buildReleaseContentHash(size, title);
+        const episode = extractEpisodeInfo(title);
+        const now = new Date();
+        if (existing) {
+          await db
+            .update(torrentReleases)
+            .set({
+              infoHash: manualInfoHash,
+              title,
+              quality: quality ?? existing.quality,
+              size: size ?? existing.size,
+              seeders: seeders ?? existing.seeders,
+              tracker: input.tracker ?? existing.tracker,
+              lastUpdate: now,
+              contentHash,
+              currentEpisode: episode?.current ?? existing.currentEpisode,
+              totalEpisodes: episode?.total ?? item.seasonEpisodeCount ?? existing.totalEpisodes,
+              ...(telegramOk
+                ? {
+                    notificationCount: sql`${torrentReleases.notificationCount} + 1`,
+                    lastNotifiedAt: now,
+                  }
+                : {}),
+            })
+            .where(eq(torrentReleases.id, existing.id));
+        } else {
+          await db.insert(torrentReleases).values({
+            imdbId: item.imdbId,
+            title,
+            infoHash: manualInfoHash,
+            quality,
+            size: size ?? undefined,
+            seeders: seeders ?? undefined,
+            tracker: input.tracker ?? null,
+            contentHash,
+            currentEpisode: episode?.current,
+            totalEpisodes: episode?.total ?? item.seasonEpisodeCount ?? undefined,
+            lastUpdate: now,
+            notificationCount: telegramOk ? 1 : 0,
+            lastNotifiedAt: telegramOk ? now : null,
+          });
+        }
+        if (isPinned) {
+          await persistPinnedReleaseState(item, manualReleaseObj, manualInfoHash, title);
+        }
+      }
+    } catch (err) {
+      log.warn({ err, itemId }, 'Manual notify: failed to sync release state to DB');
+    }
 
     return { ok: telegramOk, telegramOk };
   }
