@@ -193,9 +193,11 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
                 <>
                   <div className="flex items-center justify-between text-xs font-bold text-foreground">
                     <span>
-                      {episodeProgress.season != null ? `S${episodeProgress.season} · ` : ''}
+                      {episodeProgress.season != null
+                        ? `${locale === 'ru' ? 'Сезон' : 'Season'} ${episodeProgress.season} · `
+                        : ''}
                       {episodeProgress.total != null
-                        ? `${episodeProgress.aired} / ${episodeProgress.total}`
+                        ? `${episodeProgress.aired}/${episodeProgress.total}`
                         : `${episodeProgress.aired}`}
                     </span>
                     <SourceChip
@@ -259,7 +261,7 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
           </>
         }
         corner={
-          item.rating != null ? (
+          item.rating != null && item.rating > 0 ? (
             <span className="inline-flex min-h-7 items-center gap-1 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/85 px-2 py-1 text-xs font-extrabold text-amber-300 backdrop-blur-md">
               <Star className="h-3 w-3 fill-current" aria-hidden />
               {item.rating.toFixed(1)}
@@ -283,12 +285,14 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
       >
         {episodeProgress ? (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span>
-                {episodeProgress.season != null ? `S${episodeProgress.season} · ` : ''}
+            <div className="flex items-center justify-between gap-2 text-xs font-bold">
+              <span className="shrink-0">
+                {episodeProgress.season != null
+                  ? `${locale === 'ru' ? 'Сезон' : 'Season'} ${episodeProgress.season} · `
+                  : ''}
                 {episodeProgress.total != null
-                  ? `${episodeProgress.aired} / ${episodeProgress.total}`
-                  : `${episodeProgress.aired} ${locale === 'ru' ? 'эп.' : 'ep.'}`}
+                  ? `${episodeProgress.aired}/${episodeProgress.total}`
+                  : `${episodeProgress.aired} ${locale === 'ru' ? 'сер.' : 'ep.'}`}
               </span>
               {scheduleLabel ? (
                 <span className="truncate text-[11px] font-semibold text-muted-foreground">

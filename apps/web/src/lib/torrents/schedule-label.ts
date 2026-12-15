@@ -7,13 +7,18 @@ type TorrentScheduleTranslator = (
   values?: Record<string, string | number>
 ) => string;
 
+function cleanDateLabel(date: string | null): string | null {
+  if (!date) return null;
+  return date.replace(/\s*г\.$/, '');
+}
+
 export function getTorrentScheduleLine(
   item: TorrentWatchlistItem,
   locale: string,
   t: TorrentScheduleTranslator
 ): string | null {
   if (item.type === 'movie' && item.digitalReleaseDate) {
-    const date = formatReleaseDateLabel(item.digitalReleaseDate, locale);
+    const date = cleanDateLabel(formatReleaseDateLabel(item.digitalReleaseDate, locale));
     return date ? t('card.digitalRelease', { date }) : null;
   }
 
@@ -23,7 +28,7 @@ export function getTorrentScheduleLine(
     item.nextEpisodeSeason != null &&
     item.nextEpisodeNumber != null
   ) {
-    const date = formatReleaseDateLabel(item.nextEpisodeDate, locale);
+    const date = cleanDateLabel(formatReleaseDateLabel(item.nextEpisodeDate, locale));
     if (!date) {
       return null;
     }
@@ -49,8 +54,9 @@ export function getTorrentScheduleDetail(
   titleKey: 'detail.digitalRelease' | 'detail.seasonPremiere' | 'detail.nextEpisode';
   line: string | null;
 } | null {
+  const ru = locale === 'ru';
   if (item.type === 'movie' && item.digitalReleaseDate) {
-    const date = formatReleaseDateLabel(item.digitalReleaseDate, locale);
+    const date = cleanDateLabel(formatReleaseDateLabel(item.digitalReleaseDate, locale));
     return date ? { titleKey: 'detail.digitalRelease', line: date } : null;
   }
 
@@ -60,7 +66,7 @@ export function getTorrentScheduleDetail(
     item.nextEpisodeSeason != null &&
     item.nextEpisodeNumber != null
   ) {
-    const date = formatReleaseDateLabel(item.nextEpisodeDate, locale);
+    const date = cleanDateLabel(formatReleaseDateLabel(item.nextEpisodeDate, locale));
     if (!date) {
       return null;
     }
@@ -68,13 +74,17 @@ export function getTorrentScheduleDetail(
     if (isSeasonPremiere(item.nextEpisodeNumber)) {
       return {
         titleKey: 'detail.seasonPremiere',
-        line: `S${item.nextEpisodeSeason} · ${date}`,
+        line: ru
+          ? `Сезон ${item.nextEpisodeSeason} · ${date}`
+          : `Season ${item.nextEpisodeSeason} · ${date}`,
       };
     }
 
     return {
       titleKey: 'detail.nextEpisode',
-      line: `S${item.nextEpisodeSeason} · E${item.nextEpisodeNumber} · ${date}`,
+      line: ru
+        ? `Сезон ${item.nextEpisodeSeason}, серия ${item.nextEpisodeNumber} · ${date}`
+        : `Season ${item.nextEpisodeSeason}, Episode ${item.nextEpisodeNumber} · ${date}`,
     };
   }
 

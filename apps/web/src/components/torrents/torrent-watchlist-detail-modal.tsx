@@ -184,7 +184,7 @@ export function TorrentWatchlistDetailModal({
         posterUrl={item.posterUrl}
         backdropUrl={cleanBackdrop}
         kind={item.type === 'movie' ? 'movie' : 'show'}
-        rating={item.rating != null ? item.rating.toFixed(1) : null}
+        rating={item.rating != null && item.rating > 0 ? item.rating.toFixed(1) : null}
         badges={[
           typeLabel(item.type, t),
           item.enabled ? t('card.active') : t('card.paused'),
@@ -364,7 +364,11 @@ export function TorrentWatchlistDetailModal({
                   <div>
                     <dt className="text-muted-foreground">{locale === 'ru' ? 'Сезон' : 'Season'}</dt>
                     <dd className="mt-0.5 font-bold text-foreground">
-                      {item.targetSeason ?? (locale === 'ru' ? 'Все' : 'All')}
+                      {item.targetSeason != null
+                        ? `${locale === 'ru' ? 'Сезон' : 'Season'} ${item.targetSeason}`
+                        : locale === 'ru'
+                          ? 'Все'
+                          : 'All'}
                     </dd>
                   </div>
                 ) : null}

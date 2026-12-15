@@ -167,7 +167,7 @@ export function MediaCard({
 
       <div className="media-body flex min-w-0 flex-1 flex-col gap-3 p-3.5 sm:p-4">
         {metaLine ? (
-          <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs font-semibold text-muted-foreground">
+          <div className="flex min-w-0 flex-nowrap items-center justify-between gap-2 text-xs font-semibold text-muted-foreground">
             {metaLine}
           </div>
         ) : null}

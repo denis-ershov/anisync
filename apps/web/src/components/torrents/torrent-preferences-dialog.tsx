@@ -338,12 +338,13 @@ export function TorrentPreferencesDialog({
             type="button"
             variant="secondary"
             size="sm"
-            className="h-9 min-w-0 flex-1 gap-1.5 px-2.5 text-xs font-bold"
+            className="h-9 w-9 shrink-0 px-0 text-xs font-bold sm:w-auto sm:min-w-0 sm:flex-1 sm:gap-1.5 sm:px-2.5"
+            title={t('action')}
             aria-label={t('action')}
             onClick={(e) => e.stopPropagation()}
           >
             <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span className="truncate">{t('action')}</span>
+            <span className="hidden truncate sm:inline">{t('action')}</span>
           </Button>
         )}
       </DialogTrigger>
