@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
+import { formatPreferredAudio } from '@/lib/torrents/audio-label';
 import { getTorrentEpisodeProgress } from '@/lib/torrents/episode-progress';
 import {
   useDeleteTorrentWatchlistItem,
@@ -356,7 +357,7 @@ export function TorrentWatchlistDetailModal({
                 <div>
                   <dt className="text-muted-foreground">{locale === 'ru' ? 'Озвучка' : 'Audio'}</dt>
                   <dd className="mt-0.5 font-bold text-foreground">
-                    {item.preferredAudio || '—'}
+                    {formatPreferredAudio(item.preferredAudio, locale) || '—'}
                   </dd>
                 </div>
                 {item.type === 'tv' ? (

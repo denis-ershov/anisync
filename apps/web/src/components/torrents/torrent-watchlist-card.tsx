@@ -27,6 +27,7 @@ import { useUndoToast } from '@/hooks/use-undo-toast';
 import { fetchTorrentWatchlist, toggleTorrentWatchlistItem } from '@/lib/torrents/api';
 import { useInvalidateTorrentWatchlist } from '@/lib/torrents/hooks';
 import { useToast } from '@/hooks/use-toast';
+import { formatPreferredAudio } from '@/lib/torrents/audio-label';
 import { getTorrentEpisodeProgress } from '@/lib/torrents/episode-progress';
 import {
   useDeleteTorrentWatchlistItem,
@@ -103,7 +104,7 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
 
   const techBadges = [
     item.preferredQuality || '1080p',
-    item.preferredAudio,
+    formatPreferredAudio(item.preferredAudio, locale),
     item.releasesCount > 0
       ? `${item.releasesCount} ${locale === 'ru' ? 'рел.' : 'rel.'}`
       : null,
