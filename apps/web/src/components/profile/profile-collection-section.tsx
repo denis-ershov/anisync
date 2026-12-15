@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Snowflake, Star } from 'lucide-react';
 import { useLocale } from 'next-intl';
@@ -28,6 +29,8 @@ import {
   getNextAnimeSeason,
 } from '@/lib/anime-seasons';
 import { mapLibraryResponseToAnimeList } from '@/lib/anime-api-mapper';
+import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import { parseEnumParam } from '@/lib/ui/url-query';
 import type { Anime } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -56,11 +59,25 @@ function ProfileCollection() {
   const { openDetail } = useReleasesModule();
   const locale = useLocale();
   const isRu = locale === 'ru';
+  const searchParams = useSearchParams();
   const releases = useReleaseWatchlist(isRu ? 'ru' : 'en', isClientFeatureEnabled('releases'));
   const update = useUpdateReleaseWatchlistItem();
-  const [filter, setFilter] = useState<CollectionFilter>('all');
-  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
+  const [filter, setFilter] = useState<CollectionFilter>(() =>
+    parseEnumParam(
+      searchParams.get('filter'),
+      ['all', 'watching', 'planned', 'completed', 'on_hold', 'dropped'] as const,
+      'all',
+    ),
+  );
+  const [viewMode, setViewMode] = useState<CatalogViewMode>(() =>
+    parseEnumParam(searchParams.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
+  );
   const [selectedAnime, setSelectedAnime] = useState<Anime | null>(null);
+
+  useSyncUrlQuery(
+    { filter, view: viewMode },
+    { filter: 'all', view: 'frames' },
+  );
 
   const animeQuery = useQuery<Anime[]>({
     queryKey: ['profile', 'collection'],

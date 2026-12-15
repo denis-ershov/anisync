@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15 · feat/url-query-state-readme · URL query-параметры для фильтров/поиска/пагинации и обновление README
+
+- Добавлена синхронизация поиска, фильтров, сортировки, вида карточек и пагинации с query-параметрами URL (`useSyncUrlQuery`, `url-query.ts`) на страницах `/releases/discover`, `/releases/watchlist`, `/torrents`, `/seasons` и `/profile`. Дефолтные значения удаляются из URL для чистоты ссылок, при этом посторонние параметры сохраняются.
+- Актуализирован `README.md` под текущую архитектуру и возможности AniSync (единая дизайн-система, cookie-based i18n, сезонный каталог, трекер сериалов, нативные Telegram Bot API 10.5 Rich Messages, выборочное обновление метаданных).
+- Добавлены юнит-тесты `apps/web/tests/url-query.test.ts`. Миграций БД и breaking changes нет.
+
 ## 2026-12-15 · feat/torrents-titles-field · Отдельное поле обновления названий и отключение TG-уведомлений об ошибках
 
 - Отключена отправка уведомлений в Telegram при сбоях мониторинга (`MonitorUnavailable` теперь только логируется в `torrent-watcher-service.ts`).

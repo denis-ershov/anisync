@@ -42,6 +42,8 @@ import {
   type SeasonalAnimeItem,
 } from '@/lib/anime-seasons';
 import type { IntegrationServiceName } from '@/lib/integrations/provider-types';
+import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import { buildSyncedQueryString, parseBoolParam, parseEnumParam } from '@/lib/ui/url-query';
 import { cn } from '@/lib/utils';
 
 type SeasonCatalogResponse = {
@@ -86,19 +88,50 @@ export function SeasonalCatalogView() {
   const selected = useMemo(() => parseAnimeSeasonParams(params.get('season'), params.get('year'), nextSeason), [params, nextSeason]);
   const setSelected = (ref: AnimeSeasonRef) => {
     if (ref.year < 1980 || ref.year > 2035) return;
-    router.push(`/seasons?season=${ref.season}&year=${ref.year}`, { scroll: false });
+    const qs = buildSyncedQueryString(params.toString(), {
+      season: ref.season,
+      year: ref.year,
+    });
+    router.push(`/seasons?${qs}`, { scroll: false });
   };
   const [data, setData] = useState<SeasonCatalogResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
-  const [filtersVisible, setFiltersVisible] = useState(false);
-  const [hideDropped, setHideDropped] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>(() =>
+    parseEnumParam(
+      params.get('filter'),
+      ['all', 'watching', 'on_hold', 'planned', 'sequels'] as const,
+      'all',
+    ),
+  );
+  const [filtersVisible, setFiltersVisible] = useState(() =>
+    Boolean(params.get('filter') || params.get('hideDropped') === '1'),
+  );
+  const [hideDropped, setHideDropped] = useState(() =>
+    parseBoolParam(params.get('hideDropped'), false),
+  );
+  const [searchQuery, setSearchQuery] = useState(() => params.get('q') ?? '');
   const [addingId, setAddingId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
+  const [viewMode, setViewMode] = useState<CatalogViewMode>(() =>
+    parseEnumParam(params.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
+  );
   const [detailItem, setDetailItem] = useState<SeasonalAnimeItem | null>(null);
+
+  useSyncUrlQuery(
+    {
+      q: searchQuery.trim(),
+      filter: quickFilter,
+      hideDropped,
+      view: viewMode,
+    },
+    {
+      q: '',
+      filter: 'all',
+      hideDropped: false,
+      view: 'frames',
+    },
+  );
 
   const detailBackdrop = useCleanBackdrop({
     enabled: Boolean(detailItem),

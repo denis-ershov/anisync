@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Loader2, Plus, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
@@ -32,6 +33,12 @@ import {
   DEFAULT_CATALOG_PAGE_SIZE,
   type CatalogPageSize,
 } from '@/lib/ui/catalog-pagination';
+import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import {
+  parseEnumParam,
+  parsePageSizeParam,
+  parsePositiveIntParam,
+} from '@/lib/ui/url-query';
 import { cn } from '@/lib/utils';
 
 export function TorrentsWatchlistView() {
@@ -40,13 +47,21 @@ export function TorrentsWatchlistView() {
   const { user } = useAuth();
   const { toast } = useToast();
 
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<CatalogPageSize>(DEFAULT_CATALOG_PAGE_SIZE);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
-  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
-  const [searchQuery, setSearchQuery] = useState('');
+  const searchParams = useSearchParams();
+  const [page, setPage] = useState(() => parsePositiveIntParam(searchParams.get('page'), 1));
+  const [pageSize, setPageSize] = useState<CatalogPageSize>(() =>
+    parsePageSizeParam(searchParams.get('size'), DEFAULT_CATALOG_PAGE_SIZE),
+  );
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused'>(() =>
+    parseEnumParam(searchParams.get('status'), ['all', 'active', 'paused'] as const, 'all'),
+  );
+  const [viewMode, setViewMode] = useState<CatalogViewMode>(() =>
+    parseEnumParam(searchParams.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
+  );
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
   const [addOpen, setAddOpen] = useState(false);
   const [fieldsOpen, setFieldsOpen] = useState(false);
+  const didMountRef = useRef(false);
 
   const { data: items = [], isLoading, error, refetch } = useTorrentWatchlist();
   const refreshAllMutation = useRefreshAllTorrentWatchlist();
@@ -88,8 +103,35 @@ export function TorrentsWatchlistView() {
     [filteredItems, page, pageSize],
   );
 
-  useEffect(() => setPage(1), [pageSize, filteredItems.length]);
-  useEffect(() => setPage((value) => Math.min(value, totalPages)), [totalPages]);
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
+    setPage(1);
+  }, [pageSize, statusFilter, searchQuery]);
+  useEffect(() => {
+    if (!isLoading) {
+      setPage((value) => Math.min(value, totalPages));
+    }
+  }, [isLoading, totalPages]);
+
+  useSyncUrlQuery(
+    {
+      q: searchQuery.trim(),
+      status: statusFilter,
+      page,
+      size: pageSize,
+      view: viewMode,
+    },
+    {
+      q: '',
+      status: 'all',
+      page: 1,
+      size: DEFAULT_CATALOG_PAGE_SIZE,
+      view: 'frames',
+    },
+  );
 
   const handlePageSizeChange = (nextSize: CatalogPageSize) => {
     setPageSize(nextSize);

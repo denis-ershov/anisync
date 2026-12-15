@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
@@ -32,6 +33,12 @@ import {
   DEFAULT_CATALOG_PAGE_SIZE,
   type CatalogPageSize,
 } from '@/lib/ui/catalog-pagination';
+import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import {
+  parseEnumParam,
+  parsePageSizeParam,
+  parsePositiveIntParam,
+} from '@/lib/ui/url-query';
 import { cn } from '@/lib/utils';
 
 type StatusFilter = 'all' | ReleaseWatchlistStatus;
@@ -45,14 +52,34 @@ export function ReleasesWatchlistView() {
   const lang = isRu ? 'ru' : 'en';
   const { openDetail } = useReleasesModule();
 
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [genre, setGenre] = useState('all');
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
-  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
-  const [sort, setSort] = useState<SortMode>('releaseDate');
-  const [query, setQuery] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<CatalogPageSize>(DEFAULT_CATALOG_PAGE_SIZE);
+  const searchParams = useSearchParams();
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() =>
+    parseEnumParam(
+      searchParams.get('status'),
+      ['all', 'watching', 'plan', 'watched', 'dropped'] as const,
+      'all',
+    ),
+  );
+  const [genre, setGenre] = useState(() => searchParams.get('genre') || 'all');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>(() =>
+    parseEnumParam(searchParams.get('type'), ['all', 'movie', 'show'] as const, 'all'),
+  );
+  const [viewMode, setViewMode] = useState<CatalogViewMode>(() =>
+    parseEnumParam(searchParams.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
+  );
+  const [sort, setSort] = useState<SortMode>(() =>
+    parseEnumParam(
+      searchParams.get('sort'),
+      ['title', 'releaseDate', 'popularity', 'rating'] as const,
+      'releaseDate',
+    ),
+  );
+  const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
+  const [page, setPage] = useState(() => parsePositiveIntParam(searchParams.get('page'), 1));
+  const [pageSize, setPageSize] = useState<CatalogPageSize>(() =>
+    parsePageSizeParam(searchParams.get('size'), DEFAULT_CATALOG_PAGE_SIZE),
+  );
+  const didMountRef = useRef(false);
 
   const {
     data: items = [],
@@ -104,8 +131,41 @@ export function ReleasesWatchlistView() {
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const pageItems = filteredItems.slice((page - 1) * pageSize, page * pageSize);
 
-  useEffect(() => setPage(1), [statusFilter, genre, typeFilter, sort, pageSize, query]);
-  useEffect(() => setPage((value) => Math.min(value, totalPages)), [totalPages]);
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
+    setPage(1);
+  }, [statusFilter, genre, typeFilter, sort, pageSize, query]);
+  useEffect(() => {
+    if (!loading) {
+      setPage((value) => Math.min(value, totalPages));
+    }
+  }, [loading, totalPages]);
+
+  useSyncUrlQuery(
+    {
+      q: query.trim(),
+      status: statusFilter,
+      type: typeFilter,
+      genre,
+      sort,
+      page,
+      size: pageSize,
+      view: viewMode,
+    },
+    {
+      q: '',
+      status: 'all',
+      type: 'all',
+      genre: 'all',
+      sort: 'releaseDate',
+      page: 1,
+      size: DEFAULT_CATALOG_PAGE_SIZE,
+      view: 'frames',
+    },
+  );
 
   const handleStatusChange = async (
     catalogItem: ReleaseCatalogItem,

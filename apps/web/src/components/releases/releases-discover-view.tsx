@@ -43,6 +43,12 @@ import {
   DEFAULT_CATALOG_PAGE_SIZE,
   type CatalogPageSize,
 } from '@/lib/ui/catalog-pagination';
+import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import {
+  parseEnumParam,
+  parsePageSizeParam,
+  parsePositiveIntParam,
+} from '@/lib/ui/url-query';
 import { cn } from '@/lib/utils';
 
 type CatalogType = 'all' | 'movie' | 'show';
@@ -123,21 +129,44 @@ export function ReleasesDiscoverView() {
   const [query, setQuery] = useState(initialQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery.trim());
   const opened = useRef<string | null>(null);
+  const prevUrlQueryRef = useRef(initialQuery);
   useEffect(() => {
-    setQuery(initialQuery);
-    setDebouncedQuery(initialQuery.trim());
-    opened.current = null;
-  }, [initialQuery, params]);
-  const [type, setType] = useState<CatalogType>('all');
-  const [sort, setSort] = useState<CatalogSort>('popularity');
-  const [genreId, setGenreId] = useState<string>('all');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<CatalogPageSize>(DEFAULT_CATALOG_PAGE_SIZE);
+    if (prevUrlQueryRef.current !== initialQuery) {
+      prevUrlQueryRef.current = initialQuery;
+      setQuery(initialQuery);
+      setDebouncedQuery(initialQuery.trim());
+      opened.current = null;
+    }
+  }, [initialQuery]);
+  const [type, setType] = useState<CatalogType>(() =>
+    parseEnumParam(params.get('type'), ['all', 'movie', 'show'] as const, 'all'),
+  );
+  const [sort, setSort] = useState<CatalogSort>(() =>
+    parseEnumParam(
+      params.get('sort'),
+      ['popularity', 'releaseDate', 'rating', 'title'] as const,
+      'popularity',
+    ),
+  );
+  const [genreId, setGenreId] = useState<string>(() => params.get('genre') || 'all');
+  const [page, setPage] = useState(() => parsePositiveIntParam(params.get('page'), 1));
+  const [pageSize, setPageSize] = useState<CatalogPageSize>(() =>
+    parsePageSizeParam(params.get('size'), DEFAULT_CATALOG_PAGE_SIZE),
+  );
   const [actionError, setActionError] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
+  const [viewMode, setViewMode] = useState<CatalogViewMode>(() =>
+    parseEnumParam(params.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
+  );
+
+  const filtersMountedRef = useRef(false);
+  const queryMountedRef = useRef(false);
 
   useEffect(() => {
+    if (!queryMountedRef.current) {
+      queryMountedRef.current = true;
+      return;
+    }
     const timer = setTimeout(() => {
       setDebouncedQuery(query.trim());
       setPage(1);
@@ -146,8 +175,33 @@ export function ReleasesDiscoverView() {
   }, [query]);
 
   useEffect(() => {
+    if (!filtersMountedRef.current) {
+      filtersMountedRef.current = true;
+      return;
+    }
     setPage(1);
   }, [type, sort, genreId, pageSize, lang]);
+
+  useSyncUrlQuery(
+    {
+      q: debouncedQuery,
+      type,
+      sort,
+      genre: genreId,
+      page,
+      size: pageSize,
+      view: viewMode,
+    },
+    {
+      q: '',
+      type: 'all',
+      sort: 'popularity',
+      genre: 'all',
+      page: 1,
+      size: DEFAULT_CATALOG_PAGE_SIZE,
+      view: 'frames',
+    },
+  );
 
   const catalogParams = useMemo(
     () => ({
