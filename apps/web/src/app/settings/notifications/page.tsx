@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 
+import { TelegramPreview } from '@/components/telegram-preview';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -32,6 +33,7 @@ export default function NotificationsSettingsPage() {
     telegramShowMedia: true,
     telegramShowDescription: true,
   });
+  const [savedChat, setSavedChat] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -43,6 +45,7 @@ export default function NotificationsSettingsPage() {
       }
       const data = await response.json();
       const np = data.settings?.notificationPreferences ?? {};
+      setSavedChat(np.telegram ? np.telegramChatId?.trim() || '' : '');
       setPrefs({
         inApp: np.inApp ?? true,
         telegram: np.telegram ?? false,
@@ -99,6 +102,7 @@ export default function NotificationsSettingsPage() {
 
       const result = await response.json();
       const np = result.settings?.notificationPreferences ?? {};
+      setSavedChat(np.telegram ? np.telegramChatId?.trim() || '' : '');
       setPrefs({
         inApp: np.inApp ?? true,
         telegram: np.telegram ?? false,
@@ -145,7 +149,7 @@ export default function NotificationsSettingsPage() {
           <CardTitle>{t('channelsTitle')}</CardTitle>
           <CardDescription>{t('channelsDescription')}</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-6">
+        <CardContent className="space-y-6 px-3 sm:px-6">
           <div className="flex min-h-11 items-center justify-between gap-4">
             <div className="space-y-0.5">
               <Label htmlFor="in-app">{t('inApp')}</Label>
@@ -196,7 +200,7 @@ export default function NotificationsSettingsPage() {
               </div>
             ))}
           </fieldset>
-          <div className="space-y-4 rounded-[var(--radius-panel)] border border-border bg-muted/30 p-4">
+          <div className="space-y-4 rounded-[var(--radius-panel)] border border-border bg-muted/30 p-2 sm:p-4">
             <div className="space-y-2">
               <Label htmlFor="telegram-style">
                 {locale === 'ru' ? 'Оформление сообщений Telegram (Rich Messages)' : 'Telegram message layout (Rich Messages)'}
@@ -210,7 +214,7 @@ export default function NotificationsSettingsPage() {
                   }))
                 }
               >
-                <SelectTrigger id="telegram-style" className="min-h-11">
+                <SelectTrigger id="telegram-style" className="h-auto min-h-11 min-w-0 text-left [&>span]:whitespace-normal">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -233,7 +237,8 @@ export default function NotificationsSettingsPage() {
               </Label>
               <Switch
                 id="telegram-show-media"
-                checked={prefs.telegramShowMedia !== false}
+                disabled={prefs.telegramStyle === 'compact'}
+                checked={prefs.telegramStyle !== 'compact' && prefs.telegramShowMedia !== false}
                 onCheckedChange={(checked) =>
                   setPrefs((prev) => ({ ...prev, telegramShowMedia: checked }))
                 }
@@ -252,6 +257,7 @@ export default function NotificationsSettingsPage() {
                 }
               />
             </div>
+            <TelegramPreview prefs={prefs} canSend={Boolean(prefs.telegram && savedChat && savedChat === prefs.telegramChatId?.trim())} />
           </div>
 
           <Button

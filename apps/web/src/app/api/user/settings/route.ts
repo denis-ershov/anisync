@@ -35,6 +35,14 @@ export async function PUT(request: NextRequest) {
 
     const body: UpdateUserSettingsData = await request.json();
     const prefs = body?.notificationPreferences;
+    if (prefs && (typeof prefs !== 'object' || Array.isArray(prefs) ||
+        (prefs.telegramChatId != null && typeof prefs.telegramChatId !== 'string') ||
+        (prefs.telegramStyle !== undefined && !['standard', 'premium', 'compact'].includes(prefs.telegramStyle)) ||
+        [prefs.telegram, prefs.telegramShowMedia, prefs.telegramShowDescription].some(
+          value => value !== undefined && typeof value !== 'boolean'
+        ))) {
+      return NextResponse.json({ error: 'Invalid Telegram settings' }, { status: 400 });
+    }
     if (prefs && (['anime', 'releases', 'torrents'] as const)
       .some(key => prefs[key] !== undefined && typeof prefs[key] !== 'boolean')) {
       return NextResponse.json({ error: 'Invalid notification preference' }, { status: 400 });

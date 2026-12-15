@@ -4,7 +4,6 @@ import { db, torrentNotificationLog, torrentReleases, torrentWatchlist, userSett
 import { ProwlarrClient } from '@/lib/integrations/prowlarr/client';
 import {
   sendTelegramRichMessage,
-  type TorrentNotificationLinks,
 } from '@/lib/integrations/telegram/bot';
 import {
   buildTorrentRichMessagePayload,
@@ -13,6 +12,9 @@ import {
   type TelegramTorrentEventType,
 } from '@/lib/integrations/telegram/rich-message';
 import { resolveCleanBackdropByTitle } from '@/lib/integrations/tmdb/backdrops';
+import { checkRateLimit } from '@/lib/api/rate-limit';
+import { isIndexerDownload } from '@/lib/integrations/telegram/download-token';
+import { classifyRelease } from '@/lib/integrations/telegram/episode';
 import { env } from '@/lib/config';
 import { createLogger } from '@/lib/observability/logger';
 import { NotificationHubService } from '@/lib/services/notification-hub-service';
@@ -104,6 +106,8 @@ async function resolveShowSearchYear(
   }
 }
 
+class MonitorUnavailable extends Error {}
+
 async function searchForItem(
   client: ProwlarrClient,
   item: WatchlistRow,
@@ -134,13 +138,15 @@ async function searchForItem(
 
   log.info({ itemId: item.id, queries, searchYear }, '[search] Text queries to run');
 
+  let failedQueries = 0;
   const merged = new Map<string, ProwlarrRelease>();
   for (const query of queries) {
     let found: ProwlarrRelease[] = [];
     try {
       found = await client.searchByQuery(query, { categories });
-    } catch (error) {
-      log.warn({ err: error, query }, 'Query search failed');
+    } catch {
+      failedQueries++;
+      log.warn('Не удалось получить результаты поиска');
       continue;
     }
     for (const release of found) {
@@ -156,6 +162,9 @@ async function searchForItem(
     }
   }
 
+  if (!options?.skipPreferencesFilter && failedQueries > 0 && failedQueries === queries.length) {
+    throw new MonitorUnavailable();
+  }
   let results = Array.from(merged.values());
 
   log.info(
@@ -285,7 +294,7 @@ async function notifyChannels(input: {
   quality: string | null;
   size: number | null;
   seeders: number | null;
-  changeType: 'new' | 'update' | 'new_episode';
+  changeType: TelegramTorrentEventType;
   /** Для ручной отправки: не писать in-app, если Telegram не сконфигурирован — всё равно логируем. */
   manual?: boolean;
 }) {
@@ -293,8 +302,9 @@ async function notifyChannels(input: {
     .from(userSettings).where(eq(userSettings.userId, input.userId)).limit(1);
   if (!input.manual && settings?.prefs.torrents === false) return false;
   const links = resolveReleaseLinks(input.release);
+  if (links.downloadUrl && !isIndexerDownload(links.downloadUrl)) links.downloadUrl = null;
   let plot = input.item.plot;
-  if (!plot && input.item.imdbId) {
+  if (input.changeType !== 'error' && !plot && settings?.prefs.telegramShowDescription !== false && input.item.imdbId) {
     try {
       const { findContentByImdb } = await import('@/lib/integrations/tmdb/client');
       const meta = await findContentByImdb(input.item.imdbId).catch(() => null);
@@ -316,7 +326,7 @@ async function notifyChannels(input: {
     prefs?.telegramStyle === 'compact' || prefs?.telegramStyle === 'premium'
       ? prefs.telegramStyle
       : 'standard';
-  const showMedia = prefs?.telegramShowMedia !== false;
+  const showMedia = prefs?.telegramShowMedia !== false && telegramStyle !== 'compact' && input.changeType !== 'error';
   const showDescription = prefs?.telegramShowDescription !== false;
 
   const backdropUrl = showMedia
@@ -337,15 +347,12 @@ async function notifyChannels(input: {
     rating: input.item.rating,
     plot,
     quality: input.quality,
-    audioSummary: input.item.preferredAudio,
+    seasonTotal: extractSeasonFromTitle(input.releaseTitle) === (input.item.targetSeason ?? input.item.airedSeason)
+      ? input.item.seasonEpisodeCount : null,
     sizeBytes: input.size,
     backdropUrl,
     posterUrl: input.item.posterUrl,
-    changeType: (input.changeType === 'new_episode'
-      ? 'new_episode'
-      : input.changeType === 'update'
-        ? 'update'
-        : 'new') as TelegramTorrentEventType,
+    changeType: input.changeType,
     style: telegramStyle,
     showMedia,
     showDescription,
@@ -357,12 +364,12 @@ async function notifyChannels(input: {
   const text = formatStyledTorrentFallbackHtml(richInput);
 
   const telegramOk =
-    prefs?.telegram !== false &&
+    (input.manual || prefs?.telegram !== false) &&
     (await sendTelegramRichMessage({
       payload,
       fallbackText: text,
       fallbackPhotoUrl: showMedia ? backdropUrl || input.item.posterUrl : null,
-      chatId: input.item.telegramChatId,
+      chatId: input.item.telegramChatId || prefs?.telegramChatId,
     }));
 
   await db.insert(torrentNotificationLog).values({
@@ -425,6 +432,15 @@ async function persistHuntingPin(
     .where(eq(torrentWatchlist.id, item.id));
 }
 
+async function notifyMonitorError(item: WatchlistRow) {
+  // При общем сбое индексатора достаточно одного сообщения пользователю за час.
+  if (!(await checkRateLimit('torrent-outage-' + item.userId, 1, 3600)).allowed) return;
+  await notifyChannels({
+    userId: item.userId, item, release: {}, changeType: 'error',
+    releaseTitle: 'Не удалось проверить раздачи', quality: null, size: null, seeders: null,
+  });
+}
+
 async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<number> {
   let releases = await searchForItem(client, item);
   const maxNotify = item.maxReleasesCount && item.maxReleasesCount > 0 ? item.maxReleasesCount : 1;
@@ -468,7 +484,7 @@ async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<
       .where(and(eq(torrentReleases.imdbId, item.imdbId), eq(torrentReleases.infoHash, infoHash)))
       .limit(1);
 
-    let changeType: 'new' | 'update' | 'new_episode' | null = null;
+    let changeType: TelegramTorrentEventType | null = null;
 
     if (!existing) {
       await db.insert(torrentReleases).values({
@@ -484,7 +500,7 @@ async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<
         currentEpisode: episode?.current,
         totalEpisodes: episode?.total ?? item.seasonEpisodeCount ?? undefined,
       });
-      changeType = episode?.current ? 'new_episode' : 'new';
+      changeType = classifyRelease(title);
     } else {
       const sameContent =
         existing.contentHash === contentHash || existing.contentHash === legacyHash;
@@ -504,7 +520,7 @@ async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<
             quality,
             size,
             seeders,
-            changeType: episode?.current ? 'new_episode' : 'new',
+            changeType: classifyRelease(title),
           });
           if (delivered) {
             await db
@@ -534,10 +550,7 @@ async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<
           totalEpisodes: episode?.total ?? existing.totalEpisodes,
         })
         .where(eq(torrentReleases.id, existing.id));
-      changeType =
-        episode?.current && episode.current !== existing.currentEpisode
-          ? 'new_episode'
-          : 'update';
+      changeType = classifyRelease(title, existing.title, existing.currentEpisode);
     }
 
     const delivered = await notifyChannels({
@@ -795,10 +808,10 @@ export class TorrentWatcherService {
       );
 
       if (matched) {
-        if (!magnetUrl && matched.infoHash) {
+        if (!magnetUrl && /^(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(matched.infoHash)) {
           magnetUrl = `magnet:?xt=urn:btih:${matched.infoHash}`;
         }
-        title = title || matched.title || input.releaseKey;
+        title = input.title?.trim() || matched.title || input.releaseKey;
         quality = quality ?? matched.quality;
         size = size ?? matched.size;
         seeders = seeders ?? matched.seeders;
@@ -830,104 +843,10 @@ export class TorrentWatcherService {
       }
     }
 
-    const links: TorrentNotificationLinks = {
-      magnet: magnetUrl,
-      downloadUrl,
-      infoUrl,
-    };
-
-    let plot = item.plot;
-    if (!plot && item.imdbId) {
-      try {
-        const { findContentByImdb } = await import('@/lib/integrations/tmdb/client');
-        const meta = await findContentByImdb(item.imdbId).catch(() => null);
-        if (meta?.plot) {
-          plot = meta.plot;
-          void db
-            .update(torrentWatchlist)
-            .set({ plot: meta.plot })
-            .where(eq(torrentWatchlist.id, item.id))
-            .catch(() => undefined);
-        }
-      } catch {
-        // noop
-      }
-    }
-
-    const [userPrefsRow] = await db
-      .select({ prefs: userSettings.notificationPreferences })
-      .from(userSettings)
-      .where(eq(userSettings.userId, userId))
-      .limit(1);
-    const prefs = userPrefsRow?.prefs;
-    const telegramStyle: TelegramRichStyle =
-      prefs?.telegramStyle === 'compact' || prefs?.telegramStyle === 'premium'
-        ? prefs.telegramStyle
-        : 'standard';
-    const showMedia = prefs?.telegramShowMedia !== false;
-    const showDescription = prefs?.telegramShowDescription !== false;
-
-    const backdropUrl = showMedia
-      ? await resolveCleanBackdropByTitle(item.originalTitle || item.title || item.imdbId, {
-          altTitles: item.title ? [item.title] : [],
-          mediaType: item.type === 'movie' ? 'movie' : 'tv',
-          year: item.year ? Number.parseInt(String(item.year), 10) : null,
-        }).catch(() => null)
-      : null;
-
-    const richInput = {
-      title: item.title || item.imdbId,
-      originalTitle: item.originalTitle,
-      releaseTitle: title,
-      imdbId: item.imdbId,
-      year: item.year,
-      genre: item.genre,
-      rating: item.rating,
-      plot,
-      quality,
-      audioSummary: item.preferredAudio,
-      sizeBytes: size,
-      backdropUrl,
-      posterUrl: item.posterUrl,
-      changeType: 'new' as TelegramTorrentEventType,
-      style: telegramStyle,
-      showMedia,
-      showDescription,
-      appBaseUrl: env.APP_BASE_URL || env.NEXT_PUBLIC_BASE_URL || null,
-      links,
-    };
-
-    const payload = buildTorrentRichMessagePayload(richInput);
-    const text = formatStyledTorrentFallbackHtml(richInput);
-
-    const telegramOk = await sendTelegramRichMessage({
-      payload,
-      fallbackText: text,
-      fallbackPhotoUrl: showMedia ? backdropUrl || item.posterUrl : null,
-      chatId: finalChatId,
-    });
-
-    await db.insert(torrentNotificationLog).values({
-      userId,
-      imdbId: item.imdbId,
-      releaseTitle: title,
-      notificationText: text,
-      success: telegramOk,
-    });
-
-    await NotificationHubService.create({
-      userId,
-      type: 'system',
-      module: 'torrents',
-      channel: 'in_app',
-      title: `Torrent: ${item.title || item.imdbId}`,
-      message: title,
-      payload: {
-        imdbId: item.imdbId,
-        releaseTitle: title,
-        changeType: 'new',
-        manual: true,
-      },
+    const telegramOk = await notifyChannels({
+      userId, item: { ...item, telegramChatId: finalChatId },
+      release: { magnetUrl: magnetUrl || undefined, downloadUrl: downloadUrl || undefined, link: infoUrl || undefined },
+      releaseTitle: title, quality, size, seeders, changeType: classifyRelease(title), manual: true,
     });
 
     return { ok: telegramOk, telegramOk };
@@ -969,7 +888,10 @@ export class TorrentWatcherService {
       try {
         return await processItem(client, item);
       } catch (error) {
-        log.error({ err: error, imdbId: item.imdbId, id: item.id }, 'Failed to process watchlist item');
+        log.error({ id: item.id }, 'Не удалось обработать запись мониторинга');
+        if (error instanceof MonitorUnavailable) {
+          await notifyMonitorError(item).catch(() => log.warn('Ошибка доставки уведомления о сбое'));
+        }
         await db
           .update(torrentWatchlist)
           .set({ lastChecked: new Date(), updatedAt: new Date() })

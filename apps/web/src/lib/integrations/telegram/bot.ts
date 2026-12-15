@@ -54,71 +54,33 @@ export async function sendTelegramMessage(input: {
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(15_000),
       });
-      if (!response.ok) {
-        const errBody = await response.text().catch(() => '');
-        log.warn(
-          { method, status: response.status, body: errBody, targetChat },
-          'Telegram API returned error status'
-        );
-        return false;
-      }
-      return true;
-    } catch (err) {
-      log.warn({ method, err, targetChat }, 'Telegram API request network error');
-      return false;
-    }
-  }
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      if (input.photoUrl) {
-        if (visibleHtmlLength(input.text) <= TELEGRAM_CAPTION_LIMIT) {
-          const photoOk = await post('sendPhoto', {
-            chat_id: targetChat,
-            photo: input.photoUrl,
-            caption: input.text,
-            parse_mode: 'HTML',
-            ...(input.replyMarkup ? { reply_markup: input.replyMarkup } : {}),
-          });
-          if (photoOk) {
-            return true;
-          }
-        } else {
-          // Текст не влезает в caption: отправляем одно сообщение с картинкой в превью над текстом.
-          const previewOk = await post('sendMessage', {
-            chat_id: targetChat,
-            text: input.text,
-            parse_mode: 'HTML',
-            link_preview_options: {
-              url: input.photoUrl,
-              prefer_large_media: true,
-              show_above_text: true,
-            },
-            ...(input.replyMarkup ? { reply_markup: input.replyMarkup } : {}),
-          });
-          if (previewOk) {
-            return true;
-          }
-        }
-      }
-
-      const messageOk = await post('sendMessage', {
-        chat_id: targetChat,
-        text: input.text,
-        parse_mode: 'HTML',
-        disable_web_page_preview: true,
-        ...(input.replyMarkup ? { reply_markup: input.replyMarkup } : {}),
-      });
-      if (messageOk) {
-        return true;
-      }
+      const result = await response.json().catch(() => null);
+      if (response.ok && result?.ok === true) return 'sent';
+      log.warn({ method, status: response.status }, 'Telegram отклонил сообщение');
+      return response.status === 400 ? 'rejected' : 'failed';
     } catch {
-      // retry
+      log.warn({ method }, 'Ошибка соединения с Telegram');
+      return 'failed';
     }
-    await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
   }
 
-  return false;
+  const common = {
+    chat_id: targetChat,
+    parse_mode: 'HTML',
+    ...(input.replyMarkup ? { reply_markup: input.replyMarkup } : {}),
+  };
+  if (input.photoUrl) {
+    const result = visibleHtmlLength(input.text) <= TELEGRAM_CAPTION_LIMIT
+      ? await post('sendPhoto', { ...common, photo: input.photoUrl, caption: input.text })
+      : await post('sendMessage', {
+          ...common, text: input.text,
+          link_preview_options: { url: input.photoUrl, prefer_large_media: true, show_above_text: true },
+        });
+    if (result !== 'rejected') return result === 'sent';
+  }
+  return (await post('sendMessage', {
+    ...common, text: input.text, link_preview_options: { is_disabled: true },
+  })) === 'sent';
 }
 
 export type TorrentNotificationLinks = {
@@ -264,57 +226,43 @@ export async function sendTelegramRichMessage(input: {
   fallbackPhotoUrl?: string | null;
   chatId?: string | null;
 }): Promise<boolean> {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  const targetChat = (input.chatId || process.env.TELEGRAM_CHAT_ID || '').trim();
-  if (!token || !targetChat) {
-    return sendTelegramMessage({
-      text: input.fallbackText,
-      chatId: input.chatId,
-      photoUrl: input.fallbackPhotoUrl,
-    });
-  }
+  return (await deliverTelegramMessage(input)) !== 'failed';
+}
 
+export async function deliverTelegramMessage(
+  input: Parameters<typeof sendTelegramRichMessage>[0],
+): Promise<'rich' | 'html' | 'failed'> {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const chatId = (input.chatId || process.env.TELEGRAM_CHAT_ID || '').trim();
+  if (!token || !chatId) return 'failed';
   try {
     const response = await fetch(`https://api.telegram.org/bot${token}/sendRichMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: targetChat,
-        rich_message: input.payload.rich_message,
-        ...(input.payload.reply_markup ? { reply_markup: input.payload.reply_markup } : {}),
-      }),
+      body: JSON.stringify({ chat_id: chatId, ...input.payload }),
       signal: AbortSignal.timeout(15_000),
     });
-
-    if (response.ok) {
-      return true;
+    const data = await response.json().catch(() => null);
+    if (response.ok && data?.ok === true) {
+      log.info({ format: 'rich' }, 'Telegram принял сообщение');
+      return 'rich';
     }
-
-    const errBody = await response.text().catch(() => '');
-    log.warn(
-      { status: response.status, body: errBody, targetChat },
-      'Telegram sendRichMessage failed; falling back to legacy HTML message',
-    );
-  } catch (err) {
-    log.warn({ err, targetChat }, 'Telegram sendRichMessage network error; falling back to legacy HTML message');
+    const status = data?.error_code || response.status;
+    const fallback = status === 400 || status === 404;
+    log.warn({ status, fallback }, 'Telegram отклонил sendRichMessage');
+    if (!fallback) return 'failed';
+  } catch {
+    // При таймауте Telegram уже мог принять сообщение. Не дублируем его.
+    log.warn('Не удалось подтвердить доставку sendRichMessage');
+    return 'failed';
   }
 
-  const legacyReplyMarkup = input.payload.reply_markup
-    ? {
-        inline_keyboard: input.payload.reply_markup.inline_keyboard.map((row) =>
-          row.map((btn) => ({
-            text: btn.text,
-            ...(btn.url ? { url: btn.url } : {}),
-            ...(btn.callback_data ? { callback_data: btn.callback_data } : {}),
-          })),
-        ),
-      }
-    : undefined;
-
-  return sendTelegramMessage({
+  const sent = await sendTelegramMessage({
     text: input.fallbackText,
-    chatId: input.chatId,
-    photoUrl: input.fallbackPhotoUrl,
-    replyMarkup: legacyReplyMarkup,
+    chatId,
+    photoUrl: input.payload.rich_message.blocks.some(b => b.type === 'photo') ? input.fallbackPhotoUrl : null,
+    replyMarkup: input.payload.reply_markup,
   });
+  log.info({ format: 'html', sent }, 'Резервная доставка Telegram');
+  return sent ? 'html' : 'failed';
 }

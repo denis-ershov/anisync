@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-15 · fix/telegram-rich · Уведомления NightWatcher
+
+- Исправлены блоки Bot API, общий шаблон ручной и автоматической доставки, разбор серий и дорожек. Добавлены предупреждение о сбое поиска, предпросмотр пяти событий в трёх стилях и пробная отправка с указанием формата. Причина изменения — потеря содержания и оформления при отклонении Rich Message.
+- Новые ссылки загрузки зашифрованы. Ссылки со старой подписью для разрешённых адресов поддерживаются до истечения срока. Миграций нет. При откате web и worker на предыдущую сборку ссылки v2 перестанут открываться, поэтому следует сохранить обработчик v2 до истечения выданных ссылок.
+
+Изменённые файлы в `apps/web`
+
+- `src/lib/integrations/telegram/{bot,download-token,episode,layout,rich-message}.ts`, `src/lib/services/torrent-watcher-service.ts`, `src/lib/torrents/watcher/{filters,studios}.ts`
+- `src/app/api/torrents/dl/[token]/route.ts`, `src/app/api/user/settings/route.ts`, `src/app/api/user/telegram/test/route.ts`
+- `src/app/settings/notifications/page.tsx`, `src/components/telegram-preview.tsx`, `tests/telegram-rich-messages.test.ts`
+
+Обновлены `docs/API_ARCHITECTURE.md`, `docs/modules/TORRENTS_ARCHITECTURE.md` и `docs/CHANGELOG.md`.
+
 ## 2026-12-14 · fix/demo-parity · Перенос действий из демо и исправления интерфейса
 
 - Выбор из общего поиска открывает нужный тайтл. Неделя и профиль объединяют аниме и релизы. Карточки адаптируют действия к доступной ширине. Расписание получило фильтры и планы, сезоны учитывают URL и позволяют менять статус.
