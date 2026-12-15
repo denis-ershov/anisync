@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-15 · feat/telegram-native-rich · Нативные Telegram Bot API 10.5 Rich Messages (A/B/C + предпросмотр)
+
+- Полностью удалена генерация JPEG-карточек (`premium-card.ts`, `sharp`, шрифт `Manrope.ttf`, `attach://card` / multipart). Единственным изображением в сообщении остаётся оригинальный backdrop TMDB (или постер).
+- Внедрена модульная архитектура нативных Rich Messages: `types.ts`, `normalize.ts`, `blocks/{cover,heading,metadata,description,progress,specifications,audio-details,release-details,actions}.ts`, `templates/{cinematic,editorial,dense}.ts`, `layout.ts`, `rich-message.ts`, `prepare.ts`, `bot.ts`.
+- Поддержаны все 3 варианта оформления (A — Cinematic, B — Editorial, C — Dense с обратной совместимостью `premium`/`standard`/`compact`), 4 шкалы прогресса (`color`, `mono`, `line`, `numbers` + `auto`) и все 11 сценариев уведомлений.
+- В `/settings/notifications` и `TelegramPreview` добавлены настройки варианта и шкалы прогресса, сравнение всех 3 вариантов, выбор из 11 сценариев, переключение светлой/тёмной темы Telegram, узкий мобильный режим, просмотр/копирование точного JSON `sendRichMessage` и тестовая отправка.
+- Файлы в `apps/web`: `src/lib/integrations/telegram/**`, `src/lib/services/torrent-watcher-service.ts`, `src/lib/types.ts`, `src/app/api/user/settings/route.ts`, `src/app/api/user/telegram/test/route.ts`, `src/app/settings/notifications/page.tsx`, `src/components/telegram-preview.tsx`, `tests/telegram-rich-messages.test.ts`, а также `docs/API_ARCHITECTURE.md`, `docs/modules/TORRENTS_ARCHITECTURE.md`, `docs/CHANGELOG.md`.
+- Миграций БД и breaking changes нет (`notification_preferences` хранится в JSONB, legacy-значения стилей маппятся автоматически). Откат — предыдущий образ web и worker.
+
 ## 2026-12-15 · fix/telegram-rich · Уведомления NightWatcher
 
 - Исправлены блоки Bot API, общий шаблон ручной и автоматической доставки, разбор серий и дорожек. Добавлены предупреждение о сбое поиска, предпросмотр пяти событий в трёх стилях и пробная отправка с указанием формата. Причина изменения — потеря содержания и оформления при отклонении Rich Message.

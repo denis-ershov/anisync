@@ -1,3 +1,4 @@
+import { prepareMessage } from '@/lib/integrations/telegram/prepare';
 import { and, asc, eq, sql } from 'drizzle-orm';
 
 import { db, torrentNotificationLog, torrentReleases, torrentWatchlist, userSettings } from '@/lib/db';
@@ -6,15 +7,14 @@ import {
   sendTelegramRichMessage,
 } from '@/lib/integrations/telegram/bot';
 import {
-  buildTorrentRichMessagePayload,
-  formatStyledTorrentFallbackHtml,
-  type TelegramRichStyle,
+  normalizeProgressScale,
+  normalizeTelegramStyle,
   type TelegramTorrentEventType,
-} from '@/lib/integrations/telegram/rich-message';
+} from '@/lib/integrations/telegram/layout';
 import { resolveCleanBackdropByTitle } from '@/lib/integrations/tmdb/backdrops';
 import { checkRateLimit } from '@/lib/api/rate-limit';
 import { isIndexerDownload } from '@/lib/integrations/telegram/download-token';
-import { classifyRelease } from '@/lib/integrations/telegram/episode';
+import { classifyRelease, episodeInfo } from '@/lib/integrations/telegram/episode';
 import { env } from '@/lib/config';
 import { createLogger } from '@/lib/observability/logger';
 import { NotificationHubService } from '@/lib/services/notification-hub-service';
@@ -322,11 +322,10 @@ async function notifyChannels(input: {
   }
 
   const prefs = settings?.prefs;
-  const telegramStyle: TelegramRichStyle =
-    prefs?.telegramStyle === 'compact' || prefs?.telegramStyle === 'premium'
-      ? prefs.telegramStyle
-      : 'standard';
-  const showMedia = prefs?.telegramShowMedia !== false && telegramStyle !== 'compact' && input.changeType !== 'error';
+  const telegramStyle = normalizeTelegramStyle(prefs?.telegramStyle);
+  const telegramProgressScale = normalizeProgressScale(prefs?.telegramProgressScale);
+  const sendTelegram = input.manual || prefs?.telegram !== false;
+  const showMedia = sendTelegram && prefs?.telegramShowMedia !== false && input.changeType !== 'error';
   const showDescription = prefs?.telegramShowDescription !== false;
 
   const backdropUrl = showMedia
@@ -336,6 +335,20 @@ async function notifyChannels(input: {
         year: input.item.year ? Number.parseInt(String(input.item.year), 10) : null,
       }).catch(() => null)
     : null;
+
+  const seasonNumber = input.item.type === 'movie' || input.changeType === 'error' ? null
+    : episodeInfo(input.releaseTitle).season ?? input.item.targetSeason ?? input.item.airedSeason;
+  const matches = seasonNumber != null && seasonNumber === input.item.airedSeason;
+  let seasonTotal = matches ? input.item.seasonEpisodeCount : null;
+  let airedEpisodes = matches ? input.item.airedEpisodes : null;
+  if (sendTelegram && seasonNumber && input.item.tmdbId && (seasonTotal == null || airedEpisodes == null)) {
+    const { getShowEpisodeProgress } = await import('@/lib/integrations/tmdb/client');
+    const progress = await getShowEpisodeProgress(input.item.tmdbId, seasonNumber).catch(() => null);
+    if (progress?.season === seasonNumber) {
+      seasonTotal = progress.totalEpisodes ?? seasonTotal;
+      airedEpisodes = progress.airedEpisodes ?? airedEpisodes;
+    }
+  }
 
   const richInput = {
     title: input.item.title || input.item.imdbId,
@@ -347,28 +360,30 @@ async function notifyChannels(input: {
     rating: input.item.rating,
     plot,
     quality: input.quality,
-    seasonTotal: extractSeasonFromTitle(input.releaseTitle) === (input.item.targetSeason ?? input.item.airedSeason)
-      ? input.item.seasonEpisodeCount : null,
+    itemType: input.item.type,
+    indexer: input.release.indexer ?? null,
+    seeders: input.seeders,
+    seasonNumber,
+    seasonTotal,
+    airedEpisodes,
     sizeBytes: input.size,
     backdropUrl,
     posterUrl: input.item.posterUrl,
     changeType: input.changeType,
     style: telegramStyle,
+    progressScale: telegramProgressScale,
     showMedia,
     showDescription,
     appBaseUrl: env.APP_BASE_URL || env.NEXT_PUBLIC_BASE_URL || null,
     links,
   };
 
-  const payload = buildTorrentRichMessagePayload(richInput);
-  const text = formatStyledTorrentFallbackHtml(richInput);
+  const delivery = await prepareMessage(richInput);
 
   const telegramOk =
-    (input.manual || prefs?.telegram !== false) &&
+    sendTelegram &&
     (await sendTelegramRichMessage({
-      payload,
-      fallbackText: text,
-      fallbackPhotoUrl: showMedia ? backdropUrl || input.item.posterUrl : null,
+      ...delivery,
       chatId: input.item.telegramChatId || prefs?.telegramChatId,
     }));
 
@@ -376,7 +391,7 @@ async function notifyChannels(input: {
     userId: input.userId,
     imdbId: input.item.imdbId,
     releaseTitle: input.releaseTitle,
-    notificationText: text,
+    notificationText: delivery.fallbackText,
     success: telegramOk,
   });
 

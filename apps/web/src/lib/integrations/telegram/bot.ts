@@ -70,17 +70,27 @@ export async function sendTelegramMessage(input: {
     ...(input.replyMarkup ? { reply_markup: input.replyMarkup } : {}),
   };
   if (input.photoUrl) {
-    const result = visibleHtmlLength(input.text) <= TELEGRAM_CAPTION_LIMIT
-      ? await post('sendPhoto', { ...common, photo: input.photoUrl, caption: input.text })
-      : await post('sendMessage', {
-          ...common, text: input.text,
-          link_preview_options: { url: input.photoUrl, prefer_large_media: true, show_above_text: true },
-        });
+    const result =
+      visibleHtmlLength(input.text) <= TELEGRAM_CAPTION_LIMIT
+        ? await post('sendPhoto', { ...common, photo: input.photoUrl, caption: input.text })
+        : await post('sendMessage', {
+            ...common,
+            text: input.text,
+            link_preview_options: {
+              url: input.photoUrl,
+              prefer_large_media: true,
+              show_above_text: true,
+            },
+          });
     if (result !== 'rejected') return result === 'sent';
   }
-  return (await post('sendMessage', {
-    ...common, text: input.text, link_preview_options: { is_disabled: true },
-  })) === 'sent';
+  return (
+    (await post('sendMessage', {
+      ...common,
+      text: input.text,
+      link_preview_options: { is_disabled: true },
+    })) === 'sent'
+  );
 }
 
 export type TorrentNotificationLinks = {
@@ -179,8 +189,8 @@ export function formatTorrentNotification(input: {
     }
   }
 
-  let magnet = input.links?.magnet?.trim() || null;
-  let downloadUrl = input.links?.downloadUrl?.trim() || null;
+  const magnet = input.links?.magnet?.trim() || null;
+  const downloadUrl = input.links?.downloadUrl?.trim() || null;
   let directDownloadUrl = input.links?.directDownloadUrl?.trim() || null;
   let infoUrl = input.links?.infoUrl?.trim() || null;
 
@@ -216,7 +226,7 @@ export function formatTorrentNotification(input: {
 }
 
 /**
- * Отправляет структурированное сообщение через Telegram Bot API 10.1 (`sendRichMessage`)
+ * Отправляет структурированное нативное сообщение через Telegram Bot API 10.5 (`sendRichMessage`)
  * с автоматическим fallback на `sendTelegramMessage` (`sendPhoto` / `sendMessage`),
  * если клиент/API отклоняет Rich Message.
  */
@@ -235,6 +245,7 @@ export async function deliverTelegramMessage(
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = (input.chatId || process.env.TELEGRAM_CHAT_ID || '').trim();
   if (!token || !chatId) return 'failed';
+
   try {
     const response = await fetch(`https://api.telegram.org/bot${token}/sendRichMessage`, {
       method: 'POST',
@@ -257,10 +268,11 @@ export async function deliverTelegramMessage(
     return 'failed';
   }
 
+  const hasPhotoBlock = input.payload.rich_message.blocks.some((b) => b.type === 'photo');
   const sent = await sendTelegramMessage({
     text: input.fallbackText,
     chatId,
-    photoUrl: input.payload.rich_message.blocks.some(b => b.type === 'photo') ? input.fallbackPhotoUrl : null,
+    photoUrl: hasPhotoBlock ? input.fallbackPhotoUrl : null,
     replyMarkup: input.payload.reply_markup,
   });
   log.info({ format: 'html', sent }, 'Резервная доставка Telegram');

@@ -35,9 +35,12 @@ export async function PUT(request: NextRequest) {
 
     const body: UpdateUserSettingsData = await request.json();
     const prefs = body?.notificationPreferences;
+    const validStyles = ['cinematic', 'editorial', 'dense', 'standard', 'premium', 'compact'];
+    const validScales = ['auto', 'color', 'mono', 'line', 'numbers'];
     if (prefs && (typeof prefs !== 'object' || Array.isArray(prefs) ||
         (prefs.telegramChatId != null && typeof prefs.telegramChatId !== 'string') ||
-        (prefs.telegramStyle !== undefined && !['standard', 'premium', 'compact'].includes(prefs.telegramStyle)) ||
+        (prefs.telegramStyle !== undefined && !validStyles.includes(prefs.telegramStyle)) ||
+        (prefs.telegramProgressScale !== undefined && !validScales.includes(prefs.telegramProgressScale)) ||
         [prefs.telegram, prefs.telegramShowMedia, prefs.telegramShowDescription].some(
           value => value !== undefined && typeof value !== 'boolean'
         ))) {

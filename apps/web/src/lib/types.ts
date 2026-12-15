@@ -36,7 +36,8 @@ export interface NotificationPreferences {
   telegram?: boolean;
   email?: boolean;
   telegramChatId?: string | null;
-  telegramStyle?: 'compact' | 'standard' | 'premium';
+  telegramStyle?: 'cinematic' | 'editorial' | 'dense' | 'compact' | 'standard' | 'premium';
+  telegramProgressScale?: 'auto' | 'color' | 'mono' | 'line' | 'numbers';
   telegramShowMedia?: boolean;
   telegramShowDescription?: boolean;
 }

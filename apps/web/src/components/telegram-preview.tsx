@@ -1,98 +1,630 @@
 'use client';
 
-import { useState } from 'react';
+import Image from 'next/image';
+import { Fragment, useState } from 'react';
 import { useLocale } from 'next-intl';
-import { Loader2, Send } from 'lucide-react';
-import { useCleanBackdrop } from '@/components/shared';
+import { Check, Code2, Copy, Loader2, Send, Smartphone, Sun, Moon } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
-import { messageLayout, sampleMessage, type TelegramTorrentEventType } from '@/lib/integrations/telegram/layout';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  TELEGRAM_SAMPLE_SCENARIOS,
+  getSampleScenario,
+} from '@/lib/integrations/telegram/scenarios';
+import {
+  normalizeProgressScale,
+  normalizeTelegramStyle,
+  resolveProgressScale,
+  type RichMessageBlock,
+  type RichText,
+  type TelegramCanonicalStyle,
+  type TelegramRichMessagePayload,
+  type TelegramSampleScenarioId,
+} from '@/lib/integrations/telegram/types';
 import type { NotificationPreferences } from '@/lib/types';
 
-const events = {
-  new_episode: ['Новые серии', 'New episodes'],
-  new: ['Новый релиз', 'New release'],
-  new_season: ['Новый сезон', 'New season'],
-  update: ['Обновление раздачи', 'Updated release'],
-  error: ['Ошибка мониторинга', 'Monitoring error'],
+type PreviewResponse = {
+  activeStyle: TelegramCanonicalStyle;
+  payload: TelegramRichMessagePayload;
+  variants: Record<TelegramCanonicalStyle, TelegramRichMessagePayload>;
 };
 
-export function TelegramPreview({ prefs, canSend }: { prefs: NotificationPreferences; canSend: boolean }) {
+const VARIANT_META: Record<
+  TelegramCanonicalStyle,
+  { code: 'A' | 'B' | 'C'; name: string; subRu: string; subEn: string }
+> = {
+  cinematic: {
+    code: 'A',
+    name: 'Cinematic',
+    subRu: 'Подпись под обложкой',
+    subEn: 'Caption under cover',
+  },
+  editorial: {
+    code: 'B',
+    name: 'Editorial',
+    subRu: 'Типографика и разделители',
+    subEn: 'Typography & dividers',
+  },
+  dense: {
+    code: 'C',
+    name: 'Dense',
+    subRu: 'Компактная сводка',
+    subEn: 'Compact summary',
+  },
+};
+
+function renderRichText(node: RichText, light: boolean): React.ReactNode {
+  if (Array.isArray(node)) {
+    return node.map((child, idx) => <Fragment key={idx}>{renderRichText(child, light)}</Fragment>);
+  }
+  if (typeof node === 'string') return node;
+  if (node.type === 'bold') {
+    return <strong className="font-semibold">{renderRichText(node.text, light)}</strong>;
+  }
+  if (node.type === 'italic') {
+    return <em className="italic">{renderRichText(node.text, light)}</em>;
+  }
+  if (node.type === 'url') {
+    return (
+      <a
+        href={node.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={
+          light
+            ? 'font-medium text-[#168acd] hover:underline'
+            : 'font-medium text-[#6ab3f3] hover:underline'
+        }
+      >
+        {renderRichText(node.text, light)}
+      </a>
+    );
+  }
+  return null;
+}
+
+function NativeBlockRenderer({
+  block,
+  isFirstPhoto,
+  light,
+}: {
+  block: RichMessageBlock;
+  isFirstPhoto: boolean;
+  light: boolean;
+}) {
+  const mutedClass = light ? 'text-[#6c7883]' : 'text-[#8ea1b2]';
+  const dividerClass = light ? 'bg-[#e3e8ee]' : 'bg-white/10';
+  const cellBg = light ? 'bg-[#f4f7fa]' : 'bg-[#1f2f3f]';
+  const borderClass = light ? 'border-[#dde4ec]' : 'border-white/10';
+
+  switch (block.type) {
+    case 'photo':
+      return (
+        <div className={isFirstPhoto ? '' : 'px-3 py-1'}>
+          <Image
+            unoptimized
+            src={block.photo.media}
+            width={1280}
+            height={720}
+            alt="Ноктюрн"
+            className={isFirstPhoto ? 'block h-auto w-full object-cover' : 'block h-auto w-full rounded-lg object-cover'}
+          />
+          {block.caption ? (
+            <p className={`px-3 pt-2 text-[11px] tracking-wide ${mutedClass}`}>
+              {renderRichText(block.caption.text, light)}
+            </p>
+          ) : null}
+        </div>
+      );
+    case 'heading':
+      return (
+        <h4
+          className={`px-3 pt-1.5 font-bold leading-snug ${
+            block.size > 1 ? 'text-[15px]' : 'text-[18px]'
+          }`}
+        >
+          {renderRichText(block.text, light)}
+        </h4>
+      );
+    case 'footer':
+      return (
+        <p className={`px-3 py-0.5 text-[12px] leading-[17px] ${mutedClass}`}>
+          {renderRichText(block.text, light)}
+        </p>
+      );
+    case 'paragraph':
+      return (
+        <p className="whitespace-pre-line px-3 py-1 text-[13px] leading-[19px]">
+          {renderRichText(block.text, light)}
+        </p>
+      );
+    case 'divider':
+      return <div className={`mx-3 my-1.5 h-px ${dividerClass}`} />;
+    case 'table': {
+      const headers = block.cells[0] ?? [];
+      const values = block.cells[1] ?? [];
+      const cols = Math.max(headers.length, 1);
+      return (
+        <div className="px-3 py-1">
+          <div
+            role="group"
+            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+            className={`grid overflow-hidden rounded-lg text-[12px] leading-[16px] ${
+              block.is_bordered
+                ? `border ${borderClass} divide-x ${borderClass}`
+                : block.is_striped
+                  ? `${cellBg} gap-px`
+                  : 'gap-1'
+            }`}
+          >
+            {headers.map((header, i) => {
+              const alignClass =
+                header.align === 'center'
+                  ? 'text-center'
+                  : header.align === 'right'
+                    ? 'text-right'
+                    : 'text-left';
+              const val = values[i];
+              return (
+                <div
+                  key={i}
+                  className={`min-w-0 px-2 py-1.5 ${alignClass} ${
+                    block.is_striped || !block.is_bordered ? cellBg : ''
+                  }`}
+                >
+                  <div className={`text-[11px] ${mutedClass}`}>
+                    {renderRichText(header.text, light)}
+                  </div>
+                  <div className="mt-0.5 truncate">
+                    {val ? renderRichText(val.text, light) : '—'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+    case 'details':
+      return (
+        <details className={`mx-3 my-1 border-t ${borderClass} pt-1`}>
+          <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 py-1 text-[13px] select-none [&::-webkit-details-marker]:hidden">
+            <span className={`text-[10px] ${mutedClass}`} aria-hidden>
+              ▸
+            </span>
+            <span>{renderRichText(block.summary, light)}</span>
+          </summary>
+          <div className="space-y-0.5 pb-1.5 pl-2">
+            {block.blocks.map((inner, idx) => (
+              <NativeBlockRenderer
+                key={idx}
+                block={inner}
+                isFirstPhoto={false}
+                light={light}
+              />
+            ))}
+          </div>
+        </details>
+      );
+    default:
+      return null;
+  }
+}
+
+export function TelegramPreview({
+  prefs,
+  canSend,
+  onSelectStyle,
+}: {
+  prefs: NotificationPreferences;
+  canSend: boolean;
+  onSelectStyle?: (style: TelegramCanonicalStyle) => void;
+}) {
   const ru = useLocale() === 'ru';
-  const [event, setEvent] = useState<TelegramTorrentEventType>('new_episode');
+  const [scenario, setScenario] = useState<TelegramSampleScenarioId>('new_episodes');
+  const [viewMode, setViewMode] = useState<'single' | 'all'>('single');
+  const [lightTheme, setLightTheme] = useState(false);
+  const [phoneWidth, setPhoneWidth] = useState(false);
+  const [inspectStyle, setInspectStyle] = useState<TelegramCanonicalStyle | null>(null);
+  const [copiedJson, setCopiedJson] = useState(false);
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState('');
-  const style = prefs.telegramStyle ?? 'standard';
-  const showMedia = prefs.telegramShowMedia !== false && style !== 'compact' && event !== 'error';
+
+  const activeStyle = normalizeTelegramStyle(prefs.telegramStyle);
+  const progressScale = normalizeProgressScale(prefs.telegramProgressScale);
+  const showMedia = prefs.telegramShowMedia !== false;
   const showDescription = prefs.telegramShowDescription !== false;
-  const image = useCleanBackdrop({ enabled: showMedia, mediaType: 'tv', title: 'Nocturne', altTitle: 'Ноктюрн', year: 2026 });
-  const { blocks, button } = messageLayout(sampleMessage(event, style, showMedia, showDescription, image));
+  const scenarioMeta = getSampleScenario(scenario);
+
+  const queryOptions = { scenario, style: activeStyle, progressScale, showMedia, showDescription };
+
+  const preview = useQuery<PreviewResponse>({
+    queryKey: ['telegram-preview-native', queryOptions],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({
+        scenario,
+        style: activeStyle,
+        progressScale,
+        showMedia: String(showMedia),
+        showDescription: String(showDescription),
+      });
+      const response = await fetch('/api/user/telegram/test?' + params, { signal });
+      if (!response.ok) throw new Error('Failed to load preview');
+      return response.json();
+    },
+    staleTime: 300_000,
+    retry: false,
+  });
 
   async function send() {
     setSending(true);
     setResult('');
     try {
       const response = await fetch('/api/user/telegram/test', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event, style, showMedia, showDescription }),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(queryOptions),
       });
-      if (response.status === 429) setResult(ru ? 'Повторите через минуту.' : 'Try again in a minute.');
-      else if (response.status === 409) setResult(ru ? 'Сначала сохраните настройки Telegram.' : 'Save your Telegram settings first.');
-      else if (response.status === 503) setResult(ru ? 'Бот не настроен.' : 'Bot not configured.');
-      else if (!response.ok) throw new Error();
-      else {
+      if (response.status === 429) {
+        setResult(ru ? 'Повторите через минуту.' : 'Try again in a minute.');
+      } else if (response.status === 409) {
+        setResult(ru ? 'Сначала сохраните настройки Telegram.' : 'Save your Telegram settings first.');
+      } else if (response.status === 503) {
+        setResult(ru ? 'Бот не настроен.' : 'Bot not configured.');
+      } else if (!response.ok) {
+        throw new Error();
+      } else {
         const { format } = await response.json();
         setResult((ru ? 'Отправлено · ' : 'Sent · ') + (format === 'rich' ? 'Rich Message' : 'HTML'));
       }
     } catch {
-      setResult(ru ? 'Доставка не подтверждена. Проверьте чат и доступ бота.' : 'Delivery unconfirmed. Check the chat and bot permissions.');
-    } finally { setSending(false); }
+      setResult(
+        ru
+          ? 'Доставка не подтверждена. Проверьте чат и доступ бота.'
+          : 'Delivery unconfirmed. Check the chat and bot permissions.',
+      );
+    } finally {
+      setSending(false);
+    }
   }
 
-  return <section className="min-w-0 space-y-3 border-t pt-4">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-bold">{ru ? 'Предпросмотр' : 'Preview'}</h3>
-      <select aria-label={ru ? 'Событие' : 'Event'} className="min-h-11 max-w-full rounded-md border bg-card px-2 text-sm"
-        value={event} onChange={e => { setEvent(e.target.value as TelegramTorrentEventType); setResult(''); }}>
-        {Object.entries(events).map(([key, labels]) => <option key={key} value={key}>{labels[ru ? 0 : 1]}</option>)}
-      </select>
-    </div>
-    <div className="rounded-lg bg-[#dce9e7] p-1.5 text-[#152435] sm:p-5 dark:bg-[#101b27] dark:text-[#eef5fa]">
-      <div lang="ru" className="mx-auto max-w-[430px] space-y-1 text-sm leading-5 [overflow-wrap:anywhere]">
-        <div className="space-y-2 overflow-hidden rounded-lg bg-white py-3 shadow-sm dark:bg-[#203347]">
-          {blocks.map((block, index) => {
-            switch (block.type) {
-              case 'photo': return <div key={index} className="aspect-video bg-cover bg-center" style={{ backgroundImage: 'url("' + block.photo.media + '")' }} />;
-              case 'heading': return <p key={index} className={'px-3 font-extrabold ' + (block.size === 1 ? 'text-2xl' : 'text-base')}>{block.text}</p>;
-              case 'paragraph':
-                if (typeof block.text !== 'string') return <p key={index} className="px-3">{block.text[0]}
-                  <a className="font-semibold text-sky-800 dark:text-sky-300" href={block.text[1].url} target="_blank" rel="noreferrer">{block.text[1].text}</a>
-                </p>;
-                return <p key={index} className={'whitespace-pre-line px-3 ' + (block.text.startsWith('🌙') ? 'text-xs font-bold text-sky-800 dark:text-sky-300' : '')}>{block.text}</p>;
-              case 'details': return <details key={index} className="mx-3 rounded-sm border-l-2 border-sky-500 bg-sky-500/10 px-2">
-                <summary className="min-h-11 cursor-pointer py-3 text-xs font-bold text-sky-800 dark:text-sky-200">{block.summary}</summary>
-                <p className="whitespace-pre-line pb-2 text-xs leading-5">{block.blocks[0].text}</p>
-              </details>;
-              case 'table': return <dl key={index} className="mx-3 grid grid-cols-3 gap-px rounded bg-sky-500/10 text-xs">
-                {block.cells[0].map((cell, i) => <div key={cell.text} className="min-w-0 p-1.5">
-                  <dt className="opacity-80">{cell.text}</dt><dd className="mt-1 font-bold">{block.cells[1][i].text}</dd>
-                </div>)}
-              </dl>;
-            }
+  const displayedStyles: TelegramCanonicalStyle[] =
+    viewMode === 'all' ? ['cinematic', 'editorial', 'dense'] : [activeStyle];
+
+  const resolvedScale = resolveProgressScale(progressScale, activeStyle);
+  const legendText = !scenarioMeta.isSeries
+    ? ''
+    : !scenarioMeta.seasonTotal
+      ? ru
+        ? 'Нет сведений о расписании. Прочерк означает, что значение неизвестно.'
+        : 'No schedule data. Dash means unknown.'
+      : scenarioMeta.seasonTotal > 12
+        ? ru
+          ? 'Для длинных сезонов (>12 серий) показаны точные числа без шкалы.'
+          : 'Long seasons (>12 episodes) show exact numbers without a bar.'
+        : resolvedScale === 'color'
+          ? ru
+            ? '🟦 В раздаче · 🟩 Вышло, но отсутствует в раздаче · ⬜ Ещё не вышло'
+            : '🟦 In release · 🟩 Aired, not in release · ⬜ Upcoming'
+          : resolvedScale === 'mono'
+            ? ru
+              ? '▰ В раздаче · ▱ Только в эфире · · Ещё не вышло'
+              : '▰ In release · ▱ Aired only · · Upcoming'
+            : resolvedScale === 'line'
+              ? ru
+                ? '━ В раздаче · ┄ Только в эфире · · Ещё не вышло'
+                : '━ In release · ┄ Aired only · · Upcoming'
+              : '';
+
+  const inspectPayload = inspectStyle ? preview.data?.variants[inspectStyle] : null;
+  const inspectJsonString = inspectPayload ? JSON.stringify(inspectPayload, null, 2) : '';
+
+  async function copyJson() {
+    if (!inspectJsonString) return;
+    await navigator.clipboard.writeText(inspectJsonString).catch(() => undefined);
+    setCopiedJson(true);
+    setTimeout(() => setCopiedJson(false), 1800);
+  }
+
+  return (
+    <section className="min-w-0 space-y-4 border-t border-border pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold">
+            {ru ? 'Нативный предпросмотр Telegram (Bot API 10.5)' : 'Native Telegram Preview (Bot API 10.5)'}
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            {ru
+              ? 'Рендерится напрямую из того же JSON sendRichMessage, который уходит в Telegram.'
+              : 'Rendered directly from the exact sendRichMessage JSON sent to Telegram.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-md border border-border bg-card p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('single')}
+              className={`min-h-8 rounded px-2.5 font-medium transition-colors ${
+                viewMode === 'single'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {ru ? 'Текущий' : 'Current'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('all')}
+              className={`min-h-8 rounded px-2.5 font-medium transition-colors ${
+                viewMode === 'all'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {ru ? 'Сравнить A / B / C' : 'Compare A / B / C'}
+            </button>
+          </div>
+
+          <Button
+            type="button"
+            size="sm"
+            variant={lightTheme ? 'default' : 'outline'}
+            className="min-h-9 gap-1.5"
+            onClick={() => setLightTheme((v) => !v)}
+            aria-pressed={lightTheme}
+          >
+            {lightTheme ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            {lightTheme ? (ru ? 'Светлая' : 'Light') : (ru ? 'Тёмная' : 'Dark')}
+          </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            variant={phoneWidth ? 'default' : 'outline'}
+            className="min-h-9 gap-1.5"
+            onClick={() => setPhoneWidth((v) => !v)}
+            aria-pressed={phoneWidth}
+          >
+            <Smartphone className="h-3.5 w-3.5" />
+            {ru ? 'Узкий чат' : 'Mobile'}
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="telegram-preview-scenario" className="text-xs font-medium text-muted-foreground">
+          {ru ? 'Сценарий:' : 'Scenario:'}
+        </label>
+        <select
+          id="telegram-preview-scenario"
+          className="min-h-10 max-w-full rounded-md border border-border bg-card px-2.5 text-sm"
+          value={scenario}
+          onChange={(e) => {
+            setScenario(e.target.value as TelegramSampleScenarioId);
+            setResult('');
+          }}
+        >
+          {TELEGRAM_SAMPLE_SCENARIOS.map((item) => (
+            <option key={item.id} value={item.id}>
+              {ru ? item.labelRu : item.labelEn}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {preview.isError ? (
+        <Button type="button" variant="outline" onClick={() => void preview.refetch()}>
+          {ru ? 'Повторить загрузку примера' : 'Retry preview'}
+        </Button>
+      ) : !preview.data ? (
+        <div className="h-72 animate-pulse rounded-lg bg-muted" aria-busy="true" />
+      ) : (
+        <div
+          className={`grid gap-4 ${
+            viewMode === 'all' ? 'grid-cols-1 xl:grid-cols-3' : 'grid-cols-1'
+          }`}
+        >
+          {displayedStyles.map((styleKey) => {
+            const meta = VARIANT_META[styleKey];
+            const payload = preview.data.variants[styleKey];
+            const isSelected = styleKey === activeStyle;
+            const blocks = payload.rich_message.blocks;
+            const keyboard = payload.reply_markup?.inline_keyboard ?? [];
+
+            return (
+              <article
+                key={styleKey}
+                className={`flex min-w-0 flex-col rounded-xl border p-3 transition-colors ${
+                  isSelected && viewMode === 'all'
+                    ? 'border-primary/70 bg-primary/5'
+                    : 'border-border bg-card/40'
+                }`}
+              >
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-sm font-semibold">
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-primary/15 text-xs font-bold text-primary">
+                        {meta.code}
+                      </span>
+                      <span>{meta.name}</span>
+                      {isSelected ? (
+                        <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                          {ru ? 'Выбран' : 'Active'}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {ru ? meta.subRu : meta.subEn}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {!isSelected && onSelectStyle ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-8 px-2 text-xs"
+                        onClick={() => onSelectStyle(styleKey)}
+                      >
+                        {ru ? 'Выбрать' : 'Use'}
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 gap-1 px-2 text-xs"
+                      onClick={() => setInspectStyle(styleKey)}
+                      aria-label={`JSON ${meta.code}`}
+                    >
+                      <Code2 className="h-3.5 w-3.5" />
+                      JSON
+                    </Button>
+                  </div>
+                </div>
+
+                <div
+                  className={`flex-1 rounded-xl p-2 sm:p-4 transition-colors ${
+                    lightTheme
+                      ? 'bg-[#dbe7f0] text-[#111827]'
+                      : 'bg-[#0e1621] text-[#eef5fa]'
+                  }`}
+                >
+                  <div
+                    lang="ru"
+                    className={`mx-auto space-y-1 [overflow-wrap:anywhere] ${
+                      phoneWidth ? 'max-w-[300px]' : 'max-w-[430px]'
+                    }`}
+                  >
+                    <div
+                      className={`overflow-hidden rounded-[14px] pb-2 shadow-sm ${
+                        lightTheme ? 'bg-white' : 'bg-[#182533]'
+                      }`}
+                    >
+                      <div
+                        className={`px-3 py-1.5 text-[13px] font-semibold ${
+                          lightTheme ? 'text-[#168acd]' : 'text-[#71a9f7]'
+                        }`}
+                      >
+                        NightWatcher
+                      </div>
+
+                      {blocks.map((block, index) => (
+                        <NativeBlockRenderer
+                          key={index}
+                          block={block}
+                          isFirstPhoto={index === 0 && block.type === 'photo'}
+                          light={lightTheme}
+                        />
+                      ))}
+
+                      <div
+                        className={`px-3 pt-1 text-right text-[11px] ${
+                          lightTheme ? 'text-[#8c9aa6]' : 'text-[#6c7f91]'
+                        }`}
+                      >
+                        11:24
+                      </div>
+                    </div>
+
+                    {keyboard.map((row, rowIdx) => (
+                      <div key={rowIdx} className="flex gap-1 text-center text-[13px] font-medium">
+                        {row.map((btn, btnIdx) => (
+                          <span
+                            key={btnIdx}
+                            className={`relative flex-1 truncate rounded-[10px] px-3 py-2 text-white ${
+                              btn.style === 'success'
+                                ? 'bg-[#348341]'
+                                : btn.style === 'danger'
+                                  ? 'bg-[#c0392b]'
+                                  : lightTheme
+                                    ? 'bg-[#5c7890]/85'
+                                    : 'bg-[#203042]'
+                            }`}
+                            title={btn.text}
+                          >
+                            {btn.text}
+                            <span className="absolute right-1.5 top-0.5 text-[10px] opacity-80" aria-hidden>
+                              ↗
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </article>
+            );
           })}
         </div>
-        <div className={'rounded-md p-3 text-center font-bold text-white ' + (event === 'error' ? 'bg-red-700' : 'bg-emerald-700')}>{button}</div>
-        {event !== 'error' && <div className="grid grid-cols-[2fr_1fr] gap-1 text-center text-xs font-semibold">
-          <span className="rounded-md bg-black/10 p-2 dark:bg-white/10">↗ Страница раздачи</span>
-          <span className="rounded-md bg-black/10 p-2 dark:bg-white/10">☆ IMDb</span>
-        </div>}
+      )}
+
+      {legendText ? (
+        <p className="text-xs text-muted-foreground">{legendText}</p>
+      ) : null}
+
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs text-muted-foreground">
+          {canSend
+            ? ru
+              ? `В сохранённый чат придёт вариант ${VARIANT_META[activeStyle].code} (${VARIANT_META[activeStyle].name}) для выбранного сценария.`
+              : `Sends variant ${VARIANT_META[activeStyle].code} (${VARIANT_META[activeStyle].name}) for the selected scenario to your saved chat.`
+            : ru
+              ? 'Для теста включите Telegram, укажите чат и сохраните настройки.'
+              : 'Enable Telegram, enter a chat and save settings to test.'}
+        </p>
+
+        <Button
+          type="button"
+          className="min-h-11 shrink-0 gap-2"
+          variant="outline"
+          disabled={!canSend || sending}
+          onClick={send}
+        >
+          {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          {ru ? 'Отправить тестовое сообщение' : 'Send test message'}
+        </Button>
       </div>
-    </div>
-    <p className="text-sm text-muted-foreground">{canSend
-      ? (ru ? 'В сохранённый чат придёт пример с текущим оформлением. Вместо скачивания откроется мониторинг.' : 'Send the current layout to your saved chat. The sample links to monitoring.')
-      : (ru ? 'Для теста включите Telegram, укажите чат и сохраните настройки.' : 'Enable Telegram, enter a chat and save settings to test.')}</p>
-    <Button type="button" className="h-auto min-h-11 w-full whitespace-normal sm:w-auto" variant="outline" disabled={!canSend || sending} onClick={send}>
-      {sending ? <Loader2 className="animate-spin" /> : <Send />}{ru ? 'Отправить тестовое сообщение' : 'Send test message'}
-    </Button>
-    <p role="status" className="text-sm">{result}</p>
-  </section>;
+
+      {result ? (
+        <p role="status" className="text-sm font-medium">
+          {result}
+        </p>
+      ) : null}
+
+      <Dialog open={Boolean(inspectStyle)} onOpenChange={(open) => !open && setInspectStyle(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {inspectStyle
+                ? `${VARIANT_META[inspectStyle].code} · ${VARIANT_META[inspectStyle].name} · sendRichMessage`
+                : 'sendRichMessage JSON'}
+            </DialogTitle>
+            <DialogDescription>
+              {ru
+                ? 'Точный payload Telegram Bot API 10.5 для отправки в канал или чат.'
+                : 'Exact Telegram Bot API 10.5 payload sent to the channel or chat.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end">
+            <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={copyJson}>
+              {copiedJson ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedJson ? (ru ? 'Скопировано' : 'Copied') : (ru ? 'Копировать JSON' : 'Copy JSON')}
+            </Button>
+          </div>
+          <pre className="max-h-[60vh] overflow-auto rounded-lg border border-border bg-muted/50 p-3 text-xs leading-relaxed">
+            {inspectJsonString}
+          </pre>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
 }
