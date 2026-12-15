@@ -270,7 +270,7 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
         }
         metaLine={
           <>
-            <span className="truncate">
+            <span className="min-w-0 flex-1 truncate">
               {[item.year, item.genre].filter(Boolean).join(' · ') ||
                 (kind === 'movie' ? t('type.movie') : t('type.tv'))}
             </span>

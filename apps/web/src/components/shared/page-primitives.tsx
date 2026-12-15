@@ -147,7 +147,7 @@ export function SourceChip({
       rel="noopener noreferrer"
       onClick={(e) => e.stopPropagation()}
       className={cn(
-        'inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-control)] px-2.5 text-xs font-bold transition-colors',
+        'inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius-control)] px-2.5 text-xs font-bold transition-colors',
         tone === 'imdb'
           ? 'bg-amber-400/15 text-amber-500 hover:bg-amber-400/25 dark:text-amber-300'
           : 'bg-[var(--iris)]/12 text-[var(--iris)] hover:bg-[var(--iris)]/22',
