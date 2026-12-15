@@ -54,26 +54,18 @@ export async function buildSample(
     appBaseUrl: base,
   });
 
+  if (forRealDelivery) {
+    // Используем валидную публичную ссылку вместо example.invalid, сохраняя 1-в-1 состав кнопок с предпросмотром.
+    const safeDemoUrl = new URL('/torrents', base).href;
+    sample.links = {
+      downloadUrl: safeDemoUrl,
+      infoUrl: safeDemoUrl,
+    };
+  }
+
   const delivery = await prepareMessage(sample);
 
   if (forRealDelivery) {
-    const def = getSampleScenario(options.scenario);
-    if (def.event !== 'error') {
-      const keyboard = delivery.payload.reply_markup?.inline_keyboard ?? [];
-      const monitoringBtn = {
-        text: 'Открыть мониторинг',
-        style: 'success' as const,
-        url: new URL('/torrents', base).href,
-      };
-      // Для реального тестового сообщения заменяем демо-ссылку скачивания на ссылку мониторинга,
-      // чтобы не вести на example.invalid.
-      const filtered = keyboard
-        .map((row) => row.filter((btn) => !btn.url?.includes('example.invalid')))
-        .filter((row) => row.length > 0);
-      delivery.payload.reply_markup = {
-        inline_keyboard: [[monitoringBtn], ...filtered],
-      };
-    }
     delivery.payload.rich_message.blocks.push(footer('Тестовое сообщение AniSync'));
     delivery.fallbackText += '\n\n<i>Тестовое сообщение AniSync</i>';
   }

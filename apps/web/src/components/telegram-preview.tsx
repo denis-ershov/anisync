@@ -100,7 +100,6 @@ function NativeBlockRenderer({
 }) {
   const mutedClass = light ? 'text-[#6c7883]' : 'text-[#8ea1b2]';
   const dividerClass = light ? 'bg-[#e3e8ee]' : 'bg-white/10';
-  const cellBg = light ? 'bg-[#f4f7fa]' : 'bg-[#1f2f3f]';
   const borderClass = light ? 'border-[#dde4ec]' : 'border-white/10';
 
   switch (block.type) {
@@ -150,57 +149,78 @@ function NativeBlockRenderer({
       const headers = block.cells[0] ?? [];
       const values = block.cells[1] ?? [];
       const cols = Math.max(headers.length, 1);
+      const headerRowBg = light ? 'bg-[#edf2f7]' : 'bg-[#213040]';
+      const valueRowBg = block.is_striped
+        ? light
+          ? 'bg-[#f8fafc]'
+          : 'bg-[#1c2a38]'
+        : 'bg-transparent';
       return (
-        <div className="px-3 py-1">
+        <div className="px-3 py-1.5">
           <div
             role="group"
-            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-            className={`grid overflow-hidden rounded-lg text-[12px] leading-[16px] ${
-              block.is_bordered
-                ? `border ${borderClass} divide-x ${borderClass}`
-                : block.is_striped
-                  ? `${cellBg} gap-px`
-                  : 'gap-1'
+            className={`overflow-hidden rounded-[6px] text-[12px] leading-[17px] ${
+              block.is_bordered ? `border ${borderClass}` : ''
             }`}
           >
-            {headers.map((header, i) => {
-              const alignClass =
-                header.align === 'center'
-                  ? 'text-center'
-                  : header.align === 'right'
-                    ? 'text-right'
-                    : 'text-left';
-              const val = values[i];
-              return (
-                <div
-                  key={i}
-                  className={`min-w-0 px-2 py-1.5 ${alignClass} ${
-                    block.is_striped || !block.is_bordered ? cellBg : ''
-                  }`}
-                >
-                  <div className={`text-[11px] ${mutedClass}`}>
+            <div
+              style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+              className={`grid ${headerRowBg} ${
+                block.is_bordered ? `divide-x ${borderClass} border-b ${borderClass}` : ''
+              }`}
+            >
+              {headers.map((header, i) => {
+                const alignClass =
+                  header.align === 'center'
+                    ? 'text-center'
+                    : header.align === 'right'
+                      ? 'text-right'
+                      : 'text-left';
+                return (
+                  <div key={i} className={`min-w-0 px-2.5 py-1.5 font-medium ${alignClass}`}>
                     {renderRichText(header.text, light)}
                   </div>
-                  <div className="mt-0.5 truncate">
+                );
+              })}
+            </div>
+            <div
+              style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+              className={`grid ${valueRowBg} ${
+                block.is_bordered ? `divide-x ${borderClass}` : ''
+              }`}
+            >
+              {headers.map((header, i) => {
+                const alignClass =
+                  header.align === 'center'
+                    ? 'text-center'
+                    : header.align === 'right'
+                      ? 'text-right'
+                      : 'text-left';
+                const val = values[i];
+                return (
+                  <div key={i} className={`min-w-0 truncate px-2.5 py-1.5 ${alignClass}`}>
                     {val ? renderRichText(val.text, light) : '—'}
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
       );
     }
     case 'details':
       return (
-        <details className={`mx-3 my-1 border-t ${borderClass} pt-1`}>
-          <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 py-1 text-[13px] select-none [&::-webkit-details-marker]:hidden">
-            <span className={`text-[10px] ${mutedClass}`} aria-hidden>
-              ▸
+        <details className={`group mx-3 border-t ${borderClass} py-1`}>
+          <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 py-1 text-[13px] select-none [&::-webkit-details-marker]:hidden">
+            <span
+              className={`text-[11px] transition-transform group-open:rotate-180 ${mutedClass}`}
+              aria-hidden
+            >
+              ⌄
             </span>
             <span>{renderRichText(block.summary, light)}</span>
           </summary>
-          <div className="space-y-0.5 pb-1.5 pl-2">
+          <div className="space-y-0.5 pb-1.5">
             {block.blocks.map((inner, idx) => (
               <NativeBlockRenderer
                 key={idx}

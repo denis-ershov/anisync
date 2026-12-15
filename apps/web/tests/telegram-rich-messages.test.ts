@@ -266,8 +266,26 @@ test('prepareMessage и buildSample не используют multipart/JPEG и 
   );
   assert.equal(
     testDelivery.payload.reply_markup?.inline_keyboard[0]?.[0]?.text,
-    'Открыть мониторинг',
+    '⬇ Скачать серии · 26 ГБ',
   );
+  assert.equal(
+    testDelivery.payload.reply_markup?.inline_keyboard[1]?.length,
+    2,
+  );
+  assert.ok(!JSON.stringify(testDelivery.payload.reply_markup).includes('Открыть мониторинг'));
+
+  // Описание не дублируется ни в одном из трёх вариантов
+  for (const style of ['cinematic', 'editorial', 'dense'] as const) {
+    const payload = buildTorrentRichMessagePayload(
+      sampleScenarioMessage({
+        scenario: 'new_episodes',
+        style,
+        showDescription: true,
+      }),
+    );
+    const matches = JSON.stringify(payload).match(/Юрека Уолтера/g) ?? [];
+    assert.equal(matches.length, 1, `Description duplicated in style=${style}`);
+  }
 
   const saved = process.env.TELEGRAM_BOT_TOKEN;
   process.env.TELEGRAM_BOT_TOKEN = 'local-test';

@@ -25,7 +25,9 @@ export function buildReleaseDetailsBlock(model: TelegramNotificationModel): Rich
     innerBlocks.push(footer(model.genre));
   }
 
-  if (model.showDescription && model.fullPlot) {
+  // В Cinematic и Editorial полное описание уже показано в теле сообщения — не дублируем его.
+  // В Dense описание скрыто из тела ради компактности, поэтому выводим его здесь.
+  if (model.style === 'dense' && model.showDescription && model.fullPlot) {
     innerBlocks.push(paragraph(model.fullPlot));
   }
 
