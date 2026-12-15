@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/web/public/icons/icon-192.png" width="110" height="110" alt="AniSync Logo"/>
+  <img src="apps/web/public/logo.svg" width="110" height="110" alt="AniSync Logo"/>
 </p>
 
 <h1 align="center">AniSync</h1>
