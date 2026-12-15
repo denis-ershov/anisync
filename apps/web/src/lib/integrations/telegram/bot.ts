@@ -16,6 +16,32 @@ function escapeHref(url: string): string {
 }
 
 const TELEGRAM_CAPTION_LIMIT = 1024;
+const TELEGRAM_REQUEST_TIMEOUT_MS = 25_000;
+
+function safeNetworkErrorMeta(error: unknown) {
+  if (!(error instanceof Error)) return { message: String(error) };
+  const cause = (error as Error & { cause?: { code?: string; message?: string } }).cause;
+  return {
+    name: error.name,
+    message: error.message.replace(/bot[^/\s]+/gi, 'bot<REDACTED>'),
+    ...(cause?.code ? { code: cause.code } : {}),
+    ...(cause?.message ? { causeMessage: cause.message } : {}),
+  };
+}
+
+function isPreDeliveryNetworkError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const cause = (error as Error & { cause?: { code?: string } }).cause;
+  const code = cause?.code || '';
+  return [
+    'UND_ERR_CONNECT_TIMEOUT',
+    'ECONNREFUSED',
+    'ENOTFOUND',
+    'EAI_AGAIN',
+    'EHOSTUNREACH',
+    'ENETUNREACH',
+  ].includes(code);
+}
 
 // Telegram ограничивает длину caption по видимому тексту после разбора HTML-разметки,
 // поэтому теги и href (например, длинные magnet-ссылки) в лимит не входят.
@@ -52,14 +78,17 @@ export async function sendTelegramMessage(input: {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(TELEGRAM_REQUEST_TIMEOUT_MS),
       });
       const result = await response.json().catch(() => null);
       if (response.ok && result?.ok === true) return 'sent';
-      log.warn({ method, status: response.status }, 'Telegram отклонил сообщение');
+      log.warn(
+        { method, status: response.status, description: result?.description },
+        'Telegram отклонил сообщение',
+      );
       return response.status === 400 ? 'rejected' : 'failed';
-    } catch {
-      log.warn({ method }, 'Ошибка соединения с Telegram');
+    } catch (error) {
+      log.warn({ method, err: safeNetworkErrorMeta(error) }, 'Ошибка соединения с Telegram');
       return 'failed';
     }
   }
@@ -246,26 +275,38 @@ export async function deliverTelegramMessage(
   const chatId = (input.chatId || process.env.TELEGRAM_CHAT_ID || '').trim();
   if (!token || !chatId) return 'failed';
 
-  try {
-    const response = await fetch(`https://api.telegram.org/bot${token}/sendRichMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, ...input.payload }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const data = await response.json().catch(() => null);
-    if (response.ok && data?.ok === true) {
-      log.info({ format: 'rich' }, 'Telegram принял сообщение');
-      return 'rich';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch(`https://api.telegram.org/bot${token}/sendRichMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: chatId, ...input.payload }),
+        signal: AbortSignal.timeout(TELEGRAM_REQUEST_TIMEOUT_MS),
+      });
+      const data = await response.json().catch(() => null);
+      if (response.ok && data?.ok === true) {
+        log.info({ format: 'rich' }, 'Telegram принял сообщение');
+        return 'rich';
+      }
+      const status = data?.error_code || response.status;
+      const fallback = status === 400 || status === 404;
+      log.warn(
+        { status, description: data?.description, fallback },
+        'Telegram отклонил sendRichMessage',
+      );
+      if (!fallback) return 'failed';
+      break;
+    } catch (error) {
+      const meta = safeNetworkErrorMeta(error);
+      if (attempt === 0 && isPreDeliveryNetworkError(error)) {
+        log.warn({ err: meta }, 'Сбой подключения к Telegram до отправки, повторяем попытку');
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        continue;
+      }
+      // При таймауте чтения ответа Telegram уже мог принять сообщение. Не дублируем его.
+      log.warn({ err: meta }, 'Не удалось подтвердить доставку sendRichMessage');
+      return 'failed';
     }
-    const status = data?.error_code || response.status;
-    const fallback = status === 400 || status === 404;
-    log.warn({ status, fallback }, 'Telegram отклонил sendRichMessage');
-    if (!fallback) return 'failed';
-  } catch {
-    // При таймауте Telegram уже мог принять сообщение. Не дублируем его.
-    log.warn('Не удалось подтвердить доставку sendRichMessage');
-    return 'failed';
   }
 
   const hasPhotoBlock = input.payload.rich_message.blocks.some((b) => b.type === 'photo');

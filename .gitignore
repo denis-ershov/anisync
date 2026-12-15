@@ -79,3 +79,9 @@ CLAUDE.md
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+# Local SSH keys & secrets
+.secrets/
+id_ed25519*
+*.pem
+*.key
