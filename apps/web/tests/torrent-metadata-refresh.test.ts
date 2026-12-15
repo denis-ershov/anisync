@@ -356,6 +356,37 @@ test('computeMetadataUpdate updates airedSeason/airedEpisodes/seasonEpisodeCount
   assert.equal(withEpisodes.seasonEpisodeCount, 10);
 });
 
+test('computeMetadataUpdate separates titles from details (year/runtime/type)', () => {
+  const existingRow = createRow({
+    title: 'Старое название',
+    originalTitle: 'Old Title',
+    year: '2020',
+    runtime: '90 min',
+    type: 'movie',
+  });
+  const fresh = {
+    title: 'Новое название',
+    originalTitle: 'New Title',
+    year: '2026',
+    runtime: '120 min',
+    type: 'tv' as const,
+  };
+
+  const onlyTitles = computeMetadataUpdate(existingRow, fresh, ['titles']);
+  assert.equal(onlyTitles.title, 'Новое название');
+  assert.equal(onlyTitles.originalTitle, 'New Title');
+  assert.equal(onlyTitles.year, undefined);
+  assert.equal(onlyTitles.runtime, undefined);
+  assert.equal(onlyTitles.type, undefined);
+
+  const onlyDetails = computeMetadataUpdate(existingRow, fresh, ['details']);
+  assert.equal(onlyDetails.title, undefined);
+  assert.equal(onlyDetails.originalTitle, undefined);
+  assert.equal(onlyDetails.year, '2026');
+  assert.equal(onlyDetails.runtime, '120 min');
+  assert.equal(onlyDetails.type, 'tv');
+});
+
 test('pickTrackedSeasonNumber prioritizes targetSeason, then last_episode_to_air, then latest aired season', () => {
   const detail = {
     seasons: [

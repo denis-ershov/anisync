@@ -97,13 +97,16 @@ export function computeMetadataUpdate(
     }
   }
 
-  if (active.has('details')) {
+  if (active.has('titles')) {
     if (metadata.title) {
       update.title = metadata.title;
     }
     if (metadata.originalTitle !== undefined) {
       update.originalTitle = metadata.originalTitle ?? row.originalTitle;
     }
+  }
+
+  if (active.has('details')) {
     if (metadata.year !== undefined) {
       update.year = metadata.year ?? row.year;
     }

@@ -42,6 +42,7 @@ export const torrentMetadataRefreshFields = [
   'ratings',
   'genres',
   'plot',
+  'titles',
   'details',
   'episodes',
 ] as const;
@@ -114,7 +115,7 @@ export const userSettings = pgTable(
     autoRefreshTorrentMetadata: boolean('auto_refresh_torrent_metadata').default(false).notNull(),
     torrentMetadataRefreshFields: jsonb('torrent_metadata_refresh_fields')
       .$type<TorrentMetadataRefreshField[]>()
-      .default(['posters', 'ratings', 'genres', 'plot', 'details', 'episodes'])
+      .default(['posters', 'ratings', 'genres', 'plot', 'titles', 'details', 'episodes'])
       .notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),

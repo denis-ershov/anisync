@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   Star,
   Tags,
+  Type,
 } from 'lucide-react';
 
 import { useAuth } from '@/contexts/auth-context';
@@ -37,6 +38,7 @@ const FIELD_ICONS: Record<
   ratings: Star,
   genres: Tags,
   plot: FileText,
+  titles: Type,
   details: Film,
   episodes: Calendar,
 };

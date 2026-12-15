@@ -728,8 +728,10 @@
       "genresHint": "Genre classifications and category tags",
       "plot": "Plot & Overview",
       "plotHint": "Synopsis and plot summary",
-      "details": "Title & Year",
-      "detailsHint": "Localized & original titles, year, and runtime",
+      "titles": "Titles",
+      "titlesHint": "Localized and original titles from TMDB",
+      "details": "Year & Runtime",
+      "detailsHint": "Release year, runtime, and media type",
       "episodes": "Seasons & Dates",
       "episodesHint": "Season and episode counts, digital release and air dates"
     },

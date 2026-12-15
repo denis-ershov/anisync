@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15 · feat/torrents-titles-field · Отдельное поле обновления названий и отключение TG-уведомлений об ошибках
+
+- Отключена отправка уведомлений в Telegram при сбоях мониторинга (`MonitorUnavailable` теперь только логируется в `torrent-watcher-service.ts`).
+- Выделено отдельное поле `titles` («Названия») в выборочном обновлении метаданных торрентов (`schema.ts`, `torrent-metadata-refresh-service.ts`, `torrent-metadata-refresh-settings.tsx`, `messages/{ru,en}.json`, `tests/torrent-metadata-refresh.test.ts`); поле `details` теперь отвечает только за год премьеры, хронометраж и тип контента.
+- Миграций БД и breaking changes нет. Откат — предыдущий образ web и worker.
+
 ## 2026-12-15 · fix/telegram-db-sync · Исправление обновления раздач в БД и живой предпросмотр из БД + TMDB
 
 - Исправлено обновление раздач в БД при смене `infoHash` (`btih`) на трекере: поиск `existing` в `torrent_releases` теперь идёт также по стабильным алиасам/трекер-ID, при обновлении перезаписываются `infoHash`, `title`, `size`, `currentEpisode`, `totalEpisodes`, `lastUpdate`, а в `torrent_watchlist` обновляются `pinnedReleaseTitle`, `pinnedReleaseKey` и `pinnedReleaseAliases`.

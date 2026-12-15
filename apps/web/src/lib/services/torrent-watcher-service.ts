@@ -12,7 +12,6 @@ import {
   type TelegramTorrentEventType,
 } from '@/lib/integrations/telegram/layout';
 import { resolveCleanBackdropByTitle } from '@/lib/integrations/tmdb/backdrops';
-import { checkRateLimit } from '@/lib/api/rate-limit';
 import { isIndexerDownload } from '@/lib/integrations/telegram/download-token';
 import { classifyRelease, episodeInfo } from '@/lib/integrations/telegram/episode';
 import { env } from '@/lib/config';
@@ -514,15 +513,6 @@ async function findExistingRelease(
     .orderBy(desc(sql`COALESCE(${torrentReleases.lastUpdate}, ${torrentReleases.createdAt})`))
     .limit(1);
   return byAlias;
-}
-
-async function notifyMonitorError(item: WatchlistRow) {
-  // При общем сбое индексатора достаточно одного сообщения пользователю за час.
-  if (!(await checkRateLimit('torrent-outage-' + item.userId, 1, 3600)).allowed) return;
-  await notifyChannels({
-    userId: item.userId, item, release: {}, changeType: 'error',
-    releaseTitle: 'Не удалось проверить раздачи', quality: null, size: null, seeders: null,
-  });
 }
 
 async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<number> {
@@ -1066,9 +1056,10 @@ export class TorrentWatcherService {
       try {
         return await processItem(client, item);
       } catch (error) {
-        log.error({ id: item.id }, 'Не удалось обработать запись мониторинга');
         if (error instanceof MonitorUnavailable) {
-          await notifyMonitorError(item).catch(() => log.warn('Ошибка доставки уведомления о сбое'));
+          log.warn({ id: item.id }, 'Индексатор недоступен при проверке записи мониторинга');
+        } else {
+          log.error({ id: item.id }, 'Не удалось обработать запись мониторинга');
         }
         await db
           .update(torrentWatchlist)
