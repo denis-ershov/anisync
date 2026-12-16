@@ -1,5 +1,8 @@
 import { cacheRead, cacheWrite } from '@/lib/cache/store';
-import { MovieDigitalReleaseDateService } from '@/lib/services/movie-digital-release-date-service';
+import {
+  MovieDigitalReleaseDateService,
+  pickEarliestDigitalCandidate,
+} from '@/lib/services/movie-digital-release-date-service';
 import {
   findContentByImdb,
   getScheduleWindow,
@@ -34,72 +37,97 @@ async function resolveImdbId(tmdbId: number, type: ReleaseContentType): Promise<
   }
 }
 
+export type ScheduleResolveOutcome =
+  | { status: 'ok'; slot: ReleaseScheduleSlot | null }
+  | { status: 'error'; error: unknown };
+
 export class ReleaseScheduleDateService {
-  static async resolveMovie(
+  static async resolveMovieWithStatus(
     tmdbId: number,
     now = new Date()
-  ): Promise<ReleaseScheduleSlot | null> {
+  ): Promise<ScheduleResolveOutcome> {
     const { from, toExclusive } = getScheduleWindow(now);
     const cacheKey = `releases:schedule:movie:v2:${tmdbId}:${from}:${toExclusive}`;
     const cachedWrap = await cacheRead<{ value: ReleaseScheduleSlot | null }>(cacheKey);
     if (cachedWrap) {
-      return cachedWrap.value;
+      return { status: 'ok', slot: cachedWrap.value };
     }
 
-    let slot: ReleaseScheduleSlot | null = null;
-
-    const aggregated = await MovieDigitalReleaseDateService.resolveInWindow(tmdbId, from, toExclusive);
-    if (aggregated) {
-      slot = { calendarDate: aggregated.date, source: aggregated.source };
+    const collected = await MovieDigitalReleaseDateService.collectCandidatesWithStatus(tmdbId);
+    if (collected.status === 'error') {
+      return { status: 'error', error: collected.error };
     }
+
+    const aggregated = pickEarliestDigitalCandidate(collected.candidates, from, toExclusive);
+    const slot: ReleaseScheduleSlot | null = aggregated
+      ? { calendarDate: aggregated.date, source: aggregated.source }
+      : null;
 
     await cacheWrite(cacheKey, { value: slot }, SCHEDULE_CACHE_TTL_MS);
-    return slot;
+    return { status: 'ok', slot };
   }
 
-  static async resolveShow(
+  static async resolveMovie(
+    tmdbId: number,
+    now = new Date()
+  ): Promise<ReleaseScheduleSlot | null> {
+    const res = await this.resolveMovieWithStatus(tmdbId, now);
+    return res.status === 'ok' ? res.slot : null;
+  }
+
+  static async resolveShowWithStatus(
     tmdbId: number,
     lang = 'en',
     now = new Date()
-  ): Promise<ReleaseScheduleSlot | null> {
+  ): Promise<ScheduleResolveOutcome> {
     const { from, toExclusive } = getScheduleWindow(now);
     const cacheKey = `releases:schedule:show:${tmdbId}:${lang}:${from}:${toExclusive}`;
     const cachedWrap = await cacheRead<{ value: ReleaseScheduleSlot | null }>(cacheKey);
     if (cachedWrap) {
-      return cachedWrap.value;
+      return { status: 'ok', slot: cachedWrap.value };
     }
 
     let slot: ReleaseScheduleSlot | null = null;
+    let tmdbError: unknown = null;
 
-    const tmdbEpisode = await getShowScheduleEpisode(tmdbId, lang).catch(() => null);
-    if (tmdbEpisode?.airDate) {
-      slot = {
-        calendarDate: tmdbEpisode.airDate,
-        season: tmdbEpisode.season,
-        episode: tmdbEpisode.episode,
-        source: 'tmdb',
-      };
+    try {
+      const tmdbEpisode = await getShowScheduleEpisode(tmdbId, lang);
+      if (tmdbEpisode?.airDate) {
+        slot = {
+          calendarDate: tmdbEpisode.airDate,
+          season: tmdbEpisode.season,
+          episode: tmdbEpisode.episode,
+          source: 'tmdb',
+        };
+      }
+    } catch (err) {
+      tmdbError = err;
+      log.warn({ err, tmdbId, lang }, 'Failed to fetch TMDB show schedule episode');
     }
 
     if (!slot) {
       const imdbId = await resolveImdbId(tmdbId, 'show');
       if (imdbId) {
-        const tvmaze = await getNextEpisodeInRange(imdbId, from, toExclusive);
-        if (tvmaze?.airDate) {
-          slot = {
-            calendarDate: tvmaze.airDate,
-            instant: tvmaze.airstamp,
-            season: tvmaze.season,
-            episode: tvmaze.episode,
-            source: 'tvmaze',
-          };
+        try {
+          const tvmaze = await getNextEpisodeInRange(imdbId, from, toExclusive);
+          if (tvmaze?.airDate) {
+            slot = {
+              calendarDate: tvmaze.airDate,
+              instant: tvmaze.airstamp,
+              season: tvmaze.season,
+              episode: tvmaze.episode,
+              source: 'tvmaze',
+            };
+          }
+        } catch (err) {
+          log.warn({ err, tmdbId, imdbId }, 'Failed to fetch TVmaze next episode');
         }
       }
     } else {
       // Enrich with TVmaze airstamp when possible
       const imdbId = await resolveImdbId(tmdbId, 'show');
       if (imdbId) {
-        const tvmaze = await getNextEpisodeInRange(imdbId, from, toExclusive);
+        const tvmaze = await getNextEpisodeInRange(imdbId, from, toExclusive).catch(() => null);
         if (
           tvmaze?.airstamp &&
           tvmaze.season === slot.season &&
@@ -122,8 +150,35 @@ export class ReleaseScheduleDateService {
       }
     }
 
+    // Если TMDB упал и fallback (TVmaze) не нашёл дату — считаем это временным сбоем,
+    // НЕ кешируем null и НЕ затираем существующую дату в БД.
+    if (tmdbError && !slot) {
+      return { status: 'error', error: tmdbError };
+    }
+
     await cacheWrite(cacheKey, { value: slot }, SCHEDULE_CACHE_TTL_MS);
-    return slot;
+    return { status: 'ok', slot };
+  }
+
+  static async resolveShow(
+    tmdbId: number,
+    lang = 'en',
+    now = new Date()
+  ): Promise<ReleaseScheduleSlot | null> {
+    const res = await this.resolveShowWithStatus(tmdbId, lang, now);
+    return res.status === 'ok' ? res.slot : null;
+  }
+
+  static async resolveWithStatus(
+    tmdbId: number,
+    type: ReleaseContentType,
+    lang = 'en',
+    now = new Date()
+  ): Promise<ScheduleResolveOutcome> {
+    if (type === 'movie') {
+      return this.resolveMovieWithStatus(tmdbId, now);
+    }
+    return this.resolveShowWithStatus(tmdbId, lang, now);
   }
 
   static async resolve(
@@ -132,10 +187,8 @@ export class ReleaseScheduleDateService {
     lang = 'en',
     now = new Date()
   ): Promise<ReleaseScheduleSlot | null> {
-    if (type === 'movie') {
-      return this.resolveMovie(tmdbId, now);
-    }
-    return this.resolveShow(tmdbId, lang, now);
+    const res = await this.resolveWithStatus(tmdbId, type, lang, now);
+    return res.status === 'ok' ? res.slot : null;
   }
 
   /** Resolve TMDB id from IMDb (for catalog merge). */

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16 · fix/audit-wave1-p1 · Волна 1 аудита (D1, S1, S2, S3)
+
+- **D1 (сохранность дат релизов):** в `movie-digital-release-date-service.ts`, `release-schedule-date-service.ts` и `release-watchlist-refresh-service.ts` ошибки внешнего API отделены от достоверного отсутствия даты. При сбое провайдера сохранённые даты и `scheduleUpdatedAt` больше не затираются, пустой `null` не кешируется, а `UPDATE` защищён условием свежести `scheduleUpdatedAt`.
+- **S1 (TLS PostgreSQL):** вынесен единый модуль `apps/web/src/lib/db/ssl.ts` (подключён в `db/index.ts` и `db/migrate.ts`). Режимы `verify-ca` и `verify-full` теперь строго проверяют сертификат (`rejectUnauthorized: true`) с поддержкой `PGSSLROOTCERT` / `DATABASE_SSL_CA` / `sslrootcert`.
+- **S2 (критические зависимости):** обновлён `next` до `^15.5.31`, удалён неиспользуемый `patch-package` (и транзитивная цепочка `cross-spawn@7.0.6`), пересобран `pnpm-lock.yaml`.
+- **S3 (изоляция приватного кеша):** в `apps/web/src/app/sw.ts` для всех `/api/*` задан `NetworkOnly` и очистка устаревшего кеша `apis` при активации/сообщении `CLEAR_PRIVATE_CACHES`; в `auth-context.tsx` при выходе и смене аккаунта очищаются React Query и Cache Storage.
+- Добавлены юнит-тесты `apps/web/tests/audit-wave1-p1.test.ts`. Миграций БД и breaking changes нет.
+
 ## 2026-12-15 · feat/url-query-state-readme · URL query-параметры для фильтров/поиска/пагинации и обновление README
 
 - Добавлена синхронизация поиска, фильтров, сортировки, вида карточек и пагинации с query-параметрами URL (`useSyncUrlQuery`, `url-query.ts`) на страницах `/releases/discover`, `/releases/watchlist`, `/torrents`, `/seasons` и `/profile`. Дефолтные значения удаляются из URL для чистоты ссылок, при этом посторонние параметры сохраняются.

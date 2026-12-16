@@ -274,11 +274,17 @@ export function mappedGenreIdForType(type: "movie" | "show", genreId: number | n
   return showToMovie[genreId] ?? genreId;
 }
 
-export async function fetchMovieReleaseDatesPayload(movieId: number): Promise<TmdbMovieReleaseDates | null> {
+export async function fetchMovieReleaseDatesPayload(
+  movieId: number,
+  options?: { throwOnError?: boolean },
+): Promise<TmdbMovieReleaseDates | null> {
   try {
     return await get<TmdbMovieReleaseDates>(`/movie/${movieId}/release_dates`);
   } catch (e) {
     log.error({ err: e, tmdbId: movieId }, 'Failed to load movie release dates payload');
+    if (options?.throwOnError) {
+      throw e;
+    }
     return null;
   }
 }

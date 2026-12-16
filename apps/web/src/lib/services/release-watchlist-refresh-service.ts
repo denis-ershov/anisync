@@ -53,35 +53,47 @@ export class ReleaseWatchlistRefreshService {
     return rows.length > 0;
   }
 
-  static async refreshSchedules() {
+  static async refreshSchedules(options?: { onlyStale?: boolean }) {
+    const staleBefore = new Date(Date.now() - WATCHLIST_SCHEDULE_STALE_MS);
+    const activeCondition = inArray(releaseWatchlistEntries.status, ['watching', 'plan']);
+    const whereClause = options?.onlyStale
+      ? and(
+          activeCondition,
+          or(
+            isNull(releaseWatchlistEntries.scheduleUpdatedAt),
+            lt(releaseWatchlistEntries.scheduleUpdatedAt, staleBefore)
+          )
+        )
+      : activeCondition;
+
     const rows = await db
-      .select({
+      .selectDistinct({
         tmdbId: releaseWatchlistEntries.tmdbId,
         type: releaseWatchlistEntries.type,
       })
       .from(releaseWatchlistEntries)
-      .where(
-        or(
-          eq(releaseWatchlistEntries.status, 'watching'),
-          eq(releaseWatchlistEntries.status, 'plan')
-        )
-      );
-
-    const unique = new Map<string, { tmdbId: number; type: 'movie' | 'show' }>();
-    for (const row of rows) {
-      unique.set(`${row.type}:${row.tmdbId}`, { tmdbId: row.tmdbId, type: row.type });
-    }
+      .where(whereClause);
 
     let updatedEntries = 0;
-    const items = [...unique.values()];
+    let errors = 0;
 
-    for (const batch of chunk(items, Math.max(1, REFRESH_CONCURRENCY))) {
+    for (const batch of chunk(rows, Math.max(1, REFRESH_CONCURRENCY))) {
       await Promise.all(
         batch.map(async ({ tmdbId, type }) => {
-          const slot = await ReleaseScheduleDateService.resolve(tmdbId, type, 'ru').catch(() => null);
           const refreshedAt = new Date();
 
           if (type === 'show') {
+            const outcome = await ReleaseScheduleDateService.resolveWithStatus(tmdbId, 'show', 'ru');
+            if (outcome.status === 'error') {
+              errors += 1;
+              log.warn(
+                { tmdbId, type, err: outcome.error },
+                'Skipping show schedule update after provider error to preserve existing dates',
+              );
+              return;
+            }
+
+            const slot = outcome.slot;
             const updated = await db
               .update(releaseWatchlistEntries)
               .set({
@@ -94,7 +106,11 @@ export class ReleaseWatchlistRefreshService {
                 and(
                   eq(releaseWatchlistEntries.tmdbId, tmdbId),
                   eq(releaseWatchlistEntries.type, 'show'),
-                  inArray(releaseWatchlistEntries.status, ['watching', 'plan'])
+                  inArray(releaseWatchlistEntries.status, ['watching', 'plan']),
+                  or(
+                    isNull(releaseWatchlistEntries.scheduleUpdatedAt),
+                    lt(releaseWatchlistEntries.scheduleUpdatedAt, refreshedAt),
+                  ),
                 )
               )
               .returning({ id: releaseWatchlistEntries.id });
@@ -102,18 +118,31 @@ export class ReleaseWatchlistRefreshService {
             return;
           }
 
-          const movieDate = await MovieDigitalReleaseDateService.resolveDisplay(tmdbId).catch(() => null);
+          const movieOutcome = await MovieDigitalReleaseDateService.resolveDisplayWithStatus(tmdbId);
+          if (movieOutcome.status === 'error') {
+            errors += 1;
+            log.warn(
+              { tmdbId, type, err: movieOutcome.error },
+              'Skipping movie release date update after provider error to preserve existing dates',
+            );
+            return;
+          }
+
           const updated = await db
             .update(releaseWatchlistEntries)
             .set({
-              releaseDate: movieDate ?? slot?.calendarDate ?? null,
+              releaseDate: movieOutcome.date,
               scheduleUpdatedAt: refreshedAt,
             })
             .where(
               and(
                 eq(releaseWatchlistEntries.tmdbId, tmdbId),
                 eq(releaseWatchlistEntries.type, 'movie'),
-                inArray(releaseWatchlistEntries.status, ['watching', 'plan'])
+                inArray(releaseWatchlistEntries.status, ['watching', 'plan']),
+                or(
+                  isNull(releaseWatchlistEntries.scheduleUpdatedAt),
+                  lt(releaseWatchlistEntries.scheduleUpdatedAt, refreshedAt),
+                ),
               )
             )
             .returning({ id: releaseWatchlistEntries.id });
@@ -122,8 +151,13 @@ export class ReleaseWatchlistRefreshService {
       );
     }
 
-    log.info({ items: items.length, updatedEntries }, 'Release watchlist schedules refreshed');
-    return { shows: items.filter((i) => i.type === 'show').length, movies: items.filter((i) => i.type === 'movie').length, updatedEntries };
+    log.info({ items: rows.length, updatedEntries, errors }, 'Release watchlist schedules refreshed');
+    return {
+      shows: rows.filter((i) => i.type === 'show').length,
+      movies: rows.filter((i) => i.type === 'movie').length,
+      updatedEntries,
+      errors,
+    };
   }
 
   /** @deprecated use refreshSchedules */

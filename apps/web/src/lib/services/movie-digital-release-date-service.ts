@@ -61,32 +61,41 @@ function tmdbCandidatesFromPayload(payload: TmdbMovieReleaseDates): DigitalRelea
 
 async function fetchTmdbReleaseDatesPayload(tmdbId: number): Promise<TmdbMovieReleaseDates | null> {
   const { fetchMovieReleaseDatesPayload } = await import('@/lib/integrations/tmdb/client');
-  return fetchMovieReleaseDatesPayload(tmdbId);
+  return fetchMovieReleaseDatesPayload(tmdbId, { throwOnError: true });
 }
 
-async function loadTmdbCandidates(tmdbId: number): Promise<DigitalReleaseCandidate[]> {
+async function loadTmdbCandidates(
+  tmdbId: number,
+): Promise<{ ok: boolean; candidates: DigitalReleaseCandidate[]; error?: unknown }> {
   try {
     const payload = await fetchTmdbReleaseDatesPayload(tmdbId);
     if (!payload) {
-      return [];
+      return { ok: true, candidates: [] };
     }
-    return tmdbCandidatesFromPayload(payload);
+    return { ok: true, candidates: tmdbCandidatesFromPayload(payload) };
   } catch (err) {
     log.error({ err, tmdbId }, 'Failed to load TMDB release dates for aggregation');
-    return [];
+    return { ok: false, candidates: [], error: err };
   }
 }
 
+export type MovieDigitalResolveResult =
+  | { status: 'ok'; date: string | null; result: AggregatedMovieDigitalRelease | null }
+  | { status: 'error'; error: unknown };
+
 export class MovieDigitalReleaseDateService {
   /** Собирает digital candidates из TMDB + Watchmode + Trakt (US). */
-  static async collectCandidates(tmdbId: number): Promise<DigitalReleaseCandidate[]> {
+  static async collectCandidatesWithStatus(tmdbId: number): Promise<
+    | { status: 'ok'; candidates: DigitalReleaseCandidate[] }
+    | { status: 'error'; error: unknown }
+  > {
     const cacheKey = `movie:digital:candidates:v3:${tmdbId}`;
     const cached = await cacheRead<{ value: DigitalReleaseCandidate[] }>(cacheKey);
     if (cached) {
-      return cached.value;
+      return { status: 'ok', candidates: cached.value };
     }
 
-    const [tmdbCandidates, watchmodeDate, traktDates] = await Promise.all([
+    const [tmdbResult, watchmodeDate, traktDates] = await Promise.all([
       loadTmdbCandidates(tmdbId),
       isWatchmodeEnabled()
         ? getMovieReleaseDateByTmdb(tmdbId).catch(() => null)
@@ -96,7 +105,7 @@ export class MovieDigitalReleaseDateService {
         : Promise.resolve([]),
     ]);
 
-    const candidates: DigitalReleaseCandidate[] = [...tmdbCandidates];
+    const candidates: DigitalReleaseCandidate[] = [...tmdbResult.candidates];
 
     if (watchmodeDate) {
       candidates.push({
@@ -116,14 +125,35 @@ export class MovieDigitalReleaseDateService {
       });
     }
 
+    // Если основной источник (TMDB) упал и альтернативные источники не дали ни одного кандидата —
+    // считаем это временным сбоем, НЕ кешируем пустой список и НЕ стираем сохранённую дату в БД.
+    if (!tmdbResult.ok && candidates.length === 0) {
+      return { status: 'error', error: tmdbResult.error ?? new Error('TMDB unavailable') };
+    }
+
     await cacheWrite(cacheKey, { value: candidates }, CANDIDATES_CACHE_TTL_MS);
-    return candidates;
+    return { status: 'ok', candidates };
+  }
+
+  static async collectCandidates(tmdbId: number): Promise<DigitalReleaseCandidate[]> {
+    const res = await this.collectCandidatesWithStatus(tmdbId);
+    return res.status === 'ok' ? res.candidates : [];
+  }
+
+  /** Earliest digital среди всех источников (без окна), с явным разделением ok/error. */
+  static async resolveDisplayWithStatus(tmdbId: number): Promise<MovieDigitalResolveResult> {
+    const collected = await this.collectCandidatesWithStatus(tmdbId);
+    if (collected.status === 'error') {
+      return collected;
+    }
+    const result = pickEarliestDigitalCandidate(collected.candidates);
+    return { status: 'ok', date: result?.date ?? null, result };
   }
 
   /** Earliest digital среди всех источников (без окна). */
   static async resolveDisplay(tmdbId: number): Promise<string | null> {
-    const result = await this.resolve(tmdbId);
-    return result?.date ?? null;
+    const res = await this.resolveDisplayWithStatus(tmdbId);
+    return res.status === 'ok' ? res.date : null;
   }
 
   /** Earliest digital в окне [from, toExclusive) среди всех источников. */

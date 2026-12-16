@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
+import { resolvePostgresSsl } from './ssl';
 
 /** Папка drizzle относительно этого файла — не зависит от cwd контейнера. */
 const migrationsFolder = resolve(dirname(fileURLToPath(import.meta.url)), '../../../drizzle');
@@ -13,25 +14,13 @@ function requiredDatabaseUrl() {
   return value;
 }
 
-function sslFromUrl(connectionString: string) {
-  try {
-    const sslMode = new URL(connectionString).searchParams.get('sslmode');
-    if (sslMode && ['require', 'verify-ca', 'verify-full'].includes(sslMode)) {
-      return { rejectUnauthorized: false } as const;
-    }
-  } catch {
-    // пароль со спецсимволами может ломать URL — SSL не включаем
-  }
-  return undefined;
-}
-
 async function runMigrations() {
   const connectionString = requiredDatabaseUrl();
   const migrationClient = postgres(connectionString, {
     max: 1,
     connect_timeout: 30,
     prepare: false,
-    ssl: sslFromUrl(connectionString),
+    ssl: resolvePostgresSsl(connectionString),
     onnotice: () => {},
   });
   const db = drizzle(migrationClient);

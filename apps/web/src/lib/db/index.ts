@@ -2,20 +2,9 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { env } from '@/lib/config';
 import * as schema from './schema';
+import { resolvePostgresSsl } from './ssl';
 
 const connectionString = env.DATABASE_URL;
-
-function sslFromUrl(url: string) {
-  try {
-    const sslMode = new URL(url).searchParams.get('sslmode');
-    if (sslMode && ['require', 'verify-ca', 'verify-full'].includes(sslMode)) {
-      return { rejectUnauthorized: false } as const;
-    }
-  } catch {
-    // пароль со спецсимволами (#, @, %) может ломать WHATWG URL
-  }
-  return undefined;
-}
 
 const globalForDb = globalThis as unknown as {
   _postgresClient?: postgres.Sql;
@@ -29,7 +18,7 @@ const client =
     connect_timeout: 30,
     // Coolify / PgBouncer (часто :6432) в transaction mode не любят prepared statements.
     prepare: false,
-    ssl: sslFromUrl(connectionString),
+    ssl: resolvePostgresSsl(connectionString),
     onnotice: () => {},
     transform: {
       undefined: null,
