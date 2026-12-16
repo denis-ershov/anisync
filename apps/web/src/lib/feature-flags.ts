@@ -24,7 +24,7 @@ export function isClientFeatureEnabled(flag: FeatureFlag) {
   const raw = publicFlags[flag];
   if (raw === undefined || raw === '') {
     // Match server defaults when public env is unset
-    if (flag === 'registration' || flag === 'releases' || flag === 'torrents') {
+    if (flag === 'releases' || flag === 'torrents') {
       return true;
     }
     return false;

@@ -35,5 +35,5 @@ test('feature flags read env defaults', () => {
   assert.equal(isFeatureEnabled('releases', parsed), true);
   assert.equal(isFeatureEnabled('torrents', parsed), false);
   assert.equal(isFeatureEnabled('maintenance', parsed), true);
-  assert.equal(isFeatureEnabled('registration', parsed), true);
+  assert.equal(isFeatureEnabled('registration', parsed), false);
 });
