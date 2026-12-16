@@ -150,12 +150,6 @@ services:
       DEBUG: ${DEBUG:-false}
       RELEASES_MODULE_ENABLED: ${RELEASES_MODULE_ENABLED:-true}
       TORRENTS_MODULE_ENABLED: ${TORRENTS_MODULE_ENABLED:-true}
-      TMDB_API_KEY: ${TMDB_API_KEY:-}
-      PROWLARR_URL: ${PROWLARR_URL:-}
-      PROWLARR_PUBLIC_URL: ${PROWLARR_PUBLIC_URL:-}
-      PROWLARR_API_KEY: ${PROWLARR_API_KEY:-}
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     healthcheck: *healthcheck-queue
     depends_on:
       worker:

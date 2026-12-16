@@ -7,6 +7,12 @@ import { JOB_NAMES, QUEUE_NAMES } from '@/lib/queue/names';
 
 const log = createLogger('queue:scheduler');
 
+/** Ограничение хранения завершённых и упавших repeatable-задач в Redis (M1). */
+export const REPEATABLE_JOB_RETENTION = {
+  removeOnComplete: { age: 86_400, count: 50 },
+  removeOnFail: { age: 7 * 86_400, count: 100 },
+} as const;
+
 /** Open queues kept so the Node process does not drain and exit. */
 let keepAliveQueues: Queue[] = [];
 
@@ -27,6 +33,7 @@ export async function registerRepeatableJobs() {
         pattern: '0 3 * * *',
       },
       jobId: 'maintenance-cleanup-daily',
+      ...REPEATABLE_JOB_RETENTION,
     }
   );
 
@@ -43,6 +50,7 @@ export async function registerRepeatableJobs() {
         pattern: '*/30 * * * *',
       },
       jobId: 'releases-precompute-catalog',
+      ...REPEATABLE_JOB_RETENTION,
     }
   );
 
@@ -59,6 +67,7 @@ export async function registerRepeatableJobs() {
         pattern: '0 * * * *',
       },
       jobId: 'releases-watchlist-refresh-hourly',
+      ...REPEATABLE_JOB_RETENTION,
     }
   );
 
@@ -75,6 +84,7 @@ export async function registerRepeatableJobs() {
         pattern: '*/30 * * * *',
       },
       jobId: 'torrents-watcher-scan',
+      ...REPEATABLE_JOB_RETENTION,
     }
   );
 

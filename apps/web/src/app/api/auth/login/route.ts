@@ -19,7 +19,7 @@ async function postHandler(request: NextRequest) {
     }
 
     const response = NextResponse.json(
-      { message: 'Login successful', user: result.user, token: result.token },
+      { message: 'Login successful', user: result.user },
       { status: 200 }
     );
     response.cookies.set('auth-token', result.token, {

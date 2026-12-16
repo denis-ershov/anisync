@@ -6,6 +6,12 @@ node_modules
 **/.env
 **/.env.*
 !**/.env.example
+.secrets
+**/.secrets
+**/*.pem
+**/*.key
+**/id_ed25519*
+**/id_rsa*
 **/database.sqlite
 docs
 .claude

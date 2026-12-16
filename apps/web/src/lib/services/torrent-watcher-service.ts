@@ -15,6 +15,7 @@ import { resolveCleanBackdropByTitle } from '@/lib/integrations/tmdb/backdrops';
 import { isIndexerDownload } from '@/lib/integrations/telegram/download-token';
 import { classifyRelease, episodeInfo } from '@/lib/integrations/telegram/episode';
 import { env } from '@/lib/config';
+import { cacheRead, cacheWrite } from '@/lib/cache/store';
 import { createLogger } from '@/lib/observability/logger';
 import { NotificationHubService } from '@/lib/services/notification-hub-service';
 import {
@@ -40,10 +41,28 @@ import type { TorrentReleaseCandidate } from '@/lib/torrents/types';
 const log = createLogger('torrents:watcher');
 
 const CONCURRENCY = 5;
+const LAST_WATCHER_RUN_CACHE_KEY = 'torrents:watcher:last-run';
+const LAST_WATCHER_RUN_TTL_MS = 24 * 60 * 60 * 1000;
 
 let lastWatcherRunAt: string | null = null;
 
+async function recordLastWatcherRunAt(): Promise<string> {
+  const ts = new Date().toISOString();
+  lastWatcherRunAt = ts;
+  await cacheWrite(LAST_WATCHER_RUN_CACHE_KEY, ts, LAST_WATCHER_RUN_TTL_MS).catch(() => undefined);
+  return ts;
+}
+
 export function getLastTorrentWatcherRunAt() {
+  return lastWatcherRunAt;
+}
+
+export async function getLastTorrentWatcherRunAtAsync(): Promise<string | null> {
+  const shared = await cacheRead<string>(LAST_WATCHER_RUN_CACHE_KEY).catch(() => null);
+  if (shared) {
+    lastWatcherRunAt = shared;
+    return shared;
+  }
   return lastWatcherRunAt;
 }
 
@@ -1028,7 +1047,7 @@ export class TorrentWatcherService {
   }> {
     const client = ProwlarrClient.fromEnv();
     if (!client) {
-      lastWatcherRunAt = new Date().toISOString();
+      await recordLastWatcherRunAt();
       return { scanned: 0, notified: 0, skipped: true, reason: 'prowlarr_not_configured' };
     }
 
@@ -1045,10 +1064,10 @@ export class TorrentWatcherService {
           )`
         )
       )
-      .orderBy(asc(torrentWatchlist.lastChecked), asc(torrentWatchlist.id))
+      .orderBy(sql`${torrentWatchlist.lastChecked} ASC NULLS FIRST`, asc(torrentWatchlist.id))
       .limit(200);
     if (!rows.length) {
-      lastWatcherRunAt = new Date().toISOString();
+      await recordLastWatcherRunAt();
       return { scanned: 0, notified: 0, skipped: false };
     }
 
@@ -1069,7 +1088,7 @@ export class TorrentWatcherService {
       }
     });
 
-    lastWatcherRunAt = new Date().toISOString();
+    await recordLastWatcherRunAt();
     return {
       scanned: rows.length,
       notified: counts.reduce((sum, value) => sum + value, 0),

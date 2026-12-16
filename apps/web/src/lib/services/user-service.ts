@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { eq } from 'drizzle-orm';
+import { eq, or } from 'drizzle-orm';
 import { db, userSettings, userSessions, users, torrentMetadataRefreshFields, type TorrentMetadataRefreshField } from '@/lib/db';
 import { env } from '@/lib/config';
 import type { User, UserSettings } from '@/lib/db/schema';
@@ -11,6 +11,11 @@ import type {
   UpdateUserData,
   UpdateUserSettingsData,
 } from '@/lib/types';
+
+/** Хеширует токен сессии перед сохранением в БД (S4). */
+export function hashSessionToken(rawToken: string): string {
+  return `sha256:${crypto.createHash('sha256').update(rawToken).digest('hex')}`;
+}
 
 function toIsoString(value: Date | string | null | undefined) {
   if (!value) {
@@ -149,15 +154,17 @@ export class UserService {
     }
 
     const passwordHash = await bcrypt.hash(nextPassword, 10);
-    await db
-      .update(users)
-      .set({
-        passwordHash,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, userId));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(users)
+        .set({
+          passwordHash,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, userId));
 
-    await db.delete(userSessions).where(eq(userSessions.userId, userId));
+      await tx.delete(userSessions).where(eq(userSessions.userId, userId));
+    });
     return true;
   }
 
@@ -184,7 +191,7 @@ export class UserService {
     await db.insert(userSessions).values({
       id: crypto.randomUUID(),
       userId: user.id,
-      token: sessionToken,
+      token: hashSessionToken(sessionToken),
       expiresAt,
     });
 
@@ -195,14 +202,24 @@ export class UserService {
   }
 
   static async verifySessionToken(token: string): Promise<{ userId: number } | null> {
-    const session = await db.select().from(userSessions).where(eq(userSessions.token, token)).limit(1);
+    if (!token) {
+      return null;
+    }
+
+    const tokenHash = hashSessionToken(token);
+    // Dual-read: поддерживаем и новые sha256-хеши, и legacy plaintext-токены без принудительного разлогина
+    const session = await db
+      .select()
+      .from(userSessions)
+      .where(or(eq(userSessions.token, tokenHash), eq(userSessions.token, token)))
+      .limit(1);
     if (session.length === 0) {
       return null;
     }
 
     const sessionRecord = session[0];
     if (new Date(sessionRecord.expiresAt) < new Date()) {
-      await db.delete(userSessions).where(eq(userSessions.token, token));
+      await db.delete(userSessions).where(eq(userSessions.id, sessionRecord.id));
       return null;
     }
 

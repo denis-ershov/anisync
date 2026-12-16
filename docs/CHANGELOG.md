@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-16 · fix/audit-wave2-p2 · Волна 2 аудита (M1, M2, M3, D2, D3, R1, S4, S5)
+
+- **M1 (история BullMQ):** в `apps/web/src/lib/queue/scheduler.ts` добавлены ограничения `removeOnComplete` (`age: 86400, count: 50`) и `removeOnFail` (`age: 7d, count: 100`) для всех repeatable-очередей.
+- **M2 (rate-limiter):** в `apps/web/src/lib/api/rate-limit.ts` переход на атомарный Redis Lua-скрипт (`INCR` + `EXPIRE`), а в in-memory fallback добавлен жёсткий потолок ключей с троттлингом очистки и порционным вытеснением старейших записей.
+- **M3 (in-process кеш):** в `apps/web/src/lib/cache/store.ts` убрана двойная JSON-сериализация и введён бюджет памяти (макс. 512 KiB на запись, 16 MiB общий, LRU-вытеснение).
+- **D2 (дедупликация watchlist refresh):** `handleReleaseWatchlistRefreshJob` в `apps/web/src/lib/queue/workers.ts` теперь вызывает `ReleaseWatchlistRefreshService.refreshSchedules({ onlyStale: true })`.
+- **D3 (батчевый retention):** `apps/web/src/lib/maintenance/retention.ts` переведён на батчевое удаление по 500 строк с лимитом времени 20 с и валидацией env-параметров; добавлена очистка старых `notifications`, `torrent_notification_log` и failed `sync_jobs`.
+- **R1 (торрент-мониторинг):** в `torrent-watcher-service.ts` сортировка `scanDueItems()` переведена на `last_checked ASC NULLS FIRST` (новые записи больше не голодают), а `lastWatcherRunAt` сохраняется в общий Redis/cache; в `torrent-local-store.ts` добавлена дедупликация параллельных `reconcileStaleSchedules` по `userId`.
+- **S4 (безопасность сессий и смены пароля):** в `user-service.ts` `changePassword` выполняется в `db.transaction`, новые токены сессий хранятся в БД как `sha256:<digest>` с обратной совместимостью (dual-read для старых сессий); `/api/auth/login` больше не возвращает raw `token` в JSON-теле (только HttpOnly cookie).
+- **S5 (секреты и логи):** в `apps/web/src/lib/observability/logger.ts` настроен Pino `redact` для токенов/паролей/заголовков; в `.dockerignore` добавлены `.secrets` и приватные ключи; из `scheduler` в `docker-compose.yml` убраны лишние секреты провайдеров.
+- Добавлены юнит-тесты `apps/web/tests/audit-wave2-p2.test.ts`. Миграций БД и breaking changes нет.
+
 ## 2026-12-16 · fix/audit-wave1-p1 · Волна 1 аудита (D1, S1, S2, S3)
 
 - **D1 (сохранность дат релизов):** в `movie-digital-release-date-service.ts`, `release-schedule-date-service.ts` и `release-watchlist-refresh-service.ts` ошибки внешнего API отделены от достоверного отсутствия даты. При сбое провайдера сохранённые даты и `scheduleUpdatedAt` больше не затираются, пустой `null` не кешируется, а `UPDATE` защищён условием свежести `scheduleUpdatedAt`.

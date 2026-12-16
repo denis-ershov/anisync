@@ -16,15 +16,48 @@ interface MemoryBucket {
 }
 
 const memoryBuckets = new Map<string, MemoryBucket>();
-const MAX_MEMORY_BUCKETS = 5_000;
+export const MAX_MEMORY_BUCKETS = 5_000;
+const PRUNE_INTERVAL_MS = 10_000;
+const EVICT_BATCH_SIZE = 500;
+let lastPruneAtMs = 0;
 
-function pruneMemoryBuckets(nowMs: number) {
+/**
+ * Атомарный Lua-скрипт для Redis: увеличивает счётчик и гарантирует наличие TTL.
+ * Исключает утечку бессрочных ключей при сбое между INCR и EXPIRE.
+ */
+const REDIS_RATE_LIMIT_LUA = `
+local current = redis.call('INCR', KEYS[1])
+local ttl = redis.call('TTL', KEYS[1])
+if current == 1 or ttl < 0 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+  ttl = tonumber(ARGV[1])
+end
+return { current, ttl }
+`;
+
+function evictOverflowBuckets(nowMs: number) {
   if (memoryBuckets.size < MAX_MEMORY_BUCKETS) {
     return;
   }
-  for (const [key, bucket] of memoryBuckets.entries()) {
-    if (bucket.resetAtMs <= nowMs) {
+
+  // Просроченные чистим не чаще раза в PRUNE_INTERVAL_MS, чтобы не сканировать Map на каждый запрос
+  if (nowMs - lastPruneAtMs >= PRUNE_INTERVAL_MS) {
+    lastPruneAtMs = nowMs;
+    for (const [key, bucket] of memoryBuckets.entries()) {
+      if (bucket.resetAtMs <= nowMs) {
+        memoryBuckets.delete(key);
+      }
+    }
+  }
+
+  // Жёсткий потолок: если всё ещё у лимита, вытесняем порцию старейших бакетов (FIFO)
+  if (memoryBuckets.size >= MAX_MEMORY_BUCKETS) {
+    const targetSize = Math.max(1, MAX_MEMORY_BUCKETS - EVICT_BATCH_SIZE);
+    for (const key of memoryBuckets.keys()) {
       memoryBuckets.delete(key);
+      if (memoryBuckets.size <= targetSize) {
+        break;
+      }
     }
   }
 }
@@ -38,10 +71,12 @@ export function checkMemoryRateLimit(
   windowSeconds: number,
   nowMs: number = Date.now()
 ): RateLimitResult {
-  pruneMemoryBuckets(nowMs);
   const existing = memoryBuckets.get(bucketKey);
 
   if (!existing || existing.resetAtMs <= nowMs) {
+    if (!existing) {
+      evictOverflowBuckets(nowMs);
+    }
     const resetAtMs = nowMs + windowSeconds * 1000;
     memoryBuckets.set(bucketKey, { count: 1, resetAtMs });
     return {
@@ -65,6 +100,12 @@ export function checkMemoryRateLimit(
 /** Сбрасывает in-memory бакеты (для тестов). */
 export function resetMemoryRateLimits() {
   memoryBuckets.clear();
+  lastPruneAtMs = 0;
+}
+
+/** Текущий размер in-memory бакетов (для диагностики и тестов). */
+export function getMemoryRateLimitSize(): number {
+  return memoryBuckets.size;
 }
 
 /**
@@ -80,11 +121,14 @@ export async function checkRateLimit(
 
   if (redis) {
     try {
-      const count = await redis.incr(key);
-      if (count === 1) {
-        await redis.expire(key, windowSeconds);
-      }
-      const ttl = await redis.ttl(key);
+      const raw = (await redis.eval(
+        REDIS_RATE_LIMIT_LUA,
+        1,
+        key,
+        String(windowSeconds)
+      )) as [number | string, number | string];
+      const count = Number(raw?.[0] ?? 1);
+      const ttl = Number(raw?.[1] ?? windowSeconds);
       const effectiveTtl = ttl > 0 ? ttl : windowSeconds;
       const resetAtSeconds = Math.ceil(Date.now() / 1000) + effectiveTtl;
       return {
