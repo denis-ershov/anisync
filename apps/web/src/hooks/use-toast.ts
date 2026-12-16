@@ -9,7 +9,7 @@ import type {
 } from "@/components/ui/toast"
 
 const TOAST_LIMIT = 1
-const TOAST_REMOVE_DELAY = 1000000
+const TOAST_REMOVE_DELAY = 5_000
 
 type ToasterToast = ToastProps & {
   id: string
@@ -58,6 +58,19 @@ interface State {
 
 const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
 
+const clearToastTimeout = (toastId?: string) => {
+  if (toastId === undefined) {
+    toastTimeouts.forEach((timeout) => clearTimeout(timeout))
+    toastTimeouts.clear()
+    return
+  }
+  const existing = toastTimeouts.get(toastId)
+  if (existing) {
+    clearTimeout(existing)
+    toastTimeouts.delete(toastId)
+  }
+}
+
 const addToRemoveQueue = (toastId: string) => {
   if (toastTimeouts.has(toastId)) {
     return
@@ -76,11 +89,15 @@ const addToRemoveQueue = (toastId: string) => {
 
 export const reducer = (state: State, action: Action): State => {
   switch (action.type) {
-    case "ADD_TOAST":
+    case "ADD_TOAST": {
+      const next = [action.toast, ...state.toasts]
+      const evicted = next.slice(TOAST_LIMIT)
+      evicted.forEach((t) => clearToastTimeout(t.id))
       return {
         ...state,
-        toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT),
+        toasts: next.slice(0, TOAST_LIMIT),
       }
+    }
 
     case "UPDATE_TOAST":
       return {
@@ -116,6 +133,7 @@ export const reducer = (state: State, action: Action): State => {
       }
     }
     case "REMOVE_TOAST":
+      clearToastTimeout(action.toastId)
       if (action.toastId === undefined) {
         return {
           ...state,
@@ -182,7 +200,7 @@ function useToast() {
         listeners.splice(index, 1)
       }
     }
-  }, [state])
+  }, [])
 
   return {
     ...state,

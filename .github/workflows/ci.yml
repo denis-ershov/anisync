@@ -42,11 +42,19 @@ jobs:
       - name: Migrate clean PostgreSQL
         run: |
           pnpm --filter @anisync/web db:migrate
-          psql "$DATABASE_URL" -Atc "SELECT to_regclass('public.torrent_watchlist'), to_regclass('public.torrent_releases'), to_regclass('public.release_watchlist_entries')" | grep -q "torrent_watchlist"
+          psql "$DATABASE_URL" -Atc "SELECT to_regclass('public.torrent_watchlist'), to_regclass('public.torrent_releases'), to_regclass('public.release_watchlist_entries'), to_regclass('public.user_api_keys')" | grep -q "torrent_watchlist|torrent_releases|release_watchlist_entries|user_api_keys"
+          psql "$DATABASE_URL" -Atc "SELECT to_regclass('public.release_watchlist_tmdb_type_idx'), to_regclass('public.torrent_watchlist_due_idx'), to_regclass('public.user_library_entries_anime_idx')" | grep -q "release_watchlist_tmdb_type_idx|torrent_watchlist_due_idx|user_library_entries_anime_idx"
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/anisync
 
       - run: pnpm --filter @anisync/web test
+        env:
+          APP_BASE_URL: http://localhost:9002
+          NEXT_PUBLIC_BASE_URL: http://localhost:9002
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/anisync
+          JWT_SECRET: ci-secret-key-ci-secret-key
+
+      - run: pnpm --filter @anisync/web lint
         env:
           APP_BASE_URL: http://localhost:9002
           NEXT_PUBLIC_BASE_URL: http://localhost:9002

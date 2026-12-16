@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16 · fix/audit-wave3-p3 · Волна 3 аудита (M4, D4, R3, R4)
+
+- **M4 (утечка таймеров тостов):** в `apps/web/src/hooks/use-toast.ts` `TOAST_REMOVE_DELAY` снижен с 1 000 000 мс до 5 000 мс, добавлена очистка таймеров при удалении/вытеснении тостов, исправлена лишняя переподписка `useEffect(..., [])`.
+- **D4 (индексы БД):** добавлена миграция `apps/web/drizzle/0016_audit_indexes.sql` (зарегистрирована в `meta/_journal.json`) и обновлена схема `apps/web/src/lib/db/schema.ts`: удалены дублирующие уникальные индексы (`users_username_idx`, `users_email_idx`, `user_api_keys_key_hash_idx`), добавлены недостающие FK-индексы (`user_library_entries_anime_idx`, `user_entry_changes_user_idx`, `user_lists_anime_idx`, `notifications_anime_idx`, `torrent_notification_log_user_idx`) и индексы горячих выборок (`release_watchlist_tmdb_type_idx`, `torrent_watchlist_due_idx`).
+- **R3 (устойчивость Redis и пула БД):** в `apps/web/src/lib/queue/redis.ts` и `queues.ts` разделены опции подключения — web-продюсеры и `pingRedis` используют `maxRetriesPerRequest: 3` и `connectTimeout: 5000`, а BullMQ workers/scheduler сохраняют `maxRetriesPerRequest: null`; в `apps/web/src/lib/db/index.ts` добавлены настраиваемые `DATABASE_POOL_MAX` и `DATABASE_STATEMENT_TIMEOUT_MS` (с обходом startup-параметра для PgBouncer `:6432`).
+- **R4 (CI и документация):** в `.github/workflows/ci.yml` добавлены проверки новых таблиц/индексов и шаг `pnpm lint`; актуализированы `docs/DB_ARCHITECTURE.md` и `docs/COOLIFY_DEPLOY.md` (раздел бэкапов, DR-восстановления и RPO/RTO).
+- Добавлены юнит-тесты `apps/web/tests/audit-wave3-p3.test.ts`. Миграция `0016_audit_indexes.sql` аддитивна/идемпотентна, breaking changes нет.
+
 ## 2026-12-16 · fix/audit-wave2-p2 · Волна 2 аудита (M1, M2, M3, D2, D3, R1, S4, S5)
 
 - **M1 (история BullMQ):** в `apps/web/src/lib/queue/scheduler.ts` добавлены ограничения `removeOnComplete` (`age: 86400, count: 50`) и `removeOnFail` (`age: 7d, count: 100`) для всех repeatable-очередей.

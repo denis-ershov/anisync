@@ -71,24 +71,17 @@ export type NotificationPreferences = {
   telegramShowDescription?: boolean;
 };
 
-export const users = pgTable(
-  'users',
-  {
-    id: serial('id').primaryKey(),
-    username: text('username').notNull().unique(),
-    email: text('email').notNull().unique(),
-    passwordHash: text('password_hash').notNull(),
-    displayName: text('display_name'),
-    role: text('role', { enum: userRoles }).default('user').notNull(),
-    bio: text('bio'),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
-  },
-  (table) => ({
-    usernameIdx: uniqueIndex('users_username_idx').on(table.username),
-    emailIdx: uniqueIndex('users_email_idx').on(table.email),
-  })
-);
+export const users = pgTable('users', {
+  id: serial('id').primaryKey(),
+  username: text('username').notNull().unique(),
+  email: text('email').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  displayName: text('display_name'),
+  role: text('role', { enum: userRoles }).default('user').notNull(),
+  bio: text('bio'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
 
 export const userSettings = pgTable(
   'user_settings',
@@ -214,7 +207,6 @@ export const userApiKeys = pgTable(
   },
   (table) => ({
     userIdIdx: index('user_api_keys_user_id_idx').on(table.userId),
-    keyHashIdx: uniqueIndex('user_api_keys_key_hash_idx').on(table.keyHash),
   })
 );
 
@@ -304,6 +296,7 @@ export const userLibraryEntries = pgTable(
   },
   (table) => ({
     userAnimeUniqueIdx: uniqueIndex('user_library_entries_user_anime_idx').on(table.userId, table.animeId),
+    animeIdx: index('user_library_entries_anime_idx').on(table.animeId),
     userSourceIdx: index('user_library_entries_user_source_idx').on(table.userId, table.sourceService),
     statusIdx: index('user_library_entries_status_idx').on(table.watchStatus),
   })
@@ -326,6 +319,7 @@ export const userEntryChanges = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => ({
+    userIdx: index('user_entry_changes_user_idx').on(table.userId),
     entryIdx: index('user_entry_changes_entry_idx').on(table.libraryEntryId),
     statusIdx: index('user_entry_changes_status_idx').on(table.status),
   })
@@ -409,6 +403,7 @@ export const userLists = pgTable(
   },
   (table) => ({
     userListUniqueIdx: uniqueIndex('user_lists_user_anime_type_idx').on(table.userId, table.animeId, table.listType),
+    animeIdx: index('user_lists_anime_idx').on(table.animeId),
   })
 );
 
@@ -431,6 +426,7 @@ export const notifications = pgTable(
   },
   (table) => ({
     userIdx: index('notifications_user_idx').on(table.userId),
+    animeIdx: index('notifications_anime_idx').on(table.animeId),
     unreadIdx: index('notifications_unread_idx').on(table.readAt),
     moduleIdx: index('notifications_module_idx').on(table.module),
   })
@@ -490,6 +486,7 @@ export const releaseWatchlistEntries = pgTable(
   },
   (table) => ({
     userIdIdx: index('release_watchlist_user_id_idx').on(table.userId),
+    tmdbTypeIdx: index('release_watchlist_tmdb_type_idx').on(table.tmdbId, table.type),
     userTmdbTypeIdx: uniqueIndex('release_watchlist_user_tmdb_type_idx').on(
       table.userId,
       table.tmdbId,
@@ -547,6 +544,7 @@ export const torrentWatchlist = pgTable(
   (table) => ({
     userImdbUnique: uniqueIndex('torrent_watchlist_user_imdb_idx').on(table.userId, table.imdbId),
     userEnabledIdx: index('torrent_watchlist_user_enabled_idx').on(table.userId, table.enabled),
+    dueIdx: index('torrent_watchlist_due_idx').on(table.enabled, table.lastChecked),
     imdbIdx: index('torrent_watchlist_imdb_idx').on(table.imdbId),
   })
 );
@@ -589,6 +587,7 @@ export const torrentNotificationLog = pgTable(
     success: boolean('success').default(true).notNull(),
   },
   (table) => ({
+    userIdx: index('torrent_notification_log_user_idx').on(table.userId),
     imdbIdx: index('torrent_notification_log_imdb_idx').on(table.imdbId),
     sentAtIdx: index('torrent_notification_log_sent_at_idx').on(table.sentAt),
   })

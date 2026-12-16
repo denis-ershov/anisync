@@ -1,7 +1,7 @@
 # Архитектура базы данных AniSync Platform
 
-> **Версия:** 1.1  
-> **Дата:** 2026-11-26  
+> **Версия:** 1.2  
+> **Дата:** 2026-12-16  
 > **СУБД:** PostgreSQL 18 (Coolify resource `anisync-postgres`)
 
 ---
@@ -20,8 +20,8 @@ AniSync использует **Drizzle ORM** и additive-миграции в `ap
 | Anime | `anime_catalog`, `anime_service_ids`, `user_library_entries`, `sync_jobs` | Библиотека аниме и синхронизация провайдеров |
 | Cross-media IDs | `media_external_ids` | Связь TMDB / IMDB / MAL / AniList / Shikimori |
 | Notifications | `notifications` | Единый hub уведомлений по модулям |
-| Releases (фаза 2+) | `release_watchlist_entries` | Watchlist фильмов/сериалов (TMDB) |
-| Torrents (фаза 3–4) | `torrent_watchlist`, `torrent_releases`, `torrent_notification_log` | Целевые таблицы cutover NW (`0006`); runtime watcher пока на NW PG |
+| Releases (фаза 2+) | `release_watchlist_entries` | Watchlist фильмов/сериалов (TMDB), прогресс просмотра сезонов/серий |
+| Torrents | `torrent_watchlist`, `torrent_releases`, `torrent_notification_log` | Локальный мониторинг раздач (Prowlarr + TMDB + Telegram Rich Messages) в основном PostgreSQL AniSync |
 
 ---
 
@@ -35,8 +35,9 @@ AniSync использует **Drizzle ORM** и additive-миграции в `ap
 
 ### `user_sessions`
 
-- Cookie `auth-token` → `session_token` (SHA-256 hash).
+- Cookie `auth-token` → в БД хранится `sha256:<hex>` (с обратной совместимостью dual-read для ранее выданных сессий).
 - `expires_at` — TTL сессии; cleanup через `maintenance.cleanup` / `runRetentionCleanup()`.
+- Смена пароля (`UserService.changePassword`) обновляет `password_hash` и удаляет все сессии пользователя в единой транзакции.
 
 ### `user_api_keys`
 
@@ -89,13 +90,21 @@ AniSync использует **Drizzle ORM** и additive-миграции в `ap
 
 ## Retention
 
-Фоновая очистка (`src/lib/maintenance/retention.ts`), очередь `maintenance.cleanup`:
+Фоновая очистка (`src/lib/maintenance/retention.ts`), очередь `maintenance.cleanup`. Удаление выполняется батчами по 500 записей с общим лимитом времени 20 с (чтобы не блокировать таблицы и не раздувать память Node.js):
 
 | Сущность | Политика (env) | По умолчанию |
 |----------|----------------|--------------|
 | `user_sessions` | expired `expires_at` | немедленно |
-| `sync_jobs` | completed старше N дней | `RETENTION_SYNC_JOBS_DAYS=180` |
+| `sync_jobs` | `completed` и `failed` старше N дней | `RETENTION_SYNC_JOBS_DAYS=180` |
 | `sync_job_attempts` | старше N дней | `RETENTION_SYNC_JOB_ATTEMPTS_DAYS=90` |
+| `notifications` | прочитанные старше N дней (или любые старше 2N дней) | `RETENTION_NOTIFICATIONS_DAYS=90` |
+| `torrent_notification_log` | старше N дней | `RETENTION_TORRENT_LOGS_DAYS=90` |
+
+## Индексы и пул соединений
+
+- Миграция `drizzle/0016_audit_indexes.sql` удаляет дублирующие уникальные индексы (`users_username_idx`, `users_email_idx`, `user_api_keys_key_hash_idx`) и добавляет FK/горячие индексы (`user_library_entries_anime_idx`, `user_entry_changes_user_idx`, `user_lists_anime_idx`, `notifications_anime_idx`, `torrent_notification_log_user_idx`, `release_watchlist_tmdb_type_idx`, `torrent_watchlist_due_idx`).
+- TLS-подключение управляется единым модулем `src/lib/db/ssl.ts` (`verify-ca` и `verify-full` проверяют сертификат, поддерживается кастомный CA через `DATABASE_SSL_CA` / `PGSSLROOTCERT` / `sslrootcert`).
+- Размер пула и `statement_timeout` (для прямого `:5432`) настраиваются через `DATABASE_POOL_MAX` (по умолчанию 10) и `DATABASE_STATEMENT_TIMEOUT_MS` (по умолчанию 30000 мс).
 
 ---
 

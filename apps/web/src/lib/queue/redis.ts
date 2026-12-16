@@ -11,11 +11,12 @@ export type QueueConnectionOptions = {
   username?: string;
   password?: string;
   db?: number;
-  maxRetriesPerRequest: null;
+  maxRetriesPerRequest: number | null;
+  connectTimeout?: number;
   tls?: Record<string, never>;
 };
 
-export function getQueueConnectionOptions(source: AppEnv = env): QueueConnectionOptions {
+function buildBaseRedisOptions(source: AppEnv = env): Omit<QueueConnectionOptions, 'maxRetriesPerRequest'> {
   if (!source.REDIS_URL) {
     throw new Error('REDIS_URL is not configured');
   }
@@ -30,8 +31,30 @@ export function getQueueConnectionOptions(source: AppEnv = env): QueueConnection
     username: url.username || undefined,
     password: url.password || undefined,
     db: Number.isFinite(db) ? db : undefined,
-    maxRetriesPerRequest: null,
+    connectTimeout: 5_000,
     tls: url.protocol === 'rediss:' ? {} : undefined,
+  };
+}
+
+/**
+ * Опции подключения для BullMQ Workers и Scheduler.
+ * По документации BullMQ consumers требуют maxRetriesPerRequest: null для восстановления соединения.
+ */
+export function getQueueConnectionOptions(source: AppEnv = env): QueueConnectionOptions {
+  return {
+    ...buildBaseRedisOptions(source),
+    maxRetriesPerRequest: null,
+  };
+}
+
+/**
+ * Опции подключения для web-продюсеров и health-checks (R3):
+ * ограниченный бюджет ретраев, чтобы HTTP-запросы не зависали при недоступном Redis.
+ */
+export function getProducerConnectionOptions(source: AppEnv = env): QueueConnectionOptions {
+  return {
+    ...buildBaseRedisOptions(source),
+    maxRetriesPerRequest: 3,
   };
 }
 
@@ -45,7 +68,7 @@ export async function pingRedis(source: AppEnv = env) {
   }
 
   const queue = new Queue('health-check', {
-    connection: getQueueConnectionOptions(source),
+    connection: getProducerConnectionOptions(source),
     prefix: getBullMqPrefix(),
   });
 

@@ -1,6 +1,6 @@
 import { Queue } from 'bullmq';
 
-import { getBullMqPrefix, getQueueConnectionOptions } from '@/lib/queue/redis';
+import { getBullMqPrefix, getProducerConnectionOptions } from '@/lib/queue/redis';
 import { JOB_NAMES, QUEUE_NAMES, type QueueName } from '@/lib/queue/names';
 
 const queues = new Map<QueueName, Queue>();
@@ -12,7 +12,7 @@ export function getQueue(name: QueueName) {
   }
 
   const queue = new Queue(name, {
-    connection: getQueueConnectionOptions(),
+    connection: getProducerConnectionOptions(),
     prefix: getBullMqPrefix(),
     defaultJobOptions: {
       removeOnComplete: {

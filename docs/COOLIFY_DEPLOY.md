@@ -167,11 +167,26 @@ node --import tsx scripts/seed-bootstrap-admin.ts
 
 ---
 
-## 7. Откат и бэкапы
+## 7. Откат, бэкапы и восстановление (DR)
 
-- Приложение: предыдущий commit в Coolify.
-- Данные: бэкапы внешнего Postgres (Coolify Database backups).
-- Redis Coolify Database — очереди/кэш, не источник истины.
+- **Приложение:** откат на предыдущий commit/образ в Coolify.
+- **Redis:** используется только для очередей BullMQ и кеша, не является источником истины (при пересоздании очереди и кеш прогреваются автоматически).
+- **PostgreSQL (источник истины):**
+  - **Целевые показатели:** RPO ≤ 24 ч (ежедневный автоматический бэкап Coolify Database + ручной снимок перед крупными изменениями), RTO ≤ 30 мин.
+  - **Хранение и доступ:** хранить зашифрованные дампы во внешнем S3-совместимом хранилище (Coolify Scheduled Backups → S3) с ограниченным доступом, ротация минимум 14 дней.
+  - **Ручной дамп перед релизом:**
+    ```bash
+    pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges -f "anisync-$(date +%Y%m%d-%H%M).dump"
+    ```
+  - **Восстановление в пустую/новую БД:**
+    ```bash
+    pg_restore --clean --if-exists --no-owner --no-privileges --dbname="$TARGET_DATABASE_URL" anisync-YYYYMMDD-HHMM.dump
+    ```
+  - **Проверка после восстановления:**
+    1. Запустить `pnpm --filter @anisync/web db:migrate` (должно завершиться без ошибок).
+    2. Проверить количество строк в ключевых таблицах (`users`, `user_library_entries`, `release_watchlist_entries`, `torrent_watchlist`).
+    3. Проверить `GET /api/health/ready` (`database: "ok"`, `redis: "ok"`).
+  - **Регулярный DR-тест:** не реже раза в квартал разворачивать последний дамп в изолированную тестовую БД PostgreSQL 18 и сверять контрольные суммы.
 
 ---
 
