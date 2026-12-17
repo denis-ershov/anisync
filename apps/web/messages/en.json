@@ -293,7 +293,19 @@
     "animeWatched": "Anime Watched",
     "animeWatching": "Anime Watching",
     "animePlanned": "Anime Planned",
-    "meanScore": "Mean Score"
+    "meanScore": "Mean Score",
+    "gamesStatsTitle": "Games",
+    "gamesCompleted": "Games Completed",
+    "gamesPlaying": "Playing Now",
+    "gamesPlanned": "Games Planned",
+    "gamesHours": "Hours Played",
+    "allGamesLink": "My games",
+    "mediaFilter": {
+      "all": "All",
+      "anime": "Anime",
+      "releases": "Releases",
+      "games": "Games"
+    }
   },
   "SettingsLayout": {
     "title": "Settings",
@@ -549,7 +561,19 @@
     "profileUpdated": "Profile Updated",
     "profileUpdatedDescription": "Your profile has been updated successfully.",
     "updateError": "Update Failed",
-    "updateErrorDescription": "Failed to update profile. Please try again."
+    "updateErrorDescription": "Failed to update profile. Please try again.",
+    "avatar": {
+      "title": "Profile photo",
+      "hint": "PNG, JPG, or WebP up to 5 MB. Automatically cropped to a square.",
+      "upload": "Upload photo",
+      "remove": "Remove",
+      "tooLarge": "File is too large. Maximum size is 5 MB.",
+      "updatedTitle": "Photo updated",
+      "updatedDescription": "Your new avatar has been saved.",
+      "removedTitle": "Photo removed",
+      "errorTitle": "Photo upload failed",
+      "errorDescription": "Failed to update profile photo. Please try another file."
+    }
   },
   "PlatformNav": {
     "ariaLabel": "Platform sections",
@@ -898,6 +922,10 @@
     "animeLabel": "Anime",
     "showLabel": "Series",
     "movieLabel": "Movie",
+    "gameLabel": "Game",
+    "gameRelease": "Game release",
+    "playingStatus": "Playing",
+    "hoursShort": "h",
     "digitalRelease": "Digital release",
     "episodeOut": "Episode {episode}",
     "seasonEpisode": "Season {season} · Ep. {episode}",

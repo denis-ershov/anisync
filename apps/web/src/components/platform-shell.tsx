@@ -20,6 +20,7 @@ import { useTranslations } from 'next-intl';
 import { BrandLogo } from '@/components/brand-logo';
 import { GlobalSearchDialog } from '@/components/global-search-dialog';
 import { NotificationsBell } from '@/components/notifications-bell';
+import { UserAvatar } from '@/components/user-avatar';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -119,8 +120,6 @@ export function PlatformShell({ children }: PlatformShellProps) {
     router.push('/login');
   };
 
-  const userInitial = (user?.username?.[0] || user?.email?.[0] || 'U').toUpperCase();
-
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* Единая верхняя панель навигации для всех разделов */}
@@ -186,9 +185,14 @@ export function PlatformShell({ children }: PlatformShellProps) {
                   <button
                     type="button"
                     aria-label={t('profile')}
-                    className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-accent text-sm font-extrabold text-[var(--iris)] transition-colors hover:bg-accent/80"
+                    className="inline-flex h-11 w-11 items-center justify-center overflow-hidden rounded-full ring-offset-background transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {userInitial}
+                    <UserAvatar
+                      username={user.username}
+                      email={user.email}
+                      avatarUrl={user.avatarUrl}
+                      className="h-11 w-11"
+                    />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">

@@ -23,11 +23,17 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const summaryOnly = searchParams.get('summary') === '1';
+  const scope = searchParams.get('scope');
 
   try {
     if (summaryOnly) {
       const counts = await GameService.getLibraryCounts(userId);
       return NextResponse.json({ counts });
+    }
+
+    if (scope === 'week') {
+      const items = await GameService.listWeekEntries(userId);
+      return NextResponse.json({ items });
     }
 
     const statusParam = searchParams.get('status') || 'all';

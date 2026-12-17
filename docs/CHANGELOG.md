@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-17 · feat/profile-avatar-and-games-week-profile · Аватар пользователя, игры в «Моей неделе» и на `/profile`
+
+- **Аватар пользователя (`0019_user_avatar.sql`, `avatar.ts`, `user-service.ts`, `/api/user/profile/avatar`, `/api/user/avatar/[userId]`, `user-avatar.tsx`, `platform-shell.tsx`, `settings/profile/page.tsx`):** добавлена загрузка, обрезка до квадрата 256×256 на клиенте, серверная валидация по magic bytes (PNG/JPEG/WebP ≤ 256 КиБ, отклонение SVG/HTML), хранение в PostgreSQL (`users.avatar_data`, `avatar_mime`, `avatar_updated_at`), раздача с `X-Content-Type-Options: nosniff` и отображение в шапке, профиле и настройках.
+- **Игры в «Моей неделе» (`game-service.ts`, `/api/games/library?scope=week`, `week-profile-helpers.ts`, `my-week-view.tsx`, `media-artwork.tsx`, `media-card.tsx`):** игры из библиотеки (`plan`, `playing`, `on_hold`) с точной датой релиза на текущей неделе попадают в календарь «Моей недели», а игры в статусе `playing` вне недели — в блок «Продолжить просмотр»; клик открывает `GameDetailModal`.
+- **Игры на `/profile` (`profile/page.tsx`, `/api/user/profile/stats`, `profile-collection-section.tsx`):** при включённой интеграции IGDB добавлен компактный ряд карточек игровой статистики (пройдено, играю, в планах, наиграно / средняя оценка), фильтр типа медиа (`Все · Аниме · Релизы · Игры`, синхронизированный с `?media=...`), единый маппинг статусов и модалка `GameDetailModal`.
+- **Локализация и тесты:** обновлены `apps/web/messages/{ru,en}.json`, добавлены тесты в `apps/web/tests/profile-avatar-and-week.test.ts`.
+- **Миграции / откат:** additive-миграция `apps/web/drizzle/0019_user_avatar.sql` (nullable-поля `avatar_data`, `avatar_mime`, `avatar_updated_at` в `users`), применяется автоматически при старте; откат безопасен возвратом предыдущего образа без удаления столбцов.
+
 ## 2026-12-17 · fix/games-spotlight-trending-modal · Spotlight 3 мес, сортировка «Популярные новинки» и полировка модалки
 
 - **Spotlight (2–3 мес):** окно `listIgdbSpotlightGames` сужено до 90 дней (fallback 180 дней), кеш поднят до `v2`.

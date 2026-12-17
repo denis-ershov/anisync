@@ -33,6 +33,7 @@ AniSync использует **Drizzle ORM** и additive-миграции в `ap
 - `role`: `user` | `admin` — RBAC для админ-функций и cutover.
 - `display_name`: отображаемое имя (опционально).
 - `username`, `email`, `password_hash`, `bio` — существующие поля.
+- `avatar_data`, `avatar_mime`, `avatar_updated_at` — сжатый аватар пользователя (PNG/JPEG/WebP ≤ 256 КиБ, base64, миграция `drizzle/0019_user_avatar.sql`), хранится в PostgreSQL чтобы переживать пересборки контейнера.
 
 ### `user_sessions`
 

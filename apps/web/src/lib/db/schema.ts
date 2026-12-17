@@ -81,6 +81,9 @@ export const users = pgTable('users', {
   displayName: text('display_name'),
   role: text('role', { enum: userRoles }).default('user').notNull(),
   bio: text('bio'),
+  avatarData: text('avatar_data'),
+  avatarMime: text('avatar_mime'),
+  avatarUpdatedAt: timestamp('avatar_updated_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

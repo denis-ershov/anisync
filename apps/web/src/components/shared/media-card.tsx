@@ -20,7 +20,7 @@ type MediaCardProps = {
    * в режиме «Кадры» (`frames`), когда `backdropUrl` ещё не задан.
    */
   backdropQuery?: Omit<UseCleanBackdropInput, 'enabled' | 'existingBackdropUrl'>;
-  kind?: 'anime' | 'movie' | 'show';
+  kind?: 'anime' | 'movie' | 'show' | 'game';
   mode?: MediaCardMode;
   stamp?: ReactNode;
   corner?: ReactNode;
@@ -186,7 +186,7 @@ type MediaRowProps = {
   title: string;
   subtitle?: ReactNode;
   posterUrl?: string | null;
-  kind?: 'anime' | 'movie' | 'show';
+  kind?: 'anime' | 'movie' | 'show' | 'game';
   stat?: ReactNode;
   actions?: ReactNode;
   onOpen?: () => void;

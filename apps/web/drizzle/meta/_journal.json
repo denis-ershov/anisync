@@ -134,6 +134,13 @@
       "when": 1797540000000,
       "tag": "0018_game_favorites",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797550000000,
+      "tag": "0019_user_avatar",
+      "breakpoints": true
     }
   ]
 }

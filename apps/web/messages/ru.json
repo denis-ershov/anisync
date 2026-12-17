@@ -293,7 +293,19 @@
     "animeWatched": "Просмотрено",
     "animeWatching": "Смотрю",
     "animePlanned": "Запланировано",
-    "meanScore": "Средняя оценка"
+    "meanScore": "Средняя оценка",
+    "gamesStatsTitle": "Игры",
+    "gamesCompleted": "Пройдено игр",
+    "gamesPlaying": "Играю сейчас",
+    "gamesPlanned": "В планах",
+    "gamesHours": "Наиграно",
+    "allGamesLink": "Мои игры",
+    "mediaFilter": {
+      "all": "Все",
+      "anime": "Аниме",
+      "releases": "Релизы",
+      "games": "Игры"
+    }
   },
   "SettingsLayout": {
     "title": "Настройки",
@@ -549,7 +561,19 @@
     "profileUpdated": "Профиль обновлен",
     "profileUpdatedDescription": "Ваш профиль был успешно обновлен.",
     "updateError": "Ошибка обновления",
-    "updateErrorDescription": "Не удалось обновить профиль. Пожалуйста, попробуйте снова."
+    "updateErrorDescription": "Не удалось обновить профиль. Пожалуйста, попробуйте снова.",
+    "avatar": {
+      "title": "Фотография профиля",
+      "hint": "PNG, JPG или WebP до 5 МБ. Изображение автоматически обрежется до квадрата.",
+      "upload": "Загрузить фото",
+      "remove": "Удалить",
+      "tooLarge": "Файл слишком большой. Максимальный размер — 5 МБ.",
+      "updatedTitle": "Фото обновлено",
+      "updatedDescription": "Новый аватар сохранён и отображается в профиле.",
+      "removedTitle": "Фото удалено",
+      "errorTitle": "Ошибка загрузки фото",
+      "errorDescription": "Не удалось обновить фото профиля. Попробуйте другой файл."
+    }
   },
   "PlatformNav": {
     "ariaLabel": "Разделы платформы",
@@ -898,6 +922,10 @@
     "animeLabel": "Аниме",
     "showLabel": "Сериал",
     "movieLabel": "Фильм",
+    "gameLabel": "Игра",
+    "gameRelease": "Релиз игры",
+    "playingStatus": "Играю",
+    "hoursShort": "ч",
     "digitalRelease": "Цифровой релиз",
     "episodeOut": "Серия {episode}",
     "seasonEpisode": "Сезон {season} · Серия {episode}",

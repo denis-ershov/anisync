@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCurrentUserId } from '@/lib/api/auth';
 import type { UpdateUserData } from '@/lib/types';
+import { buildUserAvatarUrl } from '@/lib/avatar';
 import { UserService } from '@/lib/services/user-service';
 
 export async function PUT(request: NextRequest) {
@@ -30,8 +31,16 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to update user' }, { status: 500 });
     }
 
-    const { passwordHash, ...userWithoutPassword } = updatedUser;
-    return NextResponse.json({ message: 'Profile updated successfully', user: userWithoutPassword });
+    const { passwordHash, avatarData, avatarMime, ...userSafe } = updatedUser;
+    void passwordHash;
+    void avatarMime;
+    return NextResponse.json({
+      message: 'Profile updated successfully',
+      user: {
+        ...userSafe,
+        avatarUrl: buildUserAvatarUrl(updatedUser.id, updatedUser.avatarUpdatedAt, Boolean(avatarData)),
+      },
+    });
   } catch {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { eq, or } from 'drizzle-orm';
+import { buildUserAvatarUrl, type AllowedAvatarMime } from '@/lib/avatar';
 import { db, userGameSettings, userSettings, userSessions, users, torrentMetadataRefreshFields, type TorrentMetadataRefreshField } from '@/lib/db';
 import { env } from '@/lib/config';
 import type { User, UserSettings } from '@/lib/db/schema';
@@ -33,6 +34,7 @@ function toAuthUser(user: User, settings: UserSettings, igdbEnabled = false): Au
     displayName: user.displayName || undefined,
     role: user.role,
     bio: user.bio || undefined,
+    avatarUrl: buildUserAvatarUrl(user.id, user.avatarUpdatedAt, Boolean(user.avatarData)),
     settings: {
       id: settings.id,
       userId: settings.userId,
@@ -250,6 +252,58 @@ export class UserService {
 
   static async clearUserSessions(userId: number) {
     await db.delete(userSessions).where(eq(userSessions.userId, userId));
+  }
+
+  static async updateUserAvatar(
+    userId: number,
+    base64Data: string,
+    mime: AllowedAvatarMime
+  ): Promise<string | null> {
+    const now = new Date();
+    const [updated] = await db
+      .update(users)
+      .set({
+        avatarData: base64Data,
+        avatarMime: mime,
+        avatarUpdatedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(users.id, userId))
+      .returning({ id: users.id, avatarUpdatedAt: users.avatarUpdatedAt });
+
+    if (!updated) return null;
+    return buildUserAvatarUrl(updated.id, updated.avatarUpdatedAt, true);
+  }
+
+  static async clearUserAvatar(userId: number): Promise<void> {
+    await db
+      .update(users)
+      .set({
+        avatarData: null,
+        avatarMime: null,
+        avatarUpdatedAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId));
+  }
+
+  static async getUserAvatar(userId: number): Promise<{ data: Buffer; mime: string } | null> {
+    const [row] = await db
+      .select({
+        avatarData: users.avatarData,
+        avatarMime: users.avatarMime,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!row?.avatarData || !row?.avatarMime) {
+      return null;
+    }
+    return {
+      data: Buffer.from(row.avatarData, 'base64'),
+      mime: row.avatarMime,
+    };
   }
 }
 

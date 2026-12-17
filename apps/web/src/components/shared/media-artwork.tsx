@@ -1,6 +1,6 @@
 'use client';
 
-import { Film, Tv } from 'lucide-react';
+import { Film, Gamepad2, Tv } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 
@@ -9,7 +9,7 @@ type MediaArtworkProps = {
   backdropUrl?: string | null;
   alt?: string;
   preferWide?: boolean;
-  kind?: 'anime' | 'movie' | 'show';
+  kind?: 'anime' | 'movie' | 'show' | 'game';
   className?: string;
   imgClassName?: string;
 };
@@ -43,6 +43,8 @@ export function MediaArtwork({
       >
         {kind === 'movie' ? (
           <Film className="h-9 w-9 opacity-60" aria-hidden />
+        ) : kind === 'game' ? (
+          <Gamepad2 className="h-9 w-9 opacity-60" aria-hidden />
         ) : (
           <Tv className="h-9 w-9 opacity-60" aria-hidden />
         )}

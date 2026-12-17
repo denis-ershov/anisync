@@ -98,6 +98,7 @@ export interface AuthUser {
   displayName?: string;
   role: 'user' | 'admin';
   bio?: string;
+  avatarUrl?: string | null;
   settings: UserSettings;
 }
 

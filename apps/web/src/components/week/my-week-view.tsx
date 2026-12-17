@@ -6,6 +6,7 @@ import { Check, CheckCircle2, Clock3, Ellipsis, Star } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { AnimeDetailModal } from '@/components/anime-detail-modal';
+import { GameDetailModal } from '@/components/games/game-detail-modal';
 import {
   EpisodeProgressMeter,
   MediaArtwork,
@@ -22,6 +23,12 @@ import { useMarkEpisode } from '@/hooks/use-mark-episode';
 import { useAuth } from '@/contexts/auth-context';
 import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
 import { mapLibraryResponseToAnimeList } from '@/lib/anime-api-mapper';
+import { localizeGameGenre } from '@/lib/games/dictionaries';
+import type { GameLibraryEntryDto } from '@/lib/games/types';
+import {
+  getGameWeekDayOffset,
+  isGameEligibleForWeekRelease,
+} from '@/lib/games/week-profile-helpers';
 import { evaluateShowContinueWatching } from '@/lib/releases/show-progress';
 import { isClientFeatureEnabled } from '@/lib/feature-flags';
 import type { ReleaseWatchlistItem } from '@/lib/releases/types';
@@ -47,7 +54,7 @@ const DAY_INDEX_MAP: Record<string, number> = {
 
 type WeekEvent = {
   key: string;
-  kind: 'anime' | 'show' | 'movie';
+  kind: 'anime' | 'show' | 'movie' | 'game';
   dayOffset: number; // 0..6 (0 = today)
   title: string;
   originalTitle?: string | null;
@@ -65,6 +72,7 @@ type WeekEvent = {
   status?: string | null;
   anime?: Anime;
   release?: ReleaseWatchlistItem;
+  game?: GameLibraryEntryDto;
 };
 
 function startOfLocalDay(date: Date): Date {
@@ -107,6 +115,7 @@ function HeroFeatureCard({
 }) {
   const t = useTranslations('MyWeek');
   const cleanBackdrop = useCleanBackdrop({
+    enabled: event.kind !== 'game',
     existingBackdropUrl: event.backdropUrl,
     tmdbId: event.tmdbId,
     mediaType: event.kind === 'movie' ? 'movie' : 'tv',
@@ -177,7 +186,7 @@ function HeroFeatureCard({
           {event.rating != null && event.rating > 0 ? (
             <span className="inline-flex items-center gap-1 font-extrabold text-[#ffdc88]">
               <Star className="h-3.5 w-3.5 fill-current" aria-hidden />
-              {event.rating.toFixed(1)}
+              {event.kind === 'game' ? `IGDB ${Math.round(event.rating)}` : event.rating.toFixed(1)}
             </span>
           ) : null}
           {event.genre ? (
@@ -270,9 +279,11 @@ function WeekContent() {
   const [selectedDay, setSelectedDay] = useState<number>(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailAnime, setDetailAnime] = useState<Anime | null>(null);
+  const [detailGameId, setDetailGameId] = useState<number | null>(null);
   const { markingId, handleMarkEpisode } = useMarkEpisode();
 
   const releasesEnabled = isClientFeatureEnabled('releases');
+  const gamesEnabled = isClientFeatureEnabled('games') && Boolean(user?.settings?.igdbEnabled);
   const lang = locale === 'ru' ? 'ru' : 'en';
   const intlLocale = locale === 'ru' ? 'ru-RU' : 'en-US';
 
@@ -284,6 +295,18 @@ function WeekContent() {
       if (!res.ok) throw new Error('Failed to load anime schedule');
       const data = await res.json();
       return mapLibraryResponseToAnimeList(data);
+    },
+    staleTime: 60_000,
+  });
+
+  const gamesQuery = useQuery<GameLibraryEntryDto[]>({
+    queryKey: ['my-week', 'games'],
+    enabled: gamesEnabled,
+    queryFn: async () => {
+      const res = await fetch('/api/games/library?scope=week', { credentials: 'include' });
+      if (!res.ok) throw new Error('Failed to load games schedule');
+      const data = (await res.json()) as { entries?: GameLibraryEntryDto[] };
+      return Array.isArray(data.entries) ? data.entries : [];
     },
     staleTime: 60_000,
   });
@@ -319,6 +342,7 @@ function WeekContent() {
     const buckets: WeekEvent[][] = Array.from({ length: 7 }, () => []);
     const animeList = animeQuery.data ?? [];
     const releaseList = releasesQuery.data ?? [];
+    const gameList = gamesQuery.data ?? [];
 
     for (const anime of animeList) {
       if (anime.watchStatus !== 'watching' && anime.watchStatus !== 'rewatching') {
@@ -398,6 +422,38 @@ function WeekContent() {
         airedEpisodes: rel.nextEpisodeNumber && (!rel.watchedSeason || rel.watchedSeason === rel.nextEpisodeSeason)
           ? rel.nextEpisodeNumber - 1 : null,
         release: rel,
+      });
+    }
+
+    for (const game of gameList) {
+      if (!isGameEligibleForWeekRelease(game.status)) continue;
+      const dayOffset = getGameWeekDayOffset(game.firstReleaseDate, today);
+      if (dayOffset === null) continue;
+
+      const genre = game.genres?.[0] ? localizeGameGenre(game.genres[0], lang) : null;
+      const platform =
+        game.platformName ||
+        game.platforms?.[0]?.name ||
+        null;
+
+      buckets[dayOffset].push({
+        key: `game:${game.igdbId}`,
+        kind: 'game',
+        dayOffset,
+        title: game.title,
+        originalTitle: game.title,
+        posterUrl: game.coverUrl ?? null,
+        backdropUrl: game.backdropUrl ?? null,
+        rating: game.igdbRating ?? null,
+        genre,
+        studio: platform,
+        timeLabel: null,
+        eventLabel: platform ? `${t('gameRelease')} · ${platform}` : t('gameRelease'),
+        watchedEpisodes: 0,
+        totalEpisodes: 0,
+        airedEpisodes: null,
+        status: game.status,
+        game,
       });
     }
 
@@ -502,8 +558,44 @@ function WeekContent() {
         });
       }
     }
+
+    for (const game of gameList) {
+      if (game.status !== 'playing') continue;
+      if (weekKeys.has(`game:${game.igdbId}`)) continue;
+
+      const genre = game.genres?.[0] ? localizeGameGenre(game.genres[0], lang) : null;
+      const platform =
+        game.platformName ||
+        game.platforms?.[0]?.name ||
+        null;
+      const hoursLabel =
+        game.hoursPlayed != null && game.hoursPlayed > 0
+          ? `${game.hoursPlayed} ${t('hoursShort')}`
+          : t('playingStatus');
+
+      queue.push({
+        key: `continue:game:${game.igdbId}`,
+        kind: 'game',
+        dayOffset: 0,
+        title: game.title,
+        originalTitle: game.title,
+        posterUrl: game.coverUrl ?? null,
+        backdropUrl: game.backdropUrl ?? null,
+        rating: game.igdbRating ?? null,
+        genre,
+        studio: platform,
+        timeLabel: null,
+        eventLabel: hoursLabel,
+        watchedEpisodes: 0,
+        totalEpisodes: 0,
+        airedEpisodes: null,
+        status: game.status,
+        game,
+      });
+    }
+
     return { eventsByDay: buckets, continueWatching: queue };
-  }, [animeQuery.data, releasesQuery.data, today, intlLocale, locale, t]);
+  }, [animeQuery.data, releasesQuery.data, gamesQuery.data, today, intlLocale, locale, lang, t]);
 
   const dayEvents = eventsByDay[selectedDay] ?? [];
   const totalWeekEvents = eventsByDay.reduce((sum, list) => sum + list.length, 0);
@@ -514,15 +606,26 @@ function WeekContent() {
   const handleOpenEvent = (event: WeekEvent) => {
     if (event.anime) {
       setDetailAnime(event.anime);
-    } else {
-      if (event.release) openDetail(watchlistItemToCatalogItem(event.release));
+    } else if (event.game) {
+      setDetailGameId(event.game.igdbId);
+    } else if (event.release) {
+      openDetail(watchlistItemToCatalogItem(event.release));
     }
   };
 
-  const isLoading = animeQuery.isLoading && (!releasesEnabled || releasesQuery.isLoading);
-  const isAllError = animeQuery.isError && (!releasesEnabled || releasesQuery.isError);
+  const isLoading =
+    animeQuery.isLoading &&
+    (!releasesEnabled || releasesQuery.isLoading) &&
+    (!gamesEnabled || gamesQuery.isLoading);
+  const isAllError =
+    animeQuery.isError &&
+    (!releasesEnabled || releasesQuery.isError) &&
+    (!gamesEnabled || gamesQuery.isError);
   const isDegraded =
-    !isAllError && (animeQuery.isError || (releasesEnabled && releasesQuery.isError));
+    !isAllError &&
+    (animeQuery.isError ||
+      (releasesEnabled && releasesQuery.isError) ||
+      (gamesEnabled && gamesQuery.isError));
 
   return (
     <div className="mx-auto w-[min(1280px,93%)]">
@@ -552,6 +655,7 @@ function WeekContent() {
           onAction={() => {
             void animeQuery.refetch();
             if (releasesEnabled) void releasesQuery.refetch();
+            if (gamesEnabled) void gamesQuery.refetch();
           }}
         />
       ) : null}
@@ -588,7 +692,12 @@ function WeekContent() {
                     key={ev.key}
                     className="h-1.5 w-1.5 rounded-full"
                     style={{
-                      backgroundColor: ev.kind === 'anime' ? 'var(--iris)' : 'var(--mint)',
+                      backgroundColor:
+                        ev.kind === 'anime'
+                          ? 'var(--iris)'
+                          : ev.kind === 'game'
+                            ? '#f5b942'
+                            : 'var(--mint)',
                     }}
                   />
                 ))}
@@ -609,6 +718,7 @@ function WeekContent() {
           onAction={() => {
             void animeQuery.refetch();
             if (releasesEnabled) void releasesQuery.refetch();
+            if (gamesEnabled) void gamesQuery.refetch();
           }}
         />
       ) : totalWeekEvents === 0 && continueWatching.length === 0 ? (
@@ -676,7 +786,8 @@ function WeekContent() {
                         isSelected ? 'text-[var(--iris)]' : 'text-muted-foreground',
                       )}
                     >
-                      {ev.timeLabel || (ev.kind === 'anime' ? 'TV' : 'TMDB')}
+                      {ev.timeLabel ||
+                        (ev.kind === 'anime' ? 'TV' : ev.kind === 'game' ? 'IGDB' : 'TMDB')}
                     </time>
                     <span className="relative flex items-center justify-center">
                       <i
@@ -686,7 +797,9 @@ function WeekContent() {
                             ? 'var(--iris)'
                             : ev.kind === 'anime'
                               ? 'var(--iris)'
-                              : 'var(--mint)',
+                              : ev.kind === 'game'
+                                ? '#f5b942'
+                                : 'var(--mint)',
                           boxShadow: isSelected ? '0 0 0 4px rgba(170,143,255,0.2)' : undefined,
                         }}
                       />
@@ -786,13 +899,17 @@ function WeekContent() {
               title={ev.title}
               posterUrl={ev.posterUrl}
               backdropUrl={ev.backdropUrl}
-              backdropQuery={{
-                tmdbId: ev.tmdbId,
-                title: ev.originalTitle || ev.title,
-                altTitle: ev.title,
-                mediaType: ev.kind === 'movie' ? 'movie' : 'tv',
-                isAnime: ev.kind === 'anime',
-              }}
+              backdropQuery={
+                ev.kind === 'game'
+                  ? undefined
+                  : {
+                      tmdbId: ev.tmdbId,
+                      title: ev.originalTitle || ev.title,
+                      altTitle: ev.title,
+                      mediaType: ev.kind === 'movie' ? 'movie' : 'tv',
+                      isAnime: ev.kind === 'anime',
+                    }
+              }
               kind={ev.kind}
               mode={mode === 'portraits' ? 'portraits' : 'frames'}
               onOpen={() => handleOpenEvent(ev)}
@@ -804,11 +921,18 @@ function WeekContent() {
               }
               metaLine={
                 <>
-                  <span>{ev.genre || (ev.kind === 'anime' ? t('animeLabel') : t('showLabel'))}</span>
+                  <span>
+                    {ev.genre ||
+                      (ev.kind === 'anime'
+                        ? t('animeLabel')
+                        : ev.kind === 'game'
+                          ? t('gameLabel')
+                          : t('showLabel'))}
+                  </span>
                   {ev.rating ? (
                     <span className="inline-flex items-center gap-1 font-extrabold text-amber-400">
                       <Star className="h-3 w-3 fill-current" />
-                      {ev.rating.toFixed(1)}
+                      {ev.kind === 'game' ? `IGDB ${Math.round(ev.rating)}` : ev.rating.toFixed(1)}
                     </span>
                   ) : null}
                 </>
@@ -891,13 +1015,17 @@ function WeekContent() {
                   title={ev.title}
                   posterUrl={ev.posterUrl}
                   backdropUrl={ev.backdropUrl}
-                  backdropQuery={{
-                    tmdbId: ev.tmdbId,
-                    title: ev.originalTitle || ev.title,
-                    altTitle: ev.title,
-                    mediaType: ev.kind === 'movie' ? 'movie' : 'tv',
-                    isAnime: Boolean(ev.anime),
-                  }}
+                  backdropQuery={
+                    ev.kind === 'game'
+                      ? undefined
+                      : {
+                          tmdbId: ev.tmdbId,
+                          title: ev.originalTitle || ev.title,
+                          altTitle: ev.title,
+                          mediaType: ev.kind === 'movie' ? 'movie' : 'tv',
+                          isAnime: Boolean(ev.anime),
+                        }
+                  }
                   kind={ev.kind}
                   mode={mode === 'portraits' ? 'portraits' : 'frames'}
                   onOpen={() => handleOpenEvent(ev)}
@@ -905,17 +1033,21 @@ function WeekContent() {
                     ev.rating ? (
                       <>
                         <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                        <span>{ev.rating.toFixed(1)}</span>
+                        <span>
+                          {ev.kind === 'game' ? `IGDB ${Math.round(ev.rating)}` : ev.rating.toFixed(1)}
+                        </span>
                       </>
                     ) : (
                       <span>
                         {ev.kind === 'anime'
                           ? t('animeLabel')
-                          : ev.kind === 'movie'
-                            ? locale === 'ru'
-                              ? 'Фильм'
-                              : 'Movie'
-                            : t('showLabel')}
+                          : ev.kind === 'game'
+                            ? t('gameLabel')
+                            : ev.kind === 'movie'
+                              ? locale === 'ru'
+                                ? 'Фильм'
+                                : 'Movie'
+                              : t('showLabel')}
                       </span>
                     )
                   }
@@ -928,13 +1060,15 @@ function WeekContent() {
                             ? locale === 'ru'
                               ? 'Фильм'
                               : 'Movie'
-                            : ev.kind === 'show'
-                              ? ev.eventLabel
-                              : t('animeLabel'))}
+                            : ev.kind === 'game'
+                              ? t('gameLabel')
+                              : ev.kind === 'show'
+                                ? ev.eventLabel
+                                : t('animeLabel'))}
                       </span>
                       {ev.kind === 'anime' ? (
                         <span>{t('airedCount', { aired: ev.airedEpisodes ?? 0 })}</span>
-                      ) : ev.kind === 'show' ? (
+                      ) : ev.kind === 'show' || ev.kind === 'game' ? (
                         <span>{ev.eventLabel}</span>
                       ) : (
                         <span>{locale === 'ru' ? 'Смотрю' : 'Watching'}</span>
@@ -1007,6 +1141,20 @@ function WeekContent() {
               prev ? { ...prev, watchedEpisodes } : prev,
             );
             void queryClient.invalidateQueries({ queryKey: ['my-week', 'anime'] });
+          }}
+        />
+      ) : null}
+
+      {detailGameId != null ? (
+        <GameDetailModal
+          igdbId={detailGameId}
+          open={detailGameId != null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDetailGameId(null);
+          }}
+          onSelectGame={(nextId) => setDetailGameId(nextId)}
+          onLibraryChanged={() => {
+            void queryClient.invalidateQueries({ queryKey: ['my-week', 'games'] });
           }}
         />
       ) : null}

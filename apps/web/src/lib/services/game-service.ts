@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 
 import { env } from '@/lib/config';
 import { decryptSecret, encryptSecret } from '@/lib/crypto/secret-box';
@@ -593,5 +593,83 @@ export class GameService {
       .where(and(eq(gameLibraryEntries.userId, userId), eq(gameLibraryEntries.igdbId, igdbId)))
       .returning({ id: gameLibraryEntries.id });
     return deleted.length > 0;
+  }
+
+  /**
+   * Выборка игр пользователя для страницы «Моя неделя»:
+   * - все игры в статусе playing (для блока «Продолжить» и релизов недели)
+   * - игры в статусах plan / on_hold с известной датой релиза (для календаря недели)
+   */
+  static async listWeekEntries(userId: number): Promise<GameLibraryEntryDto[]> {
+    await this.assertEnabledForUser(userId);
+
+    const rows = await db
+      .select()
+      .from(gameLibraryEntries)
+      .where(
+        and(
+          eq(gameLibraryEntries.userId, userId),
+          or(
+            eq(gameLibraryEntries.status, 'playing'),
+            and(
+              inArray(gameLibraryEntries.status, ['plan', 'on_hold']),
+              isNotNull(gameLibraryEntries.firstReleaseDate),
+            ),
+          ),
+        ),
+      )
+      .orderBy(desc(gameLibraryEntries.updatedAt))
+      .limit(150);
+
+    return rows.map(mapLibraryRow);
+  }
+
+  /**
+   * Сводная статистика игровой библиотеки для страницы профиля.
+   * Возвращает null, если модуль игр или интеграция IGDB выключены для пользователя.
+   */
+  static async getProfileGameStats(userId: number): Promise<{
+    total: number;
+    completed: number;
+    playing: number;
+    plan: number;
+    onHold: number;
+    dropped: number;
+    favorites: number;
+    totalHoursPlayed: number;
+    meanScore: number | null;
+  } | null> {
+    const enabled = await this.isEnabledForUser(userId);
+    if (!enabled) return null;
+
+    const [row] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        completed: sql<number>`count(*) filter (where ${gameLibraryEntries.status} = 'completed')::int`,
+        playing: sql<number>`count(*) filter (where ${gameLibraryEntries.status} = 'playing')::int`,
+        plan: sql<number>`count(*) filter (where ${gameLibraryEntries.status} = 'plan')::int`,
+        onHold: sql<number>`count(*) filter (where ${gameLibraryEntries.status} = 'on_hold')::int`,
+        dropped: sql<number>`count(*) filter (where ${gameLibraryEntries.status} = 'dropped')::int`,
+        favorites: sql<number>`count(*) filter (where ${gameLibraryEntries.favorite} = true)::int`,
+        totalHoursPlayed: sql<number>`coalesce(sum(${gameLibraryEntries.hoursPlayed}), 0)::float`,
+        meanScore: sql<number | null>`avg(${gameLibraryEntries.personalRating})::float`,
+      })
+      .from(gameLibraryEntries)
+      .where(eq(gameLibraryEntries.userId, userId));
+
+    const totalHoursRaw = Number(row?.totalHoursPlayed ?? 0);
+    const meanScoreRaw = row?.meanScore != null ? Number(row.meanScore) : null;
+
+    return {
+      total: Number(row?.total ?? 0),
+      completed: Number(row?.completed ?? 0),
+      playing: Number(row?.playing ?? 0),
+      plan: Number(row?.plan ?? 0),
+      onHold: Number(row?.onHold ?? 0),
+      dropped: Number(row?.dropped ?? 0),
+      favorites: Number(row?.favorites ?? 0),
+      totalHoursPlayed: Math.round(totalHoursRaw * 10) / 10,
+      meanScore: meanScoreRaw != null ? Math.round(meanScoreRaw * 10) / 10 : null,
+    };
   }
 }

@@ -3,11 +3,12 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Snowflake, Star } from 'lucide-react';
-import { useLocale } from 'next-intl';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowUpRight, Heart, Snowflake, Star } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { useMarkEpisode } from '@/hooks/use-mark-episode';
+import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
 import { ReleaseScope } from '@/components/releases/release-scope';
 import { useReleasesModule } from '@/components/releases/releases-module-context';
@@ -16,6 +17,10 @@ import { useReleaseWatchlist, useUpdateReleaseWatchlistItem } from '@/lib/releas
 import { watchlistItemToCatalogItem } from '@/lib/releases/utils';
 import { isClientFeatureEnabled } from '@/lib/feature-flags';
 import { AnimeDetailModal } from '@/components/anime-detail-modal';
+import { GameDetailModal } from '@/components/games/game-detail-modal';
+import { localizeGameGenre } from '@/lib/games/dictionaries';
+import type { GameLibraryEntryDto } from '@/lib/games/types';
+import { mapGameStatusToProfileFilter } from '@/lib/games/week-profile-helpers';
 import {
   EpisodeProgressMeter,
   MediaCard,
@@ -35,6 +40,7 @@ import type { Anime } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 type CollectionFilter = 'all' | 'watching' | 'planned' | 'completed' | 'on_hold' | 'dropped';
+type MediaTypeFilter = 'all' | 'anime' | 'releases' | 'games';
 
 const SEASON_LABELS_RU = {
   winter: 'Зима',
@@ -57,10 +63,16 @@ export function ProfileCollectionSection() {
 function ProfileCollection() {
   const { handleMarkEpisode, markingId } = useMarkEpisode();
   const { openDetail } = useReleasesModule();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const t = useTranslations('Profile');
   const locale = useLocale();
   const isRu = locale === 'ru';
+  const lang = isRu ? 'ru' : 'en';
   const searchParams = useSearchParams();
-  const releases = useReleaseWatchlist(isRu ? 'ru' : 'en', isClientFeatureEnabled('releases'));
+  const releasesEnabled = isClientFeatureEnabled('releases');
+  const gamesEnabled = isClientFeatureEnabled('games') && Boolean(user?.settings?.igdbEnabled);
+  const releases = useReleaseWatchlist(lang, releasesEnabled);
   const update = useUpdateReleaseWatchlistItem();
   const [filter, setFilter] = useState<CollectionFilter>(() =>
     parseEnumParam(
@@ -69,14 +81,29 @@ function ProfileCollection() {
       'all',
     ),
   );
+  const [mediaFilter, setMediaFilter] = useState<MediaTypeFilter>(() =>
+    parseEnumParam(
+      searchParams.get('media'),
+      ['all', 'anime', 'releases', 'games'] as const,
+      'all',
+    ),
+  );
   const [viewMode, setViewMode] = useState<CatalogViewMode>(() =>
     parseEnumParam(searchParams.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
   );
   const [selectedAnime, setSelectedAnime] = useState<Anime | null>(null);
+  const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
+
+  const effectiveMediaFilter: MediaTypeFilter =
+    mediaFilter === 'games' && !gamesEnabled
+      ? 'all'
+      : mediaFilter === 'releases' && !releasesEnabled
+        ? 'all'
+        : mediaFilter;
 
   useSyncUrlQuery(
-    { filter, view: viewMode },
-    { filter: 'all', view: 'frames' },
+    { filter, view: viewMode, media: effectiveMediaFilter },
+    { filter: 'all', view: 'frames', media: 'all' },
   );
 
   const animeQuery = useQuery<Anime[]>({
@@ -90,26 +117,58 @@ function ProfileCollection() {
     staleTime: 60_000,
   });
 
+  const gamesQuery = useQuery<GameLibraryEntryDto[]>({
+    queryKey: ['profile', 'games'],
+    enabled: gamesEnabled,
+    queryFn: async () => {
+      const res = await fetch('/api/games/library?pageSize=60', { credentials: 'include' });
+      if (!res.ok) throw new Error('Failed to load games library');
+      const data = (await res.json()) as { entries?: GameLibraryEntryDto[] };
+      return Array.isArray(data.entries) ? data.entries : [];
+    },
+    staleTime: 60_000,
+  });
+
   const allItems = useMemo(() => animeQuery.data ?? [], [animeQuery.data]);
+  const allGames = useMemo(() => gamesQuery.data ?? [], [gamesQuery.data]);
+
+  const showAnime = effectiveMediaFilter === 'all' || effectiveMediaFilter === 'anime';
+  const showReleases =
+    releasesEnabled && (effectiveMediaFilter === 'all' || effectiveMediaFilter === 'releases');
+  const showGames =
+    gamesEnabled && (effectiveMediaFilter === 'all' || effectiveMediaFilter === 'games');
 
   const counts = useMemo(() => {
-    const map = { all: allItems.length, watching: 0, planned: 0, completed: 0, on_hold: 0, dropped: 0 };
-    for (const item of allItems) {
-      if (item.watchStatus === 'watching' || item.watchStatus === 'rewatching') map.watching += 1;
-      else if (item.watchStatus === 'planned') map.planned += 1;
-      else if (item.watchStatus === 'completed') map.completed += 1;
-      else if (item.watchStatus === 'on_hold') map.on_hold += 1;
-      else if (item.watchStatus === 'dropped') map.dropped += 1;
+    const map = { all: 0, watching: 0, planned: 0, completed: 0, on_hold: 0, dropped: 0 };
+    if (showAnime) {
+      for (const item of allItems) {
+        map.all += 1;
+        if (item.watchStatus === 'watching' || item.watchStatus === 'rewatching') map.watching += 1;
+        else if (item.watchStatus === 'planned') map.planned += 1;
+        else if (item.watchStatus === 'completed') map.completed += 1;
+        else if (item.watchStatus === 'on_hold') map.on_hold += 1;
+        else if (item.watchStatus === 'dropped') map.dropped += 1;
+      }
     }
-    for (const release of releases.data ?? []) {
-      map.all += 1;
-      const key = release.status === 'plan' ? 'planned' : release.status === 'watched' ? 'completed' : release.status;
-      map[key] += 1;
+    if (showReleases) {
+      for (const release of releases.data ?? []) {
+        map.all += 1;
+        const key = release.status === 'plan' ? 'planned' : release.status === 'watched' ? 'completed' : release.status;
+        map[key] += 1;
+      }
+    }
+    if (showGames) {
+      for (const game of allGames) {
+        map.all += 1;
+        const key = mapGameStatusToProfileFilter(game.status);
+        map[key] += 1;
+      }
     }
     return map;
-  }, [allItems, releases.data]);
+  }, [allItems, releases.data, allGames, showAnime, showReleases, showGames]);
 
   const visibleItems = useMemo(() => {
+    if (!showAnime) return [];
     return allItems.filter((item) => {
       if (filter === 'all') return true;
       if (filter === 'watching') {
@@ -117,14 +176,42 @@ function ProfileCollection() {
       }
       return item.watchStatus === filter;
     });
-  }, [allItems, filter]);
+  }, [allItems, filter, showAnime]);
 
   const releaseStatus = filter === 'planned' ? 'plan' : filter === 'completed' ? 'watched' : filter;
-  const visibleReleases = (releases.data ?? []).filter(r => filter === 'all' || r.status === releaseStatus);
+  const visibleReleases = useMemo(() => {
+    if (!showReleases) return [];
+    return (releases.data ?? []).filter((r) => filter === 'all' || r.status === releaseStatus);
+  }, [releases.data, filter, releaseStatus, showReleases]);
+
+  const visibleGames = useMemo(() => {
+    if (!showGames) return [];
+    return allGames.filter(
+      (game) => filter === 'all' || mapGameStatusToProfileFilter(game.status) === filter,
+    );
+  }, [allGames, filter, showGames]);
+
+  const totalVisibleCount = visibleItems.length + visibleReleases.length + visibleGames.length;
+  const anyLoading =
+    (showAnime && animeQuery.isLoading) ||
+    (showReleases && releases.isLoading) ||
+    (showGames && gamesQuery.isLoading);
+  const anyError =
+    (showAnime && Boolean(animeQuery.error)) ||
+    (showReleases && Boolean(releases.error)) ||
+    (showGames && Boolean(gamesQuery.error));
+
   const plans = allItems.filter(item => item.watchStatus === 'planned');
   const currentSeason = useMemo(() => getCurrentAnimeSeason(), []);
   const nextSeason = useMemo(() => getNextAnimeSeason(currentSeason), [currentSeason]);
   const seasonNames = isRu ? SEASON_LABELS_RU : SEASON_LABELS_EN;
+
+  const mediaChips: Array<[MediaTypeFilter, string]> = [
+    ['all', t('mediaFilter.all')],
+    ['anime', t('mediaFilter.anime')],
+    ...(releasesEnabled ? ([['releases', t('mediaFilter.releases')]] as Array<[MediaTypeFilter, string]>) : []),
+    ...(gamesEnabled ? ([['games', t('mediaFilter.games')]] as Array<[MediaTypeFilter, string]>) : []),
+  ];
 
   const filterChips: Array<[CollectionFilter, string, number]> = [
     ['all', isRu ? 'Все' : 'All', counts.all],
@@ -145,7 +232,7 @@ function ProfileCollection() {
               {isRu ? 'Моя коллекция' : 'My collection'}
             </h2>
             <span className="rounded-[var(--radius-label)] bg-card px-2 py-0.5 text-xs font-bold text-muted-foreground">
-              {visibleItems.length + visibleReleases.length}
+              {totalVisibleCount}
             </span>
           </div>
 
@@ -161,6 +248,27 @@ function ProfileCollection() {
             }}
           />
         </div>
+
+        {mediaChips.length > 2 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {mediaChips.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={effectiveMediaFilter === key}
+                onClick={() => setMediaFilter(key)}
+                className={cn(
+                  'min-h-10 rounded-[var(--radius-control)] border px-3 text-xs font-bold transition-colors sm:text-sm',
+                  effectiveMediaFilter === key
+                    ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-1.5">
           {filterChips.map(([key, label, count]) => (
@@ -181,24 +289,26 @@ function ProfileCollection() {
           ))}
         </div>
 
-        {animeQuery.isLoading ? (
+        {showAnime && animeQuery.isLoading ? (
           <StateBlock variant={viewMode === 'list' ? 'loading-rows' : 'loading-deck'} skeletonCount={8} />
-        ) : animeQuery.error ? (
+        ) : showAnime && animeQuery.error ? (
           <StateBlock
             variant="error"
             title={isRu ? 'Не удалось загрузить коллекцию' : 'Failed to load collection'}
           />
-        ) : visibleItems.length === 0 ? (visibleReleases.length || releases.isLoading || releases.error ? null : (
-          <StateBlock
-            variant="empty"
-            title={isRu ? 'В этом разделе пока пусто' : 'Nothing here yet'}
-            description={
-              isRu
-                ? 'Подключите Shikimori, AniList или MyAnimeList в настройках интеграций или выберите другой фильтр.'
-                : 'Connect Shikimori, AniList, or MyAnimeList in integrations or try another filter.'
-            }
-          />
-        )) : viewMode === 'list' ? (
+        ) : visibleItems.length === 0 ? (
+          totalVisibleCount > 0 || anyLoading || anyError ? null : (
+            <StateBlock
+              variant="empty"
+              title={isRu ? 'В этом разделе пока пусто' : 'Nothing here yet'}
+              description={
+                isRu
+                  ? 'Подключите Shikimori, AniList, MyAnimeList или IGDB в настройках интеграций или выберите другой фильтр.'
+                  : 'Connect Shikimori, AniList, MyAnimeList, or IGDB in integrations or try another filter.'
+              }
+            />
+          )
+        ) : viewMode === 'list' ? (
           <div className="rounded-[var(--radius-panel)] border border-border bg-card px-4 sm:px-5">
             {visibleItems.map((item) => {
               const displayTitle = isRu
@@ -312,11 +422,11 @@ function ProfileCollection() {
         )}
       </section>
 
-      {releases.isLoading && <StateBlock variant="loading-deck" skeletonCount={2} />}
-      {releases.isError && <button type="button" className="min-h-11 text-primary" onClick={() => void releases.refetch()}>
+      {showReleases && releases.isLoading && <StateBlock variant="loading-deck" skeletonCount={2} />}
+      {showReleases && releases.isError && <button type="button" className="min-h-11 text-primary" onClick={() => void releases.refetch()}>
         {isRu ? 'Не удалось загрузить релизы · Повторить' : 'Could not load releases · Retry'}
       </button>}
-      {visibleReleases.length > 0 && <section className="space-y-4">
+      {showReleases && visibleReleases.length > 0 && <section className="space-y-4">
         <h2 className="text-xl font-extrabold">{isRu ? 'Релизы' : 'Releases'} · {visibleReleases.length}</h2>
         <div className={cn('grid gap-2 sm:gap-4', viewMode === 'list' ? 'grid-cols-1' : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4')}>
           {visibleReleases.map(item => <ReleaseContentCard key={item.id} item={watchlistItemToCatalogItem(item)}
@@ -325,6 +435,130 @@ function ProfileCollection() {
             onStatusChange={(_, status) => update.mutate({ id: item.id, status })} />)}
         </div>
       </section>}
+
+      {showGames && gamesQuery.isLoading && <StateBlock variant={viewMode === 'list' ? 'loading-rows' : 'loading-deck'} skeletonCount={4} />}
+      {showGames && gamesQuery.isError && (
+        <button type="button" className="min-h-11 text-primary" onClick={() => void gamesQuery.refetch()}>
+          {isRu ? 'Не удалось загрузить игры · Повторить' : 'Could not load games · Retry'}
+        </button>
+      )}
+      {showGames && visibleGames.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xl font-extrabold tracking-tight">
+              {t('gamesStatsTitle')} · {visibleGames.length}
+            </h2>
+            <Link
+              href="/games/library"
+              className="inline-flex items-center gap-1 text-sm font-bold text-[var(--iris)] hover:underline"
+            >
+              <span>{t('allGamesLink')}</span>
+              <ArrowUpRight className="h-4 w-4" aria-hidden />
+            </Link>
+          </div>
+
+          {viewMode === 'list' ? (
+            <div className="rounded-[var(--radius-panel)] border border-border bg-card px-4 sm:px-5">
+              {visibleGames.map((game) => {
+                const genre = game.genres?.[0] ? localizeGameGenre(game.genres[0], lang) : null;
+                const platform =
+                  game.platformName ||
+                  game.platforms?.[0]?.name ||
+                  null;
+                return (
+                  <MediaRow
+                    key={game.igdbId}
+                    title={game.title}
+                    subtitle={[
+                      game.releaseYear ? String(game.releaseYear) : null,
+                      genre,
+                      platform,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    posterUrl={game.coverUrl}
+                    kind="game"
+                    onOpen={() => setSelectedGameId(game.igdbId)}
+                    stat={
+                      <div className="flex items-center justify-end gap-2 text-xs font-bold">
+                        {game.favorite ? (
+                          <Heart className="h-3.5 w-3.5 fill-rose-400 text-rose-400" aria-hidden />
+                        ) : null}
+                        {game.hoursPlayed != null && game.hoursPlayed > 0 ? (
+                          <span className="text-muted-foreground">
+                            {game.hoursPlayed} {isRu ? 'ч' : 'h'}
+                          </span>
+                        ) : null}
+                        {game.personalRating ? (
+                          <span className="text-amber-400">★ {game.personalRating}/10</span>
+                        ) : game.igdbRating != null ? (
+                          <span className="text-amber-400">IGDB {Math.round(game.igdbRating)}</span>
+                        ) : null}
+                      </div>
+                    }
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <div
+              className={cn(
+                'grid gap-2 sm:gap-4',
+                viewMode === 'portraits'
+                  ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+                  : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
+              )}
+            >
+              {visibleGames.map((game) => {
+                const genre = game.genres?.[0] ? localizeGameGenre(game.genres[0], lang) : null;
+                const platform =
+                  game.platformName ||
+                  game.platforms?.[0]?.name ||
+                  null;
+                return (
+                  <MediaCard
+                    key={game.igdbId}
+                    title={game.title}
+                    posterUrl={game.coverUrl}
+                    backdropUrl={game.backdropUrl}
+                    kind="game"
+                    mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
+                    onOpen={() => setSelectedGameId(game.igdbId)}
+                    stamp={
+                      game.personalRating ? (
+                        <>
+                          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden />
+                          <span>{game.personalRating}/10</span>
+                        </>
+                      ) : game.igdbRating != null ? (
+                        <>
+                          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden />
+                          <span>IGDB {Math.round(game.igdbRating)}</span>
+                        </>
+                      ) : undefined
+                    }
+                    metaLine={
+                      <>
+                        <span className="truncate">
+                          {genre || (game.releaseYear ? String(game.releaseYear) : t('mediaFilter.games'))}
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1">
+                          {game.favorite ? (
+                            <Heart className="h-3 w-3 fill-rose-400 text-rose-400" aria-hidden />
+                          ) : null}
+                          {game.hoursPlayed != null && game.hoursPlayed > 0
+                            ? `${game.hoursPlayed} ${isRu ? 'ч' : 'h'}`
+                            : platform || (game.releaseYear ? String(game.releaseYear) : '')}
+                        </span>
+                      </>
+                    }
+                  />
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
       {/* Секция «В планах на сезоны» (как plannedSeasons() в демо) */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-2">
@@ -387,6 +621,20 @@ function ProfileCollection() {
           open={Boolean(selectedAnime)}
           onOpenChange={(open) => {
             if (!open) { setSelectedAnime(null); void animeQuery.refetch(); }
+          }}
+        />
+      ) : null}
+
+      {selectedGameId != null ? (
+        <GameDetailModal
+          igdbId={selectedGameId}
+          open={selectedGameId != null}
+          onOpenChange={(open) => {
+            if (!open) setSelectedGameId(null);
+          }}
+          onSelectGame={(nextId) => setSelectedGameId(nextId)}
+          onLibraryChanged={() => {
+            void queryClient.invalidateQueries({ queryKey: ['profile', 'games'] });
           }}
         />
       ) : null}
