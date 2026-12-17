@@ -29,10 +29,12 @@ const notificationTypes = ['new_episode', 'sync_failed', 'sync_completed', 'syst
 const notificationModules = ['anime', 'releases', 'torrents', 'platform'] as const;
 const notificationChannels = ['in_app', 'telegram', 'email'] as const;
 const userRoles = ['user', 'admin'] as const;
-const platformModules = ['anime', 'releases', 'torrents'] as const;
-const mediaTypes = ['anime', 'movie', 'show'] as const;
+const platformModules = ['anime', 'releases', 'torrents', 'games'] as const;
+const mediaTypes = ['anime', 'movie', 'show', 'game'] as const;
 const releaseTypes = ['movie', 'show'] as const;
 const releaseWatchlistStatuses = ['watching', 'plan', 'watched', 'on_hold', 'dropped'] as const;
+export const gameLibraryStatuses = ['plan', 'playing', 'completed', 'on_hold', 'dropped'] as const;
+export type GameLibraryStatus = (typeof gameLibraryStatuses)[number];
 const userListTypes = ['favorite', 'not_interested'] as const;
 const torrentMediaTypes = ['movie', 'tv'] as const;
 export const apiKeyScopes = ['read:anime', 'read:releases'] as const;
@@ -590,6 +592,61 @@ export const torrentNotificationLog = pgTable(
     userIdx: index('torrent_notification_log_user_idx').on(table.userId),
     imdbIdx: index('torrent_notification_log_imdb_idx').on(table.imdbId),
     sentAtIdx: index('torrent_notification_log_sent_at_idx').on(table.sentAt),
+  })
+);
+
+/** Настройки подключения пользователя к IGDB (секреты зашифрованы AES-256-GCM с привязкой к userId). */
+export const userGameSettings = pgTable('user_game_settings', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').default(false).notNull(),
+  useServerCredentials: boolean('use_server_credentials').default(false).notNull(),
+  clientIdEnc: text('client_id_enc'),
+  clientSecretEnc: text('client_secret_enc'),
+  keyVersion: integer('key_version').default(1).notNull(),
+  verifiedAt: timestamp('verified_at'),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** Личная библиотека игр пользователя (IGDB). */
+export const gameLibraryEntries = pgTable(
+  'game_library_entries',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    igdbId: integer('igdb_id').notNull(),
+    slug: text('slug'),
+    title: text('title').notNull(),
+    coverUrl: text('cover_url'),
+    backdropUrl: text('backdrop_url'),
+    releaseYear: integer('release_year'),
+    firstReleaseDate: text('first_release_date'),
+    genres: jsonb('genres').$type<string[]>().default([]).notNull(),
+    platforms: jsonb('platforms').$type<Array<{ id: number; name: string }>>().default([]).notNull(),
+    igdbRating: doublePrecision('igdb_rating'),
+    status: text('status', { enum: gameLibraryStatuses }).default('plan').notNull(),
+    platformId: integer('platform_id'),
+    platformName: text('platform_name'),
+    personalRating: integer('personal_rating'),
+    hoursPlayed: doublePrecision('hours_played'),
+    notes: text('notes'),
+    addedAt: timestamp('added_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    userIgdbUniqueIdx: uniqueIndex('game_library_entries_user_igdb_idx').on(table.userId, table.igdbId),
+    userStatusUpdatedIdx: index('game_library_entries_user_status_updated_idx').on(
+      table.userId,
+      table.status,
+      table.updatedAt
+    ),
   })
 );
 

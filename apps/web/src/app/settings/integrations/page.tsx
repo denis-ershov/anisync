@@ -12,6 +12,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { UserIntegration } from "@/lib/types";
 import { SyncQueuePanel } from '@/components/sync-queue-panel';
 import { IntegrationServiceIcon } from '@/components/integration-service-icon';
+import { IgdbIntegrationCard } from '@/components/settings/igdb-integration-card';
 import {
   Select,
   SelectContent,
@@ -541,7 +542,10 @@ export default function IntegrationsPage() {
         </div>
       </section>
 
-      {/* Панель 3: Очередь синхронизации */}
+      {/* Панель 3: Игры · IGDB (отдельный источник, не смешивается с синхронизацией аниме) */}
+      <IgdbIntegrationCard />
+
+      {/* Панель 4: Очередь синхронизации */}
       <SyncQueuePanel />
     </div>
   );

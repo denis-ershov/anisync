@@ -1,6 +1,7 @@
 import { animeJobs } from '@/modules/anime/jobs';
 import { animeManifest } from '@/modules/anime/manifest';
 import { exampleManifest } from '@/modules/example/manifest';
+import { gamesManifest } from '@/modules/games/manifest';
 import { platformManifest } from '@/modules/platform/manifest';
 import { releasesJobs } from '@/modules/releases/jobs';
 import { releasesManifest } from '@/modules/releases/manifest';
@@ -13,6 +14,7 @@ export const moduleManifests: ModuleManifest[] = [
   platformManifest,
   animeManifest,
   releasesManifest,
+  gamesManifest,
   torrentsManifest,
   exampleManifest,
 ];

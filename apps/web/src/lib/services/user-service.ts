@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { eq, or } from 'drizzle-orm';
-import { db, userSettings, userSessions, users, torrentMetadataRefreshFields, type TorrentMetadataRefreshField } from '@/lib/db';
+import { db, userGameSettings, userSettings, userSessions, users, torrentMetadataRefreshFields, type TorrentMetadataRefreshField } from '@/lib/db';
 import { env } from '@/lib/config';
 import type { User, UserSettings } from '@/lib/db/schema';
 import type {
@@ -25,7 +25,7 @@ function toIsoString(value: Date | string | null | undefined) {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
-function toAuthUser(user: User, settings: UserSettings): AuthUser {
+function toAuthUser(user: User, settings: UserSettings, igdbEnabled = false): AuthUser {
   return {
     id: user.id,
     username: user.username,
@@ -52,6 +52,7 @@ function toAuthUser(user: User, settings: UserSettings): AuthUser {
         'details',
         'episodes',
       ],
+      igdbEnabled,
       createdAt: toIsoString(settings.createdAt),
       updatedAt: toIsoString(settings.updatedAt),
     },
@@ -102,7 +103,14 @@ export class UserService {
       return null;
     }
 
-    return toAuthUser(user, settings);
+    const [gameSetting] = await db
+      .select({ enabled: userGameSettings.enabled })
+      .from(userGameSettings)
+      .where(eq(userGameSettings.userId, id))
+      .limit(1)
+      .catch(() => []);
+
+    return toAuthUser(user, settings, Boolean(gameSetting?.enabled));
   }
 
   static async getUserByEmail(email: string): Promise<User | null> {
@@ -195,8 +203,15 @@ export class UserService {
       expiresAt,
     });
 
+    const [gameSetting] = await db
+      .select({ enabled: userGameSettings.enabled })
+      .from(userGameSettings)
+      .where(eq(userGameSettings.userId, user.id))
+      .limit(1)
+      .catch(() => []);
+
     return {
-      user: toAuthUser(user, settings),
+      user: toAuthUser(user, settings, Boolean(gameSetting?.enabled)),
       token: sessionToken,
     };
   }

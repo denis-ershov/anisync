@@ -1,4 +1,4 @@
-export type ModuleFeatureFlag = 'releases' | 'torrents' | null;
+export type ModuleFeatureFlag = 'releases' | 'torrents' | 'games' | null;
 
 export type ModuleNavItem = {
   href: string;

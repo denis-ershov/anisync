@@ -39,6 +39,9 @@ const envSchema = z.object({
   TMDB_API_KEY: z.string().min(1).optional(),
   TRAKT_CLIENT_ID: z.string().min(1).optional(),
   WATCHMODE_API_KEY: z.string().min(1).optional(),
+  IGDB_CLIENT_ID: z.string().min(1).optional(),
+  IGDB_CLIENT_SECRET: z.string().min(1).optional(),
+  IGDB_ENCRYPTION_KEY: z.string().min(16).optional(),
   PROWLARR_URL: z.string().url().optional(),
   PROWLARR_PUBLIC_URL: z.string().url().optional(),
   PROWLARR_API_KEY: z.string().min(1).optional(),
@@ -46,6 +49,7 @@ const envSchema = z.object({
   TELEGRAM_CHAT_ID: z.string().min(1).optional(),
   RELEASES_MODULE_ENABLED: booleanFromEnv,
   TORRENTS_MODULE_ENABLED: booleanFromEnv,
+  GAMES_MODULE_ENABLED: booleanFromEnv,
   INTERNAL_SERVICE_SECRET: z
     .string()
     .min(16)
@@ -90,6 +94,9 @@ function buildRawEnv(source: EnvSource) {
     TMDB_API_KEY: emptyToUndef(source.TMDB_API_KEY)?.replace(/^["']|["']$/g, ''),
     TRAKT_CLIENT_ID: emptyToUndef(source.TRAKT_CLIENT_ID),
     WATCHMODE_API_KEY: emptyToUndef(source.WATCHMODE_API_KEY),
+    IGDB_CLIENT_ID: emptyToUndef(source.IGDB_CLIENT_ID),
+    IGDB_CLIENT_SECRET: emptyToUndef(source.IGDB_CLIENT_SECRET),
+    IGDB_ENCRYPTION_KEY: emptyToUndef(source.IGDB_ENCRYPTION_KEY),
     PROWLARR_URL: emptyToUndef(source.PROWLARR_URL),
     PROWLARR_PUBLIC_URL: emptyToUndef(source.PROWLARR_PUBLIC_URL),
     PROWLARR_API_KEY: emptyToUndef(source.PROWLARR_API_KEY),
@@ -97,6 +104,7 @@ function buildRawEnv(source: EnvSource) {
     TELEGRAM_CHAT_ID: emptyToUndef(source.TELEGRAM_CHAT_ID),
     RELEASES_MODULE_ENABLED: source.RELEASES_MODULE_ENABLED ?? 'true',
     TORRENTS_MODULE_ENABLED: source.TORRENTS_MODULE_ENABLED ?? 'true',
+    GAMES_MODULE_ENABLED: source.GAMES_MODULE_ENABLED ?? 'true',
     INTERNAL_SERVICE_SECRET: emptyToUndef(source.INTERNAL_SERVICE_SECRET),
     REGISTRATION_OPEN: source.REGISTRATION_OPEN ?? 'false',
     MAINTENANCE_MODE: source.MAINTENANCE_MODE,

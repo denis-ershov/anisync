@@ -21,6 +21,7 @@ AniSync использует **Drizzle ORM** и additive-миграции в `ap
 | Cross-media IDs | `media_external_ids` | Связь TMDB / IMDB / MAL / AniList / Shikimori |
 | Notifications | `notifications` | Единый hub уведомлений по модулям |
 | Releases (фаза 2+) | `release_watchlist_entries` | Watchlist фильмов/сериалов (TMDB), прогресс просмотра сезонов/серий |
+| Games (IGDB) | `user_game_settings`, `game_library_entries` | Подключение IGDB (шифрованные ключи AES-256-GCM) и личная библиотека игр (`0017`) |
 | Torrents | `torrent_watchlist`, `torrent_releases`, `torrent_notification_log` | Локальный мониторинг раздач (Prowlarr + TMDB + Telegram Rich Messages) в основном PostgreSQL AniSync |
 
 ---

@@ -20,7 +20,7 @@ export interface User {
   updatedAt: string;
 }
 
-export type PlatformModule = 'anime' | 'releases' | 'torrents';
+export type PlatformModule = 'anime' | 'releases' | 'torrents' | 'games';
 
 export {
   torrentMetadataRefreshFields,
@@ -55,6 +55,7 @@ export interface UserSettings {
   notificationPreferences: NotificationPreferences;
   autoRefreshTorrentMetadata?: boolean;
   torrentMetadataRefreshFields?: TorrentMetadataRefreshField[];
+  igdbEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
 }

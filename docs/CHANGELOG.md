@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-17 · feat/games-igdb · Модуль «Игры · IGDB» и интеграция в /settings/integrations
+
+- **БД и миграция:** добавлены таблицы `user_game_settings` (статус подключения и зашифрованные AES-256-GCM ключи с AAD-привязкой к `userId`) и `game_library_entries` (личная библиотека игр: статус, платформа, оценка 1–10, наигранные часы, заметки) в `apps/web/src/lib/db/schema.ts` и миграция `apps/web/drizzle/0017_games_igdb.sql`.
+- **Интеграция IGDB + Steam:** реализованы `apps/web/src/lib/crypto/secret-box.ts`, клиент IGDB v4 + Twitch OAuth Client Credentials + best-effort обогащение Steam (системные требования ПК и достижения) в `apps/web/src/lib/integrations/igdb/client.ts` и `apps/web/src/lib/services/game-service.ts`.
+- **API:** добавлены `/api/user/igdb` (`GET`/`PUT`/`DELETE` с проверкой доступа и rate-limit), `/api/games`, `/api/games/[igdbId]`, `/api/games/library`, `/api/games/library/[igdbId]`.
+- **UI и настройки:** карточка подключения **«Игры · IGDB»** встроена прямо в `/settings/integrations` (`IgdbIntegrationCard`, отдельно от primary/secondary аниме-синхронизации); добавлен пункт «Игры» в `PlatformShell`, страницы `/games/catalog` (Hero-баннер «В центре внимания», поиск, фильтры с URL-синхронизацией) и `/games/library`, а также модалка подробностей `GameDetailModal` (Обзор, Галерея, Требования, Похожие, время прохождения, панель «Моя библиотека»).
+- **Локализация и конфиг:** добавлены переводы `ru`/`en`, домен `images.igdb.com` и `*.steamstatic.com` в `next.config.ts`, юнит-тесты `apps/web/tests/games-igdb.test.ts`. Миграция `0017_games_igdb.sql` аддитивна, breaking changes нет.
+
 ## 2026-12-16 · fix/audit-wave3-p3 · Волна 3 аудита (M4, D4, R3, R4)
 
 - **M4 (утечка таймеров тостов):** в `apps/web/src/hooks/use-toast.ts` `TOAST_REMOVE_DELAY` снижен с 1 000 000 мс до 5 000 мс, добавлена очистка таймеров при удалении/вытеснении тостов, исправлена лишняя переподписка `useEffect(..., [])`.

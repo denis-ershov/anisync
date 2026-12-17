@@ -1,6 +1,7 @@
 export type FeatureFlag =
   | 'releases'
   | 'torrents'
+  | 'games'
   | 'registration'
   | 'maintenance';
 
@@ -17,6 +18,7 @@ export function isClientFeatureEnabled(flag: FeatureFlag) {
   const publicFlags: Record<FeatureFlag, string | undefined> = {
     releases: process.env.NEXT_PUBLIC_RELEASES_MODULE_ENABLED,
     torrents: process.env.NEXT_PUBLIC_TORRENTS_MODULE_ENABLED,
+    games: process.env.NEXT_PUBLIC_GAMES_MODULE_ENABLED,
     registration: process.env.NEXT_PUBLIC_REGISTRATION_OPEN,
     maintenance: process.env.NEXT_PUBLIC_MAINTENANCE_MODE,
   };
@@ -24,7 +26,7 @@ export function isClientFeatureEnabled(flag: FeatureFlag) {
   const raw = publicFlags[flag];
   if (raw === undefined || raw === '') {
     // Match server defaults when public env is unset
-    if (flag === 'releases' || flag === 'torrents') {
+    if (flag === 'releases' || flag === 'torrents' || flag === 'games') {
       return true;
     }
     return false;

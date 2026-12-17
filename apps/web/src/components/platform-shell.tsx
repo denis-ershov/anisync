@@ -6,6 +6,7 @@ import {
   Bell,
   CalendarDays,
   Clapperboard,
+  Gamepad2,
   LogIn,
   LogOut,
   MonitorPlay,
@@ -39,9 +40,9 @@ type PlatformShellProps = {
 };
 
 type NavItem = {
-  id: 'week' | 'anime' | 'releases' | 'torrents';
+  id: 'week' | 'anime' | 'releases' | 'games' | 'torrents';
   href: string;
-  labelKey: 'week' | 'anime' | 'releases' | 'torrents';
+  labelKey: 'week' | 'anime' | 'releases' | 'games' | 'torrents';
   icon: typeof CalendarDays;
   match: (pathname: string) => boolean;
   enabled: boolean;
@@ -55,6 +56,7 @@ export function PlatformShell({ children }: PlatformShellProps) {
   const [searchOpen, setSearchOpen] = useState(false);
 
   const releasesEnabled = isClientFeatureEnabled('releases');
+  const gamesEnabled = isClientFeatureEnabled('games') && Boolean(user?.settings?.igdbEnabled);
   const torrentsEnabled = isClientFeatureEnabled('torrents');
 
   const allNavItems: NavItem[] = [
@@ -81,6 +83,14 @@ export function PlatformShell({ children }: PlatformShellProps) {
       icon: Clapperboard,
       match: (p) => p === '/releases' || p.startsWith('/releases/'),
       enabled: releasesEnabled,
+    },
+    {
+      id: 'games',
+      href: '/games/catalog',
+      labelKey: 'games',
+      icon: Gamepad2,
+      match: (p) => p === '/games' || p.startsWith('/games/'),
+      enabled: gamesEnabled,
     },
     {
       id: 'torrents',
