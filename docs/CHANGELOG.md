@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-17 · fix/games-spotlight-trending-modal · Spotlight 3 мес, сортировка «Популярные новинки» и полировка модалки
+
+- **Spotlight (2–3 мес):** окно `listIgdbSpotlightGames` сужено до 90 дней (fallback 180 дней), кеш поднят до `v2`.
+- **Сортировка по умолчанию «Популярные новинки» (`trending`):** добавлена новая дефолтная сортировка каталога `/api/games` и `GamesCatalogView` (популярные релизы последних 12 месяцев); «Популярные за всё время» (`popular`) сохранена в списке.
+- **Модалка (`game-detail-modal.tsx`, `igdb/client.ts`):** добавлен отсутствующий вертикальный отступ `py-2.5` у первой строки «Оценки AniSync» в блоке «Об игре», локализовано форматирование дат (`formatGameDate` вместо сырого ISO `YYYY-MM-DD`), исправлена нормализация `Series X|S` → `Xbox Series X|S`.
+
 ## 2026-12-17 · fix/games-ui-polish · Единый PlatformShell для /games, свежий Spotlight, чистые artworks и верстка модалки
 
 - **Единый сервис (`apps/web/src/app/games/layout.tsx`):** страницы `/games/catalog` и `/games/library` обёрнуты в `ProtectedRoute` + `PlatformShell` (единая шапка AniSync, навигация, Ctrl+K поиск, уведомления, профиль и мобильный таббар).

@@ -9,7 +9,7 @@ import { GameService } from '@/lib/services/game-service';
 
 const log = createLogger('api:games');
 
-const ALLOWED_SORTS = new Set<GameCatalogSort>(['popular', 'rating', 'newest', 'upcoming']);
+const ALLOWED_SORTS = new Set<GameCatalogSort>(['trending', 'popular', 'rating', 'newest', 'upcoming']);
 
 export async function GET(request: NextRequest) {
   if (!isFeatureEnabled('games')) {
@@ -31,14 +31,14 @@ export async function GET(request: NextRequest) {
 
   const platform = platformRaw && /^\d+$/.test(platformRaw) ? Number(platformRaw) : null;
   const genre = genreRaw && /^\d+$/.test(genreRaw) ? Number(genreRaw) : null;
-  const sort: GameCatalogSort = sortRaw && ALLOWED_SORTS.has(sortRaw) ? sortRaw : 'popular';
+  const sort: GameCatalogSort = sortRaw && ALLOWED_SORTS.has(sortRaw) ? sortRaw : 'trending';
   const page = Number.isFinite(pageRaw) ? Math.max(1, Math.min(20, Math.floor(pageRaw))) : 1;
   const pageSize = Number.isFinite(pageSizeRaw)
     ? Math.max(6, Math.min(36, Math.floor(pageSizeRaw)))
     : 24;
 
   try {
-    const includeSpotlight = !q && !platform && !genre && sort === 'popular' && page === 1;
+    const includeSpotlight = !q && !platform && !genre && sort === 'trending' && page === 1;
     const [items, spotlight] = await Promise.all([
       GameService.listCatalog(userId, {
         q,

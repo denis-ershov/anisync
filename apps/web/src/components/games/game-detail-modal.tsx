@@ -58,6 +58,20 @@ type GameDetailModalProps = {
 
 type DetailTab = 'overview' | 'gallery' | 'requirements' | 'similar';
 
+function formatGameDate(isoDate: string | null | undefined, locale: string): string {
+  if (!isoDate) return '—';
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return isoDate;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+}
+
 export function GameDetailModal({
   igdbId,
   open,
@@ -426,16 +440,18 @@ export function GameDetailModal({
           <div className="space-y-2.5">
             <h4 className="text-sm font-extrabold">{td('aboutGame')}</h4>
             <dl className="divide-y divide-border rounded-[var(--radius-control)] border border-border bg-card px-4 text-xs sm:text-sm">
-              <div className="flex flex-wrap justify-between gap-2">
-                <dt className="text-muted-foreground">{t('community')}</dt>
-                <dd className="font-bold">{game.community
-                  ? `${game.community.average.toFixed(1)} / 10 · ${t('votes', { count: game.community.count })}`
-                  : t('noVotes')}</dd>
+              <div className="flex items-baseline justify-between gap-4 py-2.5">
+                <dt className="shrink-0 text-muted-foreground">{t('community')}</dt>
+                <dd className="min-w-0 text-right font-bold">
+                  {game.community
+                    ? `${game.community.average.toFixed(1)} / 10 · ${t('votes', { count: game.community.count })}`
+                    : t('noVotes')}
+                </dd>
               </div>
               {game.igdbRating != null ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('igdbPlayers')}</dt>
-                  <dd className="text-right font-bold">
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('igdbPlayers')}</dt>
+                  <dd className="min-w-0 text-right font-bold tabular-nums">
                     {td('igdbRatingValue', {
                       rating: game.igdbRating,
                       count: game.igdbRatingCount ?? 0,
@@ -444,63 +460,65 @@ export function GameDetailModal({
                 </div>
               ) : null}
               {game.firstReleaseDate ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('firstRelease')}</dt>
-                  <dd className="text-right font-bold">{game.firstReleaseDate}</dd>
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('firstRelease')}</dt>
+                  <dd className="min-w-0 text-right font-bold tabular-nums">
+                    {formatGameDate(game.firstReleaseDate, locale)}
+                  </dd>
                 </div>
               ) : null}
               {game.steamReleaseDate ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('steamReleaseDate')}</dt>
-                  <dd className="text-right font-bold">{game.steamReleaseDate}</dd>
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('steamReleaseDate')}</dt>
+                  <dd className="min-w-0 text-right font-bold tabular-nums">{game.steamReleaseDate}</dd>
                 </div>
               ) : null}
               {game.developers.length > 0 ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('developers')}</dt>
-                  <dd className="text-right font-bold">{game.developers.join(', ')}</dd>
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('developers')}</dt>
+                  <dd className="min-w-0 text-right font-bold">{game.developers.join(', ')}</dd>
                 </div>
               ) : null}
               {game.publishers.length > 0 ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('publishers')}</dt>
-                  <dd className="text-right font-bold">{game.publishers.join(', ')}</dd>
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('publishers')}</dt>
+                  <dd className="min-w-0 text-right font-bold">{game.publishers.join(', ')}</dd>
                 </div>
               ) : null}
               {game.platforms.length > 0 ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('platforms')}</dt>
-                  <dd className="text-right font-bold">
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('platforms')}</dt>
+                  <dd className="min-w-0 text-right font-bold">
                     {game.platforms.map((p) => p.name).join(', ')}
                   </dd>
                 </div>
               ) : null}
               {game.gameModes.length > 0 ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('gameModes')}</dt>
-                  <dd className="text-right font-bold">
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('gameModes')}</dt>
+                  <dd className="min-w-0 text-right font-bold">
                     {game.gameModes.map((m) => localizeGameMode(m, locale)).join(', ')}
                   </dd>
                 </div>
               ) : null}
               {game.playerPerspectives.length > 0 ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('perspectives')}</dt>
-                  <dd className="text-right font-bold">
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('perspectives')}</dt>
+                  <dd className="min-w-0 text-right font-bold">
                     {game.playerPerspectives.map((p) => localizeGamePerspective(p, locale)).join(', ')}
                   </dd>
                 </div>
               ) : null}
               {game.engines.length > 0 ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('engines')}</dt>
-                  <dd className="text-right font-bold">{game.engines.join(', ')}</dd>
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('engines')}</dt>
+                  <dd className="min-w-0 text-right font-bold">{game.engines.join(', ')}</dd>
                 </div>
               ) : null}
               {game.controllerSupport ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('controllerSupport')}</dt>
-                  <dd className="text-right font-bold">
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('controllerSupport')}</dt>
+                  <dd className="min-w-0 text-right font-bold">
                     {game.controllerSupport.toLowerCase() === 'full'
                       ? td('controllerFull')
                       : game.controllerSupport.toLowerCase() === 'partial'
@@ -510,9 +528,9 @@ export function GameDetailModal({
                 </div>
               ) : null}
               {game.themes.length > 0 ? (
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <dt className="text-muted-foreground">{td('themes')}</dt>
-                  <dd className="text-right font-bold">
+                <div className="flex items-baseline justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{td('themes')}</dt>
+                  <dd className="min-w-0 text-right font-bold">
                     {game.themes.map((th) => localizeGameTheme(th, locale)).join(', ')}
                   </dd>
                 </div>
@@ -534,8 +552,10 @@ export function GameDetailModal({
                       {item.platformName}
                       {item.region ? ` · ${localizeGameRegion(item.region, locale)}` : ''}
                     </span>
-                    <span className="shrink-0 font-bold text-foreground">
-                      {item.precision === 'day' ? item.date || item.human || 'TBA' : item.human || 'TBA'}
+                    <span className="shrink-0 font-bold tabular-nums text-foreground">
+                      {item.precision === 'day' && item.date
+                        ? formatGameDate(item.date, locale)
+                        : item.human || 'TBA'}
                     </span>
                   </div>
                 ))}

@@ -361,7 +361,9 @@ export function normalizePlatformName(name: string): string {
   if (lower.includes('pc (microsoft windows)')) return 'PC';
   if (lower.includes('playstation 5')) return 'PS5';
   if (lower.includes('playstation 4')) return 'PS4';
-  if (lower.includes('xbox series')) return 'Xbox Series X|S';
+  if (lower.includes('xbox series') || lower.includes('series x|s') || lower.includes('series x/s')) {
+    return 'Xbox Series X|S';
+  }
   if (lower.includes('nintendo switch 2')) return 'Switch 2';
   if (lower.includes('nintendo switch')) return 'Switch';
   return name;
@@ -493,12 +495,12 @@ export async function listIgdbGames(
   const q = params.q ? escapeApicalypseString(params.q) : '';
   const platform = params.platform && Number.isInteger(params.platform) ? params.platform : null;
   const genre = params.genre && Number.isInteger(params.genre) ? params.genre : null;
-  const sort: GameCatalogSort = params.sort ?? 'popular';
+  const sort: GameCatalogSort = params.sort ?? 'trending';
   const page = Math.max(1, Math.min(20, params.page ?? 1));
   const pageSize = Math.max(6, Math.min(36, params.pageSize ?? 24));
   const offset = (page - 1) * pageSize;
 
-  const cacheId = `igdb:list:v2:${creds.cacheScope}:${q}:${platform ?? ''}:${genre ?? ''}:${sort}:${page}:${pageSize}`;
+  const cacheId = `igdb:list:v3:${creds.cacheScope}:${q}:${platform ?? ''}:${genre ?? ''}:${sort}:${page}:${pageSize}`;
 
   return deduplicateInFlight(cacheId, async () => {
     const cached = await cacheRead<Array<Omit<GameCatalogCardDto, 'libraryEntry'>>>(cacheId).catch(() => null);
@@ -531,7 +533,11 @@ export async function listIgdbGames(
       return mapped;
     }
 
-    if (sort === 'rating') {
+    if (sort === 'trending') {
+      const yearCutoffSec = nowSec - 365 * 24 * 60 * 60;
+      whereParts.push(`first_release_date >= ${yearCutoffSec}`, `first_release_date <= ${nowSec}`, 'total_rating_count >= 5');
+      sortClause = 'sort total_rating_count desc;';
+    } else if (sort === 'rating') {
       whereParts.push('total_rating != null', 'total_rating_count >= 50');
       sortClause = 'sort total_rating desc;';
     } else if (sort === 'newest') {
@@ -561,12 +567,12 @@ export async function listIgdbGames(
 }
 
 /**
- * Подборка свежих высокооценённых хитов последних ~18 месяцев для блока «В центре внимания».
+ * Подборка свежих высокооценённых хитов последних 2–3 месяцев для блока «В центре внимания».
  */
 export async function listIgdbSpotlightGames(
   creds: IgdbCredentials
 ): Promise<Array<Omit<GameCatalogCardDto, 'libraryEntry'>>> {
-  const cacheId = `igdb:spotlight:v1:${creds.cacheScope}`;
+  const cacheId = `igdb:spotlight:v2:${creds.cacheScope}`;
 
   return deduplicateInFlight(cacheId, async () => {
     const cached = await cacheRead<Array<Omit<GameCatalogCardDto, 'libraryEntry'>>>(cacheId).catch(() => null);
@@ -577,11 +583,11 @@ export async function listIgdbSpotlightGames(
     const fields =
       'fields id,slug,name,summary,cover.image_id,artworks.image_id,artworks.width,artworks.height,artworks.alpha_channel,artworks.animated,screenshots.image_id,genres.name,platforms.name,platforms.abbreviation,total_rating,total_rating_count,rating,rating_count,first_release_date;';
     const nowSec = Math.floor(Date.now() / 1000);
-    const recentCutoffSec = nowSec - 540 * 24 * 60 * 60; // ~18 месяцев
+    const recentCutoffSec = nowSec - 90 * 24 * 60 * 60; // 3 месяца
 
     const recentQuery = [
       fields,
-      `where version_parent = null & cover != null & artworks != null & first_release_date >= ${recentCutoffSec} & first_release_date <= ${nowSec} & total_rating >= 75 & total_rating_count >= 15;`,
+      `where version_parent = null & cover != null & artworks != null & first_release_date >= ${recentCutoffSec} & first_release_date <= ${nowSec} & total_rating >= 70 & total_rating_count >= 5;`,
       'sort total_rating_count desc;',
       'limit 8;',
     ].join('\n');
@@ -590,10 +596,10 @@ export async function listIgdbSpotlightGames(
     let mapped = (Array.isArray(rows) ? rows : []).map(mapCard).filter((g) => Boolean(g.backdropUrl));
 
     if (mapped.length < 3) {
-      const widerCutoffSec = nowSec - 3 * 365 * 24 * 60 * 60;
+      const widerCutoffSec = nowSec - 180 * 24 * 60 * 60; // fallback: 6 месяцев
       const fallbackQuery = [
         fields,
-        `where version_parent = null & cover != null & artworks != null & first_release_date >= ${widerCutoffSec} & first_release_date <= ${nowSec} & total_rating >= 75 & total_rating_count >= 15;`,
+        `where version_parent = null & cover != null & artworks != null & first_release_date >= ${widerCutoffSec} & first_release_date <= ${nowSec} & total_rating >= 70 & total_rating_count >= 5;`,
         'sort total_rating_count desc;',
         'limit 8;',
       ].join('\n');
@@ -870,7 +876,7 @@ export async function getIgdbGameDetails(
   igdbId: number,
   locale: 'ru' | 'en' = 'ru'
 ): Promise<Omit<GameDetailDto, 'libraryEntry'> | null> {
-  const cacheId = `igdb:detail:v4:${creds.cacheScope}:${igdbId}:${locale}`;
+  const cacheId = `igdb:detail:v5:${creds.cacheScope}:${igdbId}:${locale}`;
 
   return deduplicateInFlight(cacheId, async () => {
     const cached = await cacheRead<Omit<GameDetailDto, 'libraryEntry'>>(cacheId).catch(() => null);

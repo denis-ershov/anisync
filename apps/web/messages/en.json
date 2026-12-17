@@ -934,7 +934,8 @@
     "allPlatforms": "All platforms",
     "allGenres": "All genres",
     "sort": {
-      "popular": "Most Popular",
+      "trending": "Popular New Releases",
+      "popular": "All-Time Popular",
       "rating": "IGDB Rating",
       "newest": "Newest First",
       "upcoming": "Upcoming"

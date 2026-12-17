@@ -46,7 +46,7 @@ const DEFAULT_QUERY = {
   q: '',
   platform: 'all',
   genre: 'all',
-  sort: 'popular',
+  sort: 'trending',
 };
 
 export function GamesCatalogView() {
@@ -63,7 +63,7 @@ export function GamesCatalogView() {
   const [genre, setGenre] = useState(() => searchParams.get('genre') ?? 'all');
   const [sort, setSort] = useState<GameCatalogSort>(() => {
     const raw = searchParams.get('sort') as GameCatalogSort | null;
-    return raw && ['popular', 'rating', 'newest', 'upcoming'].includes(raw) ? raw : 'popular';
+    return raw && ['trending', 'popular', 'rating', 'newest', 'upcoming'].includes(raw) ? raw : 'trending';
   });
 
   const [items, setItems] = useState<GameCatalogCardDto[]>([]);
@@ -176,7 +176,7 @@ export function GamesCatalogView() {
     void loadLibraryCount();
   }, [authLoading, igdbEnabled, fetchCatalog, loadLibraryCount]);
 
-  const isFiltered = Boolean(debouncedQuery || platform !== 'all' || genre !== 'all' || sort !== 'popular');
+  const isFiltered = Boolean(debouncedQuery || platform !== 'all' || genre !== 'all' || sort !== 'trending');
 
   const spotlightGames = useMemo(() => {
     if (isFiltered) return [];
@@ -442,6 +442,7 @@ export function GamesCatalogView() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="trending">{t('sort.trending')}</SelectItem>
                 <SelectItem value="popular">{t('sort.popular')}</SelectItem>
                 <SelectItem value="rating">{t('sort.rating')}</SelectItem>
                 <SelectItem value="newest">{t('sort.newest')}</SelectItem>

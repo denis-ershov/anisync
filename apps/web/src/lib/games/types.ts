@@ -132,7 +132,7 @@ export interface IgdbConnectionStatusDto {
   lastError: string | null;
 }
 
-export type GameCatalogSort = 'popular' | 'rating' | 'newest' | 'upcoming';
+export type GameCatalogSort = 'trending' | 'popular' | 'rating' | 'newest' | 'upcoming';
 
 export const GAME_PLATFORMS_FILTER: Array<{ id: number; label: string }> = [
   { id: 6, label: 'PC' },
