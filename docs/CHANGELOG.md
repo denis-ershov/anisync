@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-17 · games-shared · Общий каталог IGDB
+
+- Одно приложение Twitch на установку, включение в профиле, личное избранное, общая оценка AniSync и количество голосов. Устранены пропуски при равных датах, переведён жанр баннера, снято ограничение списка дат, добавлены слоты Redis и перенос прежних ключей.
+- Изменены `apps/web/src/components/{games/*,settings/igdb-integration-card.tsx}`, `app/api/games/{route.ts,library/route.ts,library/[igdbId]/route.ts}` и `lib/{services/game-service.ts,integrations/igdb/client.ts,games/types.ts,db/schema.ts,crypto/secret-box.ts}` внутри `apps/web/src`, а также `apps/web/messages/{ru,en}.json`, `apps/web/tests/games-igdb.test.ts`, `apps/web/scripts/rotate-igdb.ts`, `docker-compose.yml`, `docs/{API_ARCHITECTURE,DB_ARCHITECTURE,CHANGELOG}.md`.
+- Миграция `apps/web/drizzle/0018_game_favorites.sql` и `meta/_journal.json` добавляют флаг с начальным значением false и индекс. Выполнить до запуска новой версии. Для отката вернуть предыдущий образ без удаления столбца, сохранить ключи для обеих версий.
+
 ## 2026-12-17 · fix/games-igdb-final · Финальная доводка модуля «Игры · IGDB» (rate-limit, подтверждение удаления, словари, пагинация, тесты)
 
 - **Строгий ограничитель IGDB (`igdb/client.ts`):** `enforceIgdbRateLimit` гарантирует получение разрешения (4 req/s) до отправки запроса и бросает `429 RATE_LIMITED` при исчерпании бюджета ожидания вместо обхода лимита.

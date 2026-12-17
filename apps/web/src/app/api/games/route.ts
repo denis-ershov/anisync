@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
       items,
       page,
       pageSize,
-      hasMore: items.length >= pageSize,
+      hasMore: page < 20 && items.length >= pageSize,
     });
   } catch (error) {
     if (error instanceof IgdbApiError) {

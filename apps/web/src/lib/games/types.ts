@@ -7,7 +7,11 @@ export interface GamePlatformRef {
   name: string;
 }
 
+export type CommunityRating = { average: number; count: number };
+
 export interface GameLibraryEntryDto {
+  favorite: boolean;
+  community?: CommunityRating | null;
   id: number;
   igdbId: number;
   slug: string | null;
@@ -30,6 +34,7 @@ export interface GameLibraryEntryDto {
 }
 
 export interface GameCatalogCardDto {
+  community?: CommunityRating | null;
   igdbId: number;
   slug: string | null;
   title: string;

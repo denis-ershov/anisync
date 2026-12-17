@@ -26,10 +26,10 @@ import type { GameLibraryEntryDto, GameLibraryStatus } from '@/lib/games/types';
 import { cn } from '@/lib/utils';
 import { useRouter } from '@/navigation';
 
-type StatusTab = 'all' | GameLibraryStatus;
+type StatusTab = 'all' | 'favorites' | GameLibraryStatus;
 type LibrarySort = 'updated' | 'rating' | 'personal' | 'year';
 
-const STATUS_TABS: StatusTab[] = ['all', 'plan', 'playing', 'completed', 'on_hold', 'dropped'];
+const STATUS_TABS: StatusTab[] = ['all', 'favorites', 'plan', 'playing', 'completed', 'on_hold', 'dropped'];
 
 const DEFAULT_QUERY = {
   status: 'all',
@@ -63,6 +63,7 @@ export function GamesLibraryView() {
   const [items, setItems] = useState<GameLibraryEntryDto[]>([]);
   const [counts, setCounts] = useState<Record<StatusTab, number>>({
     all: 0,
+    favorites: 0,
     plan: 0,
     playing: 0,
     completed: 0,
@@ -151,8 +152,10 @@ export function GamesLibraryView() {
         if ((err as Error)?.name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Failed to load library');
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [igdbEnabled, statusTab, debouncedQuery, platformFilter, genreFilter, sort]
@@ -343,6 +346,8 @@ export function GamesLibraryView() {
                     releaseYear: item.releaseYear,
                     genres: item.genres,
                     igdbRating: item.igdbRating,
+                    favorite: item.favorite,
+                    community: item.community,
                     status: item.status,
                     platformName: item.platformName,
                     personalRating: item.personalRating,

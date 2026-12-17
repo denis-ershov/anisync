@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 
 import { resetMemoryRateLimits } from '../src/lib/api/rate-limit';
 import { decryptSecret, encryptSecret } from '../src/lib/crypto/secret-box';
-import { db, testConnection, userGameSettings, users } from '../src/lib/db';
+import { db, gameLibraryEntries, testConnection, userGameSettings, users } from '../src/lib/db';
 import {
   localizeGameGenre,
   localizeGameLanguage,
@@ -291,6 +291,35 @@ test('GameService integration: concurrent upsert, user isolation, disable/re-ena
     });
     assert.equal(restored.items.length, 1);
     assert.equal(restored.hasMore, false);
+
+    // Статус и избранное независимы, у каждого пользователя один голос.
+    await GameService.upsertLibraryEntry(userAId, 999001, { status: 'playing', favorite: true });
+    await GameService.upsertLibraryEntry(userAId, 999001, { status: 'completed' });
+    const second = await GameService.upsertLibraryEntry(userBId, 999001, { status: 'plan', personalRating: 7 });
+    assert.equal(second.favorite, false);
+    assert.deepEqual(second.community, { average: 8, count: 2 });
+    assert.equal((await GameService.listLibrary(userBId, { favorites: true })).items.length, 0);
+    const favorites = await GameService.listLibrary(userAId, { favorites: true });
+    assert.equal(favorites.counts.favorites, 1);
+    assert.equal(favorites.items[0].status, 'completed');
+    await GameService.upsertLibraryEntry(userBId, 999001, { status: 'plan', personalRating: null });
+    assert.deepEqual((await GameService.communityRatings([999001])).get(999001), { average: 9, count: 1 });
+
+    const sameTime = new Date();
+    await db.insert(gameLibraryEntries).values(Array.from({ length: 55 }, (_, i) => ({
+      userId: userA.id, igdbId: 888000 + i, status: 'plan' as const, title: 'Pagination',
+      updatedAt: sameTime, igdbRating: 80, releaseYear: 2025,
+    })));
+    for (const sort of ['updated', 'personal', 'year', 'rating'] as const) {
+      const ids = new Set<number>();
+      for (let page = 1; page <= 3; page++) {
+        const batch = await GameService.listLibrary(userAId, { sort, page, pageSize: 24, q: 'Pagination' });
+        assert.equal(batch.hasMore, page < 3);
+        assert.equal(batch.items.length, page === 3 ? 7 : 24);
+        for (const game of batch.items) ids.add(game.igdbId);
+      }
+      assert.equal(ids.size, 55);
+    }
   } finally {
     if (userAId) await db.delete(users).where(eq(users.id, userAId)).catch(() => undefined);
     if (userBId) await db.delete(users).where(eq(users.id, userBId)).catch(() => undefined);

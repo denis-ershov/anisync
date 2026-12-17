@@ -12,6 +12,7 @@ const log = createLogger('api:games:library:item');
 
 const upsertSchema = z.object({
   status: z.enum(gameLibraryStatuses),
+  favorite: z.boolean().optional(),
   platformId: z.number().int().positive().nullable().optional(),
   platformName: z.string().trim().max(100).nullable().optional(),
   personalRating: z.number().int().min(1).max(10).nullable().optional(),
@@ -94,7 +95,7 @@ export async function DELETE(
 
   try {
     const deleted = await GameService.deleteLibraryEntry(userId, Number(rawId));
-    return NextResponse.json({ deleted });
+    return NextResponse.json({ deleted, community: (await GameService.communityRatings([Number(rawId)])).get(Number(rawId)) ?? null });
   } catch (error) {
     if (error instanceof IgdbApiError) {
       return NextResponse.json(

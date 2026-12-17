@@ -127,6 +127,13 @@
       "when": 1797530000000,
       "tag": "0017_games_igdb",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797540000000,
+      "tag": "0018_game_favorites",
+      "breakpoints": true
     }
   ]
 }

@@ -53,7 +53,7 @@ type GameDetailModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSelectGame?: (igdbId: number) => void;
-  onLibraryChanged?: (igdbId: number, entry: GameLibraryEntryDto | null) => void;
+  onLibraryChanged?: (igdbId: number, entry: GameLibraryEntryDto | null, community: GameLibraryEntryDto['community']) => void;
 };
 
 type DetailTab = 'overview' | 'gallery' | 'requirements' | 'similar';
@@ -78,6 +78,7 @@ export function GameDetailModal({
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   // Поля формы «Моя библиотека»
+  const [favorite, setFavorite] = useState(false);
   const [status, setStatus] = useState<GameLibraryStatus>('plan');
   const [platformId, setPlatformId] = useState<string>('__none__');
   const [personalRating, setPersonalRating] = useState<string>('__none__');
@@ -112,6 +113,7 @@ export function GameDetailModal({
         if (cancelled) return;
         setGame(loaded);
         const entry = loaded.libraryEntry;
+        setFavorite(entry?.favorite ?? false);
         setStatus(entry?.status ?? 'plan');
         setPlatformId(entry?.platformId ? String(entry.platformId) : '__none__');
         setPersonalRating(entry?.personalRating ? String(entry.personalRating) : '__none__');
@@ -144,6 +146,7 @@ export function GameDetailModal({
       const parsedHours = hoursPlayed.trim() ? Number(hoursPlayed.replace(',', '.')) : null;
       const payload = {
         status,
+        favorite,
         platformId: selectedPlatform ? selectedPlatform.id : null,
         platformName: selectedPlatform ? selectedPlatform.name : null,
         personalRating: personalRating !== '__none__' ? Number(personalRating) : null,
@@ -171,8 +174,8 @@ export function GameDetailModal({
       if (!res.ok) throw new Error(data.error || t('saveError'));
 
       const savedEntry = data.entry as GameLibraryEntryDto;
-      setGame((prev) => (prev ? { ...prev, libraryEntry: savedEntry } : prev));
-      onLibraryChanged?.(game.igdbId, savedEntry);
+      setGame((prev) => (prev?.igdbId === game.igdbId ? { ...prev, community: savedEntry.community, libraryEntry: savedEntry } : prev));
+      onLibraryChanged?.(game.igdbId, savedEntry, savedEntry.community);
       toast({ title: t('savedToast') });
     } catch (err) {
       toast({
@@ -191,9 +194,16 @@ export function GameDetailModal({
     try {
       const res = await fetch(`/api/games/library/${game.igdbId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error(t('saveError'));
-      setGame((prev) => (prev ? { ...prev, libraryEntry: null } : prev));
+      const { community } = await res.json();
+      setGame((prev) => (prev?.igdbId === game.igdbId ? { ...prev, community, libraryEntry: null } : prev));
+      setFavorite(false);
+      setStatus('plan');
+      setPersonalRating('__none__');
+      setPlatformId('__none__');
+      setNotes('');
+      setHoursPlayed('');
       setConfirmDelete(false);
-      onLibraryChanged?.(game.igdbId, null);
+      onLibraryChanged?.(game.igdbId, null, community);
       toast({ title: t('removedToast') });
     } catch (err) {
       toast({
@@ -416,6 +426,12 @@ export function GameDetailModal({
           <div className="space-y-2.5">
             <h4 className="text-sm font-extrabold">{td('aboutGame')}</h4>
             <dl className="divide-y divide-border rounded-[var(--radius-control)] border border-border bg-card px-4 text-xs sm:text-sm">
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-muted-foreground">{t('community')}</dt>
+                <dd className="font-bold">{game.community
+                  ? `${game.community.average.toFixed(1)} / 10 · ${t('votes', { count: game.community.count })}`
+                  : t('noVotes')}</dd>
+              </div>
               {game.igdbRating != null ? (
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-muted-foreground">{td('igdbPlayers')}</dt>
@@ -737,6 +753,10 @@ export function GameDetailModal({
         {td('myLibrary')}
       </div>
 
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
+        <input type="checkbox" className="size-4 accent-[var(--iris)]" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} />
+        {t('favorite')}
+      </label>
       <div className="space-y-1.5">
         <Label className="text-xs font-bold text-muted-foreground">{td('listLabel')}</Label>
         <Select value={status} onValueChange={(v) => setStatus(v as GameLibraryStatus)}>
@@ -772,6 +792,7 @@ export function GameDetailModal({
 
       <div className="space-y-1.5">
         <Label className="text-xs font-bold text-muted-foreground">{td('ratingLabel')}</Label>
+        <p className="text-xs text-muted-foreground">{t('ratingHint')}</p>
         <Select value={personalRating} onValueChange={setPersonalRating}>
           <SelectTrigger className="min-h-10 bg-background">
             <SelectValue placeholder={td('noRating')} />

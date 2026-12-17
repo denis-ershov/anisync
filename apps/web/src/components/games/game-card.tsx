@@ -1,12 +1,12 @@
 'use client';
 
 import Image from 'next/image';
-import { Gamepad2, Star } from 'lucide-react';
+import { Gamepad2, Heart, Star } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { GameStatusButton } from '@/components/games/game-status-button';
 import { localizeGameGenre } from '@/lib/games/dictionaries';
-import type { GameLibraryStatus } from '@/lib/games/types';
+import type { CommunityRating, GameLibraryStatus } from '@/lib/games/types';
 import { cn } from '@/lib/utils';
 
 export type GameCardItem = {
@@ -18,6 +18,8 @@ export type GameCardItem = {
   igdbRating: number | null;
   status: GameLibraryStatus | null;
   platformName?: string | null;
+  favorite?: boolean;
+  community?: CommunityRating | null;
   personalRating?: number | null;
 };
 
@@ -70,10 +72,20 @@ export function GameCard({ game, busy, onOpen, onSelectStatus, onRemove }: GameC
           className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/25"
         />
 
+        {game.favorite && (
+          <span className="absolute right-2 top-2 rounded bg-black/80 p-1.5 text-rose-400" title={t('favorite')}>
+            <Heart className="size-4 fill-current" aria-label={t('favorite')} />
+          </span>
+        )}
+        {game.community && (
+          <span className="absolute bottom-2 left-2 rounded bg-black/80 px-2 py-1 text-xs font-bold text-white" title={t('votes', { count: game.community.count })}>
+            AniSync {game.community.average.toFixed(1)}/10
+          </span>
+        )}
         {game.igdbRating != null && game.igdbRating > 0 ? (
           <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/85 px-2 py-0.5 text-xs font-extrabold text-amber-300 backdrop-blur-md">
             <Star className="h-3 w-3 fill-current" aria-hidden />
-            {game.igdbRating}
+            IGDB {game.igdbRating}
           </span>
         ) : null}
       </button>

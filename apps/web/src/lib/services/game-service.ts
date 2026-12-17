@@ -36,6 +36,7 @@ export function hasServerIgdbCredentials(): boolean {
 function mapLibraryRow(row: typeof gameLibraryEntries.$inferSelect): GameLibraryEntryDto {
   return {
     id: row.id,
+    favorite: row.favorite,
     igdbId: row.igdbId,
     slug: row.slug ?? null,
     title: row.title,
@@ -79,7 +80,7 @@ export class GameService {
 
     return {
       enabled: row.enabled,
-      useServerCredentials: row.useServerCredentials,
+      useServerCredentials: serverAvailable || row.useServerCredentials,
       hasCustomCredentials: Boolean(row.clientIdEnc && row.clientSecretEnc),
       serverCredentialsAvailable: serverAvailable,
       verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
@@ -114,7 +115,7 @@ export class GameService {
       return null;
     }
 
-    if (row.useServerCredentials) {
+    if (hasServerIgdbCredentials() || row.useServerCredentials) {
       if (!env.IGDB_CLIENT_ID || !env.IGDB_CLIENT_SECRET) {
         return null;
       }
@@ -158,7 +159,7 @@ export class GameService {
       .where(eq(userGameSettings.userId, userId))
       .limit(1);
 
-    if (input.useServerCredentials) {
+    if (hasServerIgdbCredentials() || input.useServerCredentials) {
       if (!env.IGDB_CLIENT_ID || !env.IGDB_CLIENT_SECRET) {
         throw new IgdbApiError('Серверные ключи IGDB не настроены администратором', 400, 'AUTH_INVALID');
       }
@@ -170,26 +171,9 @@ export class GameService {
       };
       await verifyIgdbCredentials(creds);
 
-      if (existing) {
-        await db
-          .update(userGameSettings)
-          .set({
-            enabled: true,
-            useServerCredentials: true,
-            verifiedAt: now,
-            lastError: null,
-            updatedAt: now,
-          })
-          .where(eq(userGameSettings.userId, userId));
-      } else {
-        await db.insert(userGameSettings).values({
-          userId,
-          enabled: true,
-          useServerCredentials: true,
-          verifiedAt: now,
-          lastError: null,
-        });
-      }
+      const connection = { enabled: true, useServerCredentials: true, verifiedAt: now, lastError: null, updatedAt: now };
+      await db.insert(userGameSettings).values({ userId, ...connection })
+        .onConflictDoUpdate({ target: userGameSettings.userId, set: connection });
 
       return this.getConnectionStatus(userId);
     }
@@ -295,10 +279,12 @@ export class GameService {
       .select()
       .from(gameLibraryEntries)
       .where(and(eq(gameLibraryEntries.userId, userId), inArray(gameLibraryEntries.igdbId, igdbIds)));
+    const ratings = await this.communityRatings(igdbIds);
     const savedMap = new Map(saved.map((row) => [row.igdbId, mapLibraryRow(row)]));
 
     return cards.map((card) => ({
       ...card,
+      community: ratings.get(card.igdbId) ?? null,
       libraryEntry: savedMap.get(card.igdbId) ?? null,
     }));
   }
@@ -328,24 +314,40 @@ export class GameService {
 
     return {
       ...detail,
+      community: (await this.communityRatings([igdbId])).get(igdbId) ?? null,
       libraryEntry: savedRows[0] ? mapLibraryRow(savedRows[0]) : null,
     };
   }
 
-  static async getLibraryCounts(userId: number): Promise<Record<GameLibraryStatus | 'all', number>> {
+  // Только агрегат по игре. Данные владельцев остаются за пределами общего кеша.
+  static async communityRatings(ids: number[]) {
+    const table = gameLibraryEntries;
+    const rows = ids.length ? await db.select({
+      id: table.igdbId,
+      average: sql<number>`round(avg(${table.personalRating}), 1)::float8`,
+      count: sql<number>`count(*)::int`,
+    }).from(table)
+      .where(and(inArray(table.igdbId, ids), sql`${table.personalRating} between 1 and 10`))
+      .groupBy(table.igdbId) : [];
+    return new Map(rows.map(({ id, average, count }) => [id, { average, count }]));
+  }
+
+  static async getLibraryCounts(userId: number): Promise<Record<GameLibraryStatus | 'all' | 'favorites', number>> {
     await this.assertEnabledForUser(userId);
 
     const rows = await db
       .select({
         status: gameLibraryEntries.status,
         count: sql<number>`count(*)::int`,
+        favorites: sql<number>`count(*) filter (where ${gameLibraryEntries.favorite})::int`,
       })
       .from(gameLibraryEntries)
       .where(eq(gameLibraryEntries.userId, userId))
       .groupBy(gameLibraryEntries.status);
 
-    const counts: Record<GameLibraryStatus | 'all', number> = {
+    const counts: Record<GameLibraryStatus | 'all' | 'favorites', number> = {
       all: 0,
+      favorites: 0,
       plan: 0,
       playing: 0,
       completed: 0,
@@ -359,6 +361,7 @@ export class GameService {
         counts[row.status as GameLibraryStatus] = c;
       }
       counts.all += c;
+      counts.favorites += Number(row.favorites);
     }
 
     return counts;
@@ -367,6 +370,7 @@ export class GameService {
   static async listLibrary(
     userId: number,
     filter?: {
+      favorites?: boolean;
       status?: GameLibraryStatus | 'all';
       q?: string;
       platform?: string;
@@ -377,7 +381,7 @@ export class GameService {
     }
   ): Promise<{
     items: GameLibraryEntryDto[];
-    counts: Record<GameLibraryStatus | 'all', number>;
+    counts: Record<GameLibraryStatus | 'all' | 'favorites', number>;
     facets: { platforms: string[]; genres: string[] };
     page: number;
     pageSize: number;
@@ -385,11 +389,12 @@ export class GameService {
   }> {
     await this.assertEnabledForUser(userId);
 
-    const page = Math.max(1, Math.min(100, Math.floor(filter?.page ?? 1)));
+    const page = Math.max(1, Math.min(1000000, Math.floor(filter?.page ?? 1)));
     const pageSize = Math.max(6, Math.min(60, Math.floor(filter?.pageSize ?? 24)));
     const offset = (page - 1) * pageSize;
 
     const conditions: SQL[] = [eq(gameLibraryEntries.userId, userId)];
+    if (filter?.favorites) conditions.push(eq(gameLibraryEntries.favorite, true));
     if (filter?.status && filter.status !== 'all') {
       conditions.push(eq(gameLibraryEntries.status, filter.status));
     }
@@ -419,7 +424,7 @@ export class GameService {
         .select()
         .from(gameLibraryEntries)
         .where(and(...conditions))
-        .orderBy(...orderByClause)
+        .orderBy(...orderByClause, desc(gameLibraryEntries.id))
         .limit(pageSize + 1)
         .offset(offset),
       this.getLibraryCounts(userId),
@@ -431,7 +436,7 @@ export class GameService {
       ),
     ]);
 
-    const hasMore = rows.length > pageSize;
+    const hasMore = page < 1000000 && rows.length > pageSize;
     const slicedRows = hasMore ? rows.slice(0, pageSize) : rows;
 
     const extractNames = (res: unknown): string[] => {
@@ -441,8 +446,9 @@ export class GameService {
         .filter(Boolean);
     };
 
+    const ratings = await this.communityRatings(slicedRows.map((row) => row.igdbId));
     return {
-      items: slicedRows.map(mapLibraryRow),
+      items: slicedRows.map((row) => ({ ...mapLibraryRow(row), community: ratings.get(row.igdbId) ?? null })),
       counts,
       facets: {
         platforms: extractNames(platformFacetRows),
@@ -461,6 +467,7 @@ export class GameService {
       status: GameLibraryStatus;
       platformId?: number | null;
       platformName?: string | null;
+      favorite?: boolean;
       personalRating?: number | null;
       hoursPlayed?: number | null;
       notes?: string | null;
@@ -496,6 +503,7 @@ export class GameService {
       updatedAt: now,
     };
 
+    if (input.favorite !== undefined) conflictSet.favorite = input.favorite;
     if (input.platformId !== undefined) conflictSet.platformId = input.platformId;
     if (input.platformName !== undefined) conflictSet.platformName = input.platformName;
     if (input.personalRating !== undefined) conflictSet.personalRating = cleanRating;
@@ -532,6 +540,7 @@ export class GameService {
         status: input.status,
         platformId: input.platformId ?? null,
         platformName: input.platformName ?? null,
+        favorite: input.favorite ?? false,
         personalRating: cleanRating,
         hoursPlayed: cleanHours,
         notes: cleanNotes,
@@ -544,7 +553,7 @@ export class GameService {
       })
       .returning();
 
-    return mapLibraryRow(saved);
+    return { ...mapLibraryRow(saved), community: (await this.communityRatings([igdbId])).get(igdbId) ?? null };
   }
 
   static async deleteLibraryEntry(userId: number, igdbId: number): Promise<boolean> {

@@ -45,13 +45,14 @@ export async function GET(request: NextRequest) {
       | 'year';
     const pageRaw = Number(searchParams.get('page') || 1);
     const pageSizeRaw = Number(searchParams.get('pageSize') || 24);
-    const page = Number.isFinite(pageRaw) ? Math.max(1, Math.min(100, Math.floor(pageRaw))) : 1;
+    const page = Number.isFinite(pageRaw) ? Math.max(1, Math.min(1000000, Math.floor(pageRaw))) : 1;
     const pageSize = Number.isFinite(pageSizeRaw)
       ? Math.max(6, Math.min(60, Math.floor(pageSizeRaw)))
       : 24;
 
     const result = await GameService.listLibrary(userId, {
       status,
+      favorites: statusParam === 'favorites',
       q,
       platform,
       genre,

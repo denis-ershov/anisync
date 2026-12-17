@@ -912,6 +912,16 @@
     "airedCount": "{aired} aired"
   },
   "Games": {
+    "favorite": "Favorite",
+    "community": "AniSync ratings",
+    "votes": "Votes: {count}",
+    "noVotes": "No ratings yet",
+    "sharedTitle": "Games",
+    "serverMissing": "The administrator has not connected the shared IGDB catalog yet. You do not need a Twitch account.",
+    "sharedInfo": "Shared IGDB catalog and your personal library. Turning games off keeps your games and ratings.",
+    "toggle": "For this profile",
+    "retrySettings": "Could not load settings. Retry",
+    "ratingHint": "Your rating contributes to the AniSync average. Your name and notes stay private.",
     "title": "Games",
     "tabs": {
       "catalog": "Catalog",
@@ -930,6 +940,7 @@
       "upcoming": "Upcoming"
     },
     "status": {
+      "favorites": "Favorites",
       "all": "All",
       "plan": "Want to Play",
       "playing": "Playing",

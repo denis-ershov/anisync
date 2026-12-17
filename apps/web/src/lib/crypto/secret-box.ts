@@ -69,6 +69,10 @@ export function encryptSecret(plaintext: string, aad: string, purpose = 'igdb-cr
  * Поддерживает плавную ротацию ключей (IGDB_ENCRYPTION_KEY -> IGDB_ENCRYPTION_KEY_PREVIOUS -> JWT_SECRET).
  */
 export function decryptSecret(payload: string, aad: string, purpose = 'igdb-credentials'): string {
+  return decryptWithKeyInfo(payload, aad, purpose).value;
+}
+
+export function decryptWithKeyInfo(payload: string, aad: string, purpose = 'igdb-credentials') {
   const parts = payload.split(':');
   if (parts.length !== 4 || parts[0] !== CURRENT_VERSION) {
     throw new Error('Unsupported encrypted secret format');
@@ -90,7 +94,7 @@ export function decryptSecret(payload: string, aad: string, purpose = 'igdb-cred
       decipher.setAuthTag(authTag);
 
       const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
-      return decrypted.toString('utf8');
+      return { value: decrypted.toString('utf8'), needsRotation: master !== getPrimaryMasterKey() };
     } catch (err) {
       lastError = err;
     }

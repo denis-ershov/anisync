@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { localizeGameGenre } from '@/lib/games/dictionaries';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -206,7 +207,7 @@ export function GamesCatalogView() {
       const saved = data.entry as GameLibraryEntryDto;
       const wasInLibrary = Boolean(game.libraryEntry);
       setItems((prev) =>
-        prev.map((item) => (item.igdbId === game.igdbId ? { ...item, libraryEntry: saved } : item))
+        prev.map((item) => (item.igdbId === game.igdbId ? { ...item, community: saved.community, libraryEntry: saved } : item))
       );
       if (!wasInLibrary) {
         setLibraryCount((c) => (c ?? 0) + 1);
@@ -228,8 +229,9 @@ export function GamesCatalogView() {
     try {
       const res = await fetch(`/api/games/library/${game.igdbId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error(t('saveError'));
+      const { community } = await res.json();
       setItems((prev) =>
-        prev.map((item) => (item.igdbId === game.igdbId ? { ...item, libraryEntry: null } : item))
+        prev.map((item) => (item.igdbId === game.igdbId ? { ...item, community, libraryEntry: null } : item))
       );
       setLibraryCount((c) => Math.max(0, (c ?? 1) - 1));
       toast({ title: t('removedToast') });
@@ -244,9 +246,9 @@ export function GamesCatalogView() {
     }
   };
 
-  const handleModalLibraryChanged = (igdbId: number, entry: GameLibraryEntryDto | null) => {
+  const handleModalLibraryChanged = (igdbId: number, entry: GameLibraryEntryDto | null, community: GameLibraryEntryDto['community']) => {
     setItems((prev) =>
-      prev.map((item) => (item.igdbId === igdbId ? { ...item, libraryEntry: entry } : item))
+      prev.map((item) => (item.igdbId === igdbId ? { ...item, community, libraryEntry: entry } : item))
     );
     void loadLibraryCount();
   };
@@ -307,7 +309,7 @@ export function GamesCatalogView() {
                   ) : null}
                   {[
                     currentSpotlight.releaseYear,
-                    currentSpotlight.genres[0],
+                    currentSpotlight.genres[0] && localizeGameGenre(currentSpotlight.genres[0], locale),
                     currentSpotlight.platforms
                       .slice(0, 3)
                       .map((p) => p.name)
@@ -470,6 +472,8 @@ export function GamesCatalogView() {
                     releaseYear: game.releaseYear,
                     genres: game.genres,
                     igdbRating: game.igdbRating,
+                    community: game.community,
+                    favorite: game.libraryEntry?.favorite,
                     status: game.libraryEntry?.status ?? null,
                     platformName: game.libraryEntry?.platformName ?? null,
                     personalRating: game.libraryEntry?.personalRating ?? null,

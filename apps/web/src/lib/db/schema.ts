@@ -634,6 +634,7 @@ export const gameLibraryEntries = pgTable(
     status: text('status', { enum: gameLibraryStatuses }).default('plan').notNull(),
     platformId: integer('platform_id'),
     platformName: text('platform_name'),
+    favorite: boolean('favorite').notNull().default(false),
     personalRating: integer('personal_rating'),
     hoursPlayed: doublePrecision('hours_played'),
     notes: text('notes'),
@@ -641,6 +642,7 @@ export const gameLibraryEntries = pgTable(
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => ({
+    gameRatingIdx: index('game_library_entries_game_rating_idx').on(table.igdbId, table.personalRating),
     userIgdbUniqueIdx: uniqueIndex('game_library_entries_user_igdb_idx').on(table.userId, table.igdbId),
     userStatusUpdatedIdx: index('game_library_entries_user_status_updated_idx').on(
       table.userId,

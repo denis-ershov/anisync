@@ -8,11 +8,11 @@ import {
   KeyRound,
   Loader2,
   Plug,
-  Server,
   XCircle,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,11 +23,13 @@ import type { IgdbConnectionStatusDto } from '@/lib/games/types';
 import { Link } from '@/navigation';
 
 export function IgdbIntegrationCard() {
+  const games = useTranslations('Games');
   const t = useTranslations('Games.integration');
   const { toast } = useToast();
   const { user, checkAuth } = useAuth();
 
   const [status, setStatus] = useState<IgdbConnectionStatusDto | null>(null);
+  const [disabled, setDisabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -37,14 +39,16 @@ export function IgdbIntegrationCard() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadStatus = useCallback(async () => {
+    setLoading(true);
     try {
       const response = await fetch('/api/user/igdb', { cache: 'no-store' });
+      setDisabled(response.status === 404);
       if (response.ok) {
         const data = await response.json();
         setStatus(data.igdb ?? null);
       }
     } catch {
-      // Ignore transient load error
+      setStatus(null);
     } finally {
       setLoading(false);
     }
@@ -165,6 +169,40 @@ export function IgdbIntegrationCard() {
   };
 
   const isConnected = Boolean(status?.enabled);
+  if (disabled) return null;
+  if (!status) return loading ? <Loader2 className="size-5 animate-spin" /> : (
+    <Button variant="outline" onClick={() => void loadStatus()}>{games('retrySettings')}</Button>
+  );
+
+  if (status.serverCredentialsAvailable) {
+    return (
+      <section className="space-y-4 rounded-[var(--radius-panel)] border border-border bg-card p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 font-bold">
+            <Gamepad2 className="size-5 text-[var(--iris)]" />
+            {games('sharedTitle')}
+          </h2>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            {submitting || disconnecting ? <Loader2 className="size-4 animate-spin" /> : games('toggle')}
+            <Switch aria-label={games('sharedTitle')} checked={isConnected}
+              disabled={loading || submitting || disconnecting}
+              onCheckedChange={(enabled) => void (enabled ? handleConnectServer() : handleDisconnect())} />
+          </label>
+        </div>
+        <p className="text-sm text-muted-foreground">{games('sharedInfo')}</p>
+        {errorMessage && <p role="alert" className="text-sm text-destructive">{errorMessage}</p>}
+        {isConnected && <Button asChild><Link href="/games/catalog">{t('openGames')}</Link></Button>}
+      </section>
+    );
+  }
+  if (!isConnected && !status.hasCustomCredentials) {
+    return (
+      <section className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-card p-5">
+        <h2 className="font-bold">{games('sharedTitle')}</h2>
+        <p className="text-sm text-muted-foreground">{games('serverMissing')}</p>
+      </section>
+    );
+  }
   const showForm = !isConnected || editingKeys;
 
   return (
@@ -254,28 +292,7 @@ export function IgdbIntegrationCard() {
             . {t('twitchHintSuffix')}
           </div>
 
-          {status?.serverCredentialsAvailable ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-[var(--iris)]/30 bg-accent/40 px-4 py-3">
-              <div className="min-w-0 text-xs sm:text-sm">
-                <div className="font-bold text-foreground">{t('serverOptionTitle')}</div>
-                <div className="text-muted-foreground">{t('serverOptionDescription')}</div>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                className="min-h-10 shrink-0 font-bold"
-                onClick={handleConnectServer}
-                disabled={submitting}
-              >
-                {submitting ? (
-                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                ) : (
-                  <Server className="mr-1.5 h-4 w-4" />
-                )}
-                {t('useServerButton')}
-              </Button>
-            </div>
-          ) : null}
+
 
           <form onSubmit={handleConnectCustom} className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
 import { checkRateLimit } from '@/lib/api/rate-limit';
+import { cacheKey, getRedisClient } from '@/lib/cache/redis-client';
 import { cacheRead, cacheWrite } from '@/lib/cache/store';
 import type {
   GameCatalogCardDto,
@@ -251,12 +252,42 @@ export function invalidateIgdbTokenCache(creds: IgdbCredentials) {
   tokenCache.delete(credsKey(creds));
 }
 
+// Слоты истекают даже при аварийном завершении реплики. Время берём с сервера Redis.
+const reserveSlot = `
+  local t = redis.call('TIME')
+  local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+  redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+  if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then return 0 end
+  redis.call('ZADD', KEYS[1], now + tonumber(ARGV[2]), ARGV[3])
+  redis.call('PEXPIRE', KEYS[1], ARGV[2])
+  return 1
+`;
+
+async function acquireSharedSlot(scope: string) {
+  const redis = getRedisClient();
+  if (!redis) return acquireAppSlot(scope);
+
+  const key = cacheKey('igdb', 'slots', scope);
+  const id = crypto.randomUUID();
+  const deadline = Date.now() + 4000;
+  do {
+    const reserved = await redis.eval(reserveSlot, 1, key, MAX_CONCURRENT_PER_APP, IGDB_TIMEOUT_MS + 6000, id)
+      .catch(() => { throw new IgdbApiError('Координатор IGDB недоступен', 503, 'NETWORK_ERROR'); });
+    if (reserved === 1) {
+      return async () => { await redis.zrem(key, id).catch(() => undefined); };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 120 + Math.random() * 80));
+  } while (Date.now() < deadline);
+  throw new IgdbApiError('Все соединения IGDB заняты', 429, 'RATE_LIMITED');
+}
+
 async function igdbPost<T>(creds: IgdbCredentials, endpoint: string, apicalypseBody: string): Promise<T> {
   const run = async (forceRefresh: boolean): Promise<T> => {
     const token = await getAccessToken(creds, forceRefresh);
-    const releaseSlot = await acquireAppSlot(creds.cacheScope);
+    const scope = crypto.createHash('sha256').update(creds.clientId).digest('hex');
+    const releaseSlot = await acquireSharedSlot(scope);
     try {
-      await enforceIgdbRateLimit(creds.cacheScope);
+      await enforceIgdbRateLimit(scope);
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), IGDB_TIMEOUT_MS);
@@ -294,7 +325,7 @@ async function igdbPost<T>(creds: IgdbCredentials, endpoint: string, apicalypseB
         clearTimeout(timer);
       }
     } finally {
-      releaseSlot();
+      await releaseSlot();
     }
   };
 
@@ -731,8 +762,7 @@ export function mapReleaseDatesByPlatform(
 
   return Array.from(seen.values())
     .sort((a, b) => a.ts - b.ts)
-    .map((x) => x.dto)
-    .slice(0, 24);
+    .map((x) => x.dto);
 }
 
 function secToHours(seconds: number | undefined | null): number | null {
@@ -745,7 +775,7 @@ export async function getIgdbGameDetails(
   igdbId: number,
   locale: 'ru' | 'en' = 'ru'
 ): Promise<Omit<GameDetailDto, 'libraryEntry'> | null> {
-  const cacheId = `igdb:detail:v2:${creds.cacheScope}:${igdbId}:${locale}`;
+  const cacheId = `igdb:detail:v3:${creds.cacheScope}:${igdbId}:${locale}`;
 
   return deduplicateInFlight(cacheId, async () => {
     const cached = await cacheRead<Omit<GameDetailDto, 'libraryEntry'>>(cacheId).catch(() => null);
