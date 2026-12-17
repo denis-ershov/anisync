@@ -287,37 +287,37 @@ export function GameDetailModal({
             </p>
           ) : null}
 
-          {/* 4 компактные карточки фактов */}
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div className="rounded-[var(--radius-control)] border border-border bg-card p-3">
+          {/* 4 компактные карточки фактов (2×2 сетка без переноса заголовков) */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="min-w-0 rounded-[var(--radius-control)] border border-border bg-card p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-                <Users className="h-3.5 w-3.5" />
-                {td('mode')}
+                <Users className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{td('mode')}</span>
               </div>
               <div className="mt-1 truncate text-xs font-bold text-foreground">
                 {game.gameModes[0] ? localizeGameMode(game.gameModes[0], locale) : '—'}
               </div>
             </div>
 
-            <div className="rounded-[var(--radius-control)] border border-border bg-card p-3">
+            <div className="min-w-0 rounded-[var(--radius-control)] border border-border bg-card p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-                <Languages className="h-3.5 w-3.5" />
-                {td('russian')}
+                <Languages className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{td('russian')}</span>
               </div>
               <div className="mt-1 truncate text-xs font-bold text-foreground">{russianLabel}</div>
             </div>
 
-            <div className="rounded-[var(--radius-control)] border border-border bg-card p-3">
+            <div className="min-w-0 rounded-[var(--radius-control)] border border-border bg-card p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
                 {game.pcRequirements?.storageHint ? (
                   <>
-                    <HardDrive className="h-3.5 w-3.5" />
-                    {td('storage')}
+                    <HardDrive className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{td('storage')}</span>
                   </>
                 ) : (
                   <>
-                    <Cpu className="h-3.5 w-3.5" />
-                    {td('engine')}
+                    <Cpu className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{td('engine')}</span>
                   </>
                 )}
               </div>
@@ -326,10 +326,10 @@ export function GameDetailModal({
               </div>
             </div>
 
-            <div className="rounded-[var(--radius-control)] border border-border bg-card p-3">
+            <div className="min-w-0 rounded-[var(--radius-control)] border border-border bg-card p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-                <Trophy className="h-3.5 w-3.5" />
-                {td('achievements')}
+                <Trophy className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{td('achievements')}</span>
               </div>
               <div className="mt-1 truncate text-xs font-bold text-foreground">
                 {game.steamAchievementsCount != null

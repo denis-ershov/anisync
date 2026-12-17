@@ -22,6 +22,7 @@ import {
   IgdbApiError,
   mapReleaseDatesByPlatform,
   normalizePlatformName,
+  pickBestArtworkBackdrop,
   stripSteamHtml,
 } from '../src/lib/integrations/igdb/client';
 import { GameService } from '../src/lib/services/game-service';
@@ -89,6 +90,30 @@ test('buildIgdbImageUrl builds canonical HTTPS IGDB CDN URLs', () => {
   assert.equal(
     buildIgdbImageUrl('ar3abc', 't_1080p'),
     'https://images.igdb.com/igdb/image/upload/t_1080p/ar3abc.jpg'
+  );
+});
+
+test('pickBestArtworkBackdrop skips alpha logos and prefers wide opaque artwork or screenshot fallback', () => {
+  const withWideArt = pickBestArtworkBackdrop(
+    [
+      { image_id: 'logo_alpha', width: 1200, height: 600, alpha_channel: true },
+      { image_id: 'portrait_art', width: 800, height: 1200, alpha_channel: false },
+      { image_id: 'wide_key_art', width: 1920, height: 1080, alpha_channel: false },
+    ],
+    [{ image_id: 'shot_1', width: 1920, height: 1080 }]
+  );
+  assert.equal(
+    withWideArt,
+    'https://images.igdb.com/igdb/image/upload/t_1080p/wide_key_art.jpg'
+  );
+
+  const logoOnlyFallback = pickBestArtworkBackdrop(
+    [{ image_id: 'logo_alpha', width: 1200, height: 600, alpha_channel: true }],
+    [{ image_id: 'shot_1', width: 1920, height: 1080 }]
+  );
+  assert.equal(
+    logoOnlyFallback,
+    'https://images.igdb.com/igdb/image/upload/t_1080p/shot_1.jpg'
   );
 });
 

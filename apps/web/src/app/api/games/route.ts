@@ -38,16 +38,21 @@ export async function GET(request: NextRequest) {
     : 24;
 
   try {
-    const items = await GameService.listCatalog(userId, {
-      q,
-      platform,
-      genre,
-      sort,
-      page,
-      pageSize,
-    });
+    const includeSpotlight = !q && !platform && !genre && sort === 'popular' && page === 1;
+    const [items, spotlight] = await Promise.all([
+      GameService.listCatalog(userId, {
+        q,
+        platform,
+        genre,
+        sort,
+        page,
+        pageSize,
+      }),
+      includeSpotlight ? GameService.listSpotlight(userId).catch(() => []) : Promise.resolve(undefined),
+    ]);
     return NextResponse.json({
       items,
+      ...(spotlight !== undefined ? { spotlight } : {}),
       page,
       pageSize,
       hasMore: page < 20 && items.length >= pageSize,

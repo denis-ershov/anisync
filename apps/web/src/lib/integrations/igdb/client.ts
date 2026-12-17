@@ -387,14 +387,22 @@ function roundRating(val: number | undefined | null): number | null {
   return Math.round(val);
 }
 
+type RawIgdbArtwork = {
+  image_id?: string;
+  width?: number;
+  height?: number;
+  alpha_channel?: boolean;
+  animated?: boolean;
+};
+
 type RawIgdbCard = {
   id: number;
   slug?: string;
   name: string;
   summary?: string;
   cover?: { image_id?: string };
-  artworks?: Array<{ image_id?: string }>;
-  screenshots?: Array<{ image_id?: string }>;
+  artworks?: RawIgdbArtwork[];
+  screenshots?: Array<{ image_id?: string; width?: number; height?: number }>;
   genres?: Array<{ id: number; name: string }>;
   platforms?: Array<{ id: number; name?: string; abbreviation?: string }>;
   total_rating?: number;
@@ -404,10 +412,50 @@ type RawIgdbCard = {
   first_release_date?: number;
 };
 
+/**
+ * Выбирает лучший широкий backdrop из IGDB artworks:
+ * 1) широкий горизонтальный арт без прозрачности (исключает логотипы с alpha_channel=true);
+ * 2) любой не-прозрачный горизонтальный/квадратный арт;
+ * 3) fallback на широкий screenshot (если в artworks только логотипы);
+ * 4) последний fallback — первый доступный artwork.
+ */
+export function pickBestArtworkBackdrop(
+  artworks?: RawIgdbArtwork[],
+  screenshots?: Array<{ image_id?: string; width?: number; height?: number }>
+): string | null {
+  const validArtworks = (Array.isArray(artworks) ? artworks : []).filter((a) => Boolean(a?.image_id));
+
+  const opaqueArtworks = validArtworks.filter((a) => !a.alpha_channel && !a.animated);
+  const wideOpaque = opaqueArtworks
+    .filter((a) => {
+      const w = a.width ?? 0;
+      const h = a.height ?? 0;
+      return w > 0 && h > 0 ? w / h >= 1.25 : true;
+    })
+    .sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
+
+  if (wideOpaque[0]?.image_id) {
+    return buildIgdbImageUrl(wideOpaque[0].image_id, 't_1080p');
+  }
+
+  const landscapeOrUnknownOpaque = opaqueArtworks
+    .filter((a) => !a.width || !a.height || a.width >= a.height)
+    .sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
+  if (landscapeOrUnknownOpaque[0]?.image_id) {
+    return buildIgdbImageUrl(landscapeOrUnknownOpaque[0].image_id, 't_1080p');
+  }
+
+  const firstScreenshot = (Array.isArray(screenshots) ? screenshots : []).find((s) => Boolean(s?.image_id));
+  if (firstScreenshot?.image_id) {
+    return buildIgdbImageUrl(firstScreenshot.image_id, 't_1080p');
+  }
+
+  return buildIgdbImageUrl(validArtworks[0]?.image_id, 't_1080p');
+}
+
 function mapCard(row: RawIgdbCard): Omit<GameCatalogCardDto, 'libraryEntry'> {
   const coverUrl = buildIgdbImageUrl(row.cover?.image_id, 't_cover_big_2x');
-  const backdropId = row.artworks?.[0]?.image_id ?? row.screenshots?.[0]?.image_id ?? null;
-  const backdropUrl = buildIgdbImageUrl(backdropId, 't_1080p');
+  const backdropUrl = pickBestArtworkBackdrop(row.artworks, row.screenshots);
   return {
     igdbId: row.id,
     slug: row.slug ?? null,
@@ -450,7 +498,7 @@ export async function listIgdbGames(
   const pageSize = Math.max(6, Math.min(36, params.pageSize ?? 24));
   const offset = (page - 1) * pageSize;
 
-  const cacheId = `igdb:list:${creds.cacheScope}:${q}:${platform ?? ''}:${genre ?? ''}:${sort}:${page}:${pageSize}`;
+  const cacheId = `igdb:list:v2:${creds.cacheScope}:${q}:${platform ?? ''}:${genre ?? ''}:${sort}:${page}:${pageSize}`;
 
   return deduplicateInFlight(cacheId, async () => {
     const cached = await cacheRead<Array<Omit<GameCatalogCardDto, 'libraryEntry'>>>(cacheId).catch(() => null);
@@ -459,7 +507,7 @@ export async function listIgdbGames(
     }
 
     const fields =
-      'fields id,slug,name,summary,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,platforms.name,platforms.abbreviation,total_rating,total_rating_count,rating,rating_count,first_release_date;';
+      'fields id,slug,name,summary,cover.image_id,artworks.image_id,artworks.width,artworks.height,artworks.alpha_channel,artworks.animated,screenshots.image_id,genres.name,platforms.name,platforms.abbreviation,total_rating,total_rating_count,rating,rating_count,first_release_date;';
 
     const whereParts: string[] = ['version_parent = null', 'cover != null'];
     if (platform) whereParts.push(`platforms = (${platform})`);
@@ -509,6 +557,53 @@ export async function listIgdbGames(
     const mapped = (Array.isArray(rows) ? rows : []).map(mapCard);
     await cacheWrite(cacheId, mapped, 10 * 60 * 1000).catch(() => undefined);
     return mapped;
+  });
+}
+
+/**
+ * Подборка свежих высокооценённых хитов последних ~18 месяцев для блока «В центре внимания».
+ */
+export async function listIgdbSpotlightGames(
+  creds: IgdbCredentials
+): Promise<Array<Omit<GameCatalogCardDto, 'libraryEntry'>>> {
+  const cacheId = `igdb:spotlight:v1:${creds.cacheScope}`;
+
+  return deduplicateInFlight(cacheId, async () => {
+    const cached = await cacheRead<Array<Omit<GameCatalogCardDto, 'libraryEntry'>>>(cacheId).catch(() => null);
+    if (cached) {
+      return cached;
+    }
+
+    const fields =
+      'fields id,slug,name,summary,cover.image_id,artworks.image_id,artworks.width,artworks.height,artworks.alpha_channel,artworks.animated,screenshots.image_id,genres.name,platforms.name,platforms.abbreviation,total_rating,total_rating_count,rating,rating_count,first_release_date;';
+    const nowSec = Math.floor(Date.now() / 1000);
+    const recentCutoffSec = nowSec - 540 * 24 * 60 * 60; // ~18 месяцев
+
+    const recentQuery = [
+      fields,
+      `where version_parent = null & cover != null & artworks != null & first_release_date >= ${recentCutoffSec} & first_release_date <= ${nowSec} & total_rating >= 75 & total_rating_count >= 15;`,
+      'sort total_rating_count desc;',
+      'limit 8;',
+    ].join('\n');
+
+    let rows = await igdbPost<RawIgdbCard[]>(creds, 'games', recentQuery);
+    let mapped = (Array.isArray(rows) ? rows : []).map(mapCard).filter((g) => Boolean(g.backdropUrl));
+
+    if (mapped.length < 3) {
+      const widerCutoffSec = nowSec - 3 * 365 * 24 * 60 * 60;
+      const fallbackQuery = [
+        fields,
+        `where version_parent = null & cover != null & artworks != null & first_release_date >= ${widerCutoffSec} & first_release_date <= ${nowSec} & total_rating >= 75 & total_rating_count >= 15;`,
+        'sort total_rating_count desc;',
+        'limit 8;',
+      ].join('\n');
+      rows = await igdbPost<RawIgdbCard[]>(creds, 'games', fallbackQuery);
+      mapped = (Array.isArray(rows) ? rows : []).map(mapCard).filter((g) => Boolean(g.backdropUrl));
+    }
+
+    const top = mapped.slice(0, 5);
+    await cacheWrite(cacheId, top, 30 * 60 * 1000).catch(() => undefined);
+    return top;
   });
 }
 
@@ -775,7 +870,7 @@ export async function getIgdbGameDetails(
   igdbId: number,
   locale: 'ru' | 'en' = 'ru'
 ): Promise<Omit<GameDetailDto, 'libraryEntry'> | null> {
-  const cacheId = `igdb:detail:v3:${creds.cacheScope}:${igdbId}:${locale}`;
+  const cacheId = `igdb:detail:v4:${creds.cacheScope}:${igdbId}:${locale}`;
 
   return deduplicateInFlight(cacheId, async () => {
     const cached = await cacheRead<Omit<GameDetailDto, 'libraryEntry'>>(cacheId).catch(() => null);
@@ -785,7 +880,7 @@ export async function getIgdbGameDetails(
 
     const fields = [
       'id,slug,name,summary,storyline,url',
-      'cover.image_id,artworks.image_id,screenshots.image_id',
+      'cover.image_id,artworks.image_id,artworks.width,artworks.height,artworks.alpha_channel,artworks.animated,screenshots.image_id',
       'genres.name,themes.name,game_modes.name,player_perspectives.name,game_engines.name',
       'platforms.name,platforms.abbreviation',
       'release_dates.date,release_dates.human,release_dates.category,release_dates.region,release_dates.platform.name,release_dates.platform.abbreviation',

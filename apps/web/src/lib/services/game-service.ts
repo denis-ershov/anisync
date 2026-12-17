@@ -21,6 +21,7 @@ import {
   IgdbApiError,
   invalidateIgdbTokenCache,
   listIgdbGames,
+  listIgdbSpotlightGames,
   verifyIgdbCredentials,
   type IgdbCredentials,
 } from '@/lib/integrations/igdb/client';
@@ -280,6 +281,34 @@ export class GameService {
       .from(gameLibraryEntries)
       .where(and(eq(gameLibraryEntries.userId, userId), inArray(gameLibraryEntries.igdbId, igdbIds)));
     const ratings = await this.communityRatings(igdbIds);
+    const savedMap = new Map(saved.map((row) => [row.igdbId, mapLibraryRow(row)]));
+
+    return cards.map((card) => ({
+      ...card,
+      community: ratings.get(card.igdbId) ?? null,
+      libraryEntry: savedMap.get(card.igdbId) ?? null,
+    }));
+  }
+
+  static async listSpotlight(userId: number): Promise<GameCatalogCardDto[]> {
+    const creds = await this.resolveUserCredentials(userId);
+    if (!creds) {
+      throw new IgdbApiError('Интеграция IGDB не подключена', 403, 'AUTH_INVALID');
+    }
+
+    const cards = await listIgdbSpotlightGames(creds);
+    if (cards.length === 0) {
+      return [];
+    }
+
+    const igdbIds = cards.map((c) => c.igdbId);
+    const [saved, ratings] = await Promise.all([
+      db
+        .select()
+        .from(gameLibraryEntries)
+        .where(and(eq(gameLibraryEntries.userId, userId), inArray(gameLibraryEntries.igdbId, igdbIds))),
+      this.communityRatings(igdbIds),
+    ]);
     const savedMap = new Map(saved.map((row) => [row.igdbId, mapLibraryRow(row)]));
 
     return cards.map((card) => ({

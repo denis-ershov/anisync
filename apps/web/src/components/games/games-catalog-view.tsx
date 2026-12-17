@@ -67,6 +67,7 @@ export function GamesCatalogView() {
   });
 
   const [items, setItems] = useState<GameCatalogCardDto[]>([]);
+  const [spotlightItems, setSpotlightItems] = useState<GameCatalogCardDto[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -148,6 +149,10 @@ export function GamesCatalogView() {
           const seen = new Set(prev.map((g) => g.igdbId));
           return [...prev, ...fetched.filter((g) => !seen.has(g.igdbId))];
         });
+        if (!append && Array.isArray(data.spotlight)) {
+          setSpotlightItems(data.spotlight as GameCatalogCardDto[]);
+          setSpotlightIndex(0);
+        }
         setPage(targetPage);
         setHasMore(Boolean(data.hasMore));
       } catch (err) {
@@ -175,8 +180,9 @@ export function GamesCatalogView() {
 
   const spotlightGames = useMemo(() => {
     if (isFiltered) return [];
-    return items.filter((g) => Boolean(g.backdropUrl)).slice(0, 3);
-  }, [items, isFiltered]);
+    const source = spotlightItems.length > 0 ? spotlightItems : items;
+    return source.filter((g) => Boolean(g.backdropUrl)).slice(0, 5);
+  }, [spotlightItems, items, isFiltered]);
 
   const currentSpotlight = spotlightGames[spotlightIndex % Math.max(1, spotlightGames.length)] ?? null;
 
@@ -209,6 +215,9 @@ export function GamesCatalogView() {
       setItems((prev) =>
         prev.map((item) => (item.igdbId === game.igdbId ? { ...item, community: saved.community, libraryEntry: saved } : item))
       );
+      setSpotlightItems((prev) =>
+        prev.map((item) => (item.igdbId === game.igdbId ? { ...item, community: saved.community, libraryEntry: saved } : item))
+      );
       if (!wasInLibrary) {
         setLibraryCount((c) => (c ?? 0) + 1);
       }
@@ -233,6 +242,9 @@ export function GamesCatalogView() {
       setItems((prev) =>
         prev.map((item) => (item.igdbId === game.igdbId ? { ...item, community, libraryEntry: null } : item))
       );
+      setSpotlightItems((prev) =>
+        prev.map((item) => (item.igdbId === game.igdbId ? { ...item, community, libraryEntry: null } : item))
+      );
       setLibraryCount((c) => Math.max(0, (c ?? 1) - 1));
       toast({ title: t('removedToast') });
     } catch (err) {
@@ -248,6 +260,9 @@ export function GamesCatalogView() {
 
   const handleModalLibraryChanged = (igdbId: number, entry: GameLibraryEntryDto | null, community: GameLibraryEntryDto['community']) => {
     setItems((prev) =>
+      prev.map((item) => (item.igdbId === igdbId ? { ...item, community, libraryEntry: entry } : item))
+    );
+    setSpotlightItems((prev) =>
       prev.map((item) => (item.igdbId === igdbId ? { ...item, community, libraryEntry: entry } : item))
     );
     void loadLibraryCount();
