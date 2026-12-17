@@ -95,7 +95,7 @@ export function GamesCatalogView() {
 
   const loadLibraryCount = useCallback(async () => {
     try {
-      const res = await fetch('/api/games/library', { cache: 'no-store' });
+      const res = await fetch('/api/games/library?summary=1', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setLibraryCount(typeof data.counts?.all === 'number' ? data.counts.all : 0);

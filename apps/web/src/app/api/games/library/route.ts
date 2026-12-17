@@ -3,11 +3,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCurrentUserId } from '@/lib/api/auth';
 import { gameLibraryStatuses, type GameLibraryStatus } from '@/lib/db/schema';
 import { isFeatureEnabled } from '@/lib/feature-flags.server';
+import { IgdbApiError } from '@/lib/integrations/igdb/client';
 import { createLogger } from '@/lib/observability/logger';
 import { GameService } from '@/lib/services/game-service';
 
 const log = createLogger('api:games:library');
 const ALLOWED_STATUSES = new Set<string>(gameLibraryStatuses);
+const ALLOWED_SORTS = new Set(['updated', 'rating', 'personal', 'year']);
 
 export async function GET(request: NextRequest) {
   if (!isFeatureEnabled('games')) {
@@ -19,15 +21,38 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const statusParam = new URL(request.url).searchParams.get('status') || 'all';
-  const status: GameLibraryStatus | 'all' = ALLOWED_STATUSES.has(statusParam)
-    ? (statusParam as GameLibraryStatus)
-    : 'all';
+  const { searchParams } = new URL(request.url);
+  const summaryOnly = searchParams.get('summary') === '1';
 
   try {
-    const result = await GameService.listLibrary(userId, { status });
+    if (summaryOnly) {
+      const counts = await GameService.getLibraryCounts(userId);
+      return NextResponse.json({ counts });
+    }
+
+    const statusParam = searchParams.get('status') || 'all';
+    const status: GameLibraryStatus | 'all' = ALLOWED_STATUSES.has(statusParam)
+      ? (statusParam as GameLibraryStatus)
+      : 'all';
+    const q = searchParams.get('q')?.trim() || undefined;
+    const platform = searchParams.get('platform') || undefined;
+    const genre = searchParams.get('genre') || undefined;
+    const sortParam = searchParams.get('sort') || 'updated';
+    const sort = (ALLOWED_SORTS.has(sortParam) ? sortParam : 'updated') as
+      | 'updated'
+      | 'rating'
+      | 'personal'
+      | 'year';
+
+    const result = await GameService.listLibrary(userId, { status, q, platform, genre, sort });
     return NextResponse.json(result);
   } catch (error) {
+    if (error instanceof IgdbApiError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status }
+      );
+    }
     log.error({ err: error, userId }, 'Failed to load games library');
     return NextResponse.json({ error: 'Failed to load games library' }, { status: 500 });
   }

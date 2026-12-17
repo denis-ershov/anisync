@@ -76,15 +76,23 @@ export function GameDetailModal({
   const [hoursPlayed, setHoursPlayed] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [showNotes, setShowNotes] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!open || !igdbId) return;
+    if (!open || !igdbId) {
+      setGame(null);
+      setConfirmDelete(false);
+      return;
+    }
     let cancelled = false;
+    // Сбрасываем предыдущую игру до загрузки новой, чтобы исключить редактирование старой записи
+    setGame(null);
     setLoading(true);
     setError(null);
     setActiveTab('overview');
     setLightboxUrl(null);
+    setConfirmDelete(false);
 
     fetch(`/api/games/${igdbId}?locale=${locale === 'en' ? 'en' : 'ru'}`, { cache: 'no-store' })
       .then(async (res) => {
@@ -118,7 +126,7 @@ export function GameDetailModal({
   }, [open, igdbId, locale]);
 
   const handleSave = async () => {
-    if (!game) return;
+    if (!game || loading || game.igdbId !== igdbId) return;
     setSaving(true);
     try {
       const selectedPlatform =
@@ -170,12 +178,13 @@ export function GameDetailModal({
   };
 
   const handleDelete = async () => {
-    if (!game) return;
+    if (!game || loading || game.igdbId !== igdbId) return;
     setSaving(true);
     try {
       const res = await fetch(`/api/games/library/${game.igdbId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error(t('saveError'));
       setGame((prev) => (prev ? { ...prev, libraryEntry: null } : prev));
+      setConfirmDelete(false);
       onLibraryChanged?.(game.igdbId, null);
       toast({ title: t('removedToast') });
     } catch (err) {
@@ -251,8 +260,10 @@ export function GameDetailModal({
 
       {activeTab === 'overview' ? (
         <div className="space-y-5">
-          {game.summary ? (
-            <p className="text-sm leading-relaxed text-foreground/90">{game.summary}</p>
+          {game.localizedSummary || game.summary ? (
+            <p className="text-sm leading-relaxed text-foreground/90">
+              {game.localizedSummary || game.summary}
+            </p>
           ) : null}
 
           {/* 4 компактные карточки фактов */}
@@ -411,6 +422,12 @@ export function GameDetailModal({
                   <dd className="text-right font-bold">{game.firstReleaseDate}</dd>
                 </div>
               ) : null}
+              {game.steamReleaseDate ? (
+                <div className="flex items-center justify-between gap-4 py-2.5">
+                  <dt className="text-muted-foreground">{td('steamReleaseDate')}</dt>
+                  <dd className="text-right font-bold">{game.steamReleaseDate}</dd>
+                </div>
+              ) : null}
               {game.developers.length > 0 ? (
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-muted-foreground">{td('developers')}</dt>
@@ -431,6 +448,36 @@ export function GameDetailModal({
                   </dd>
                 </div>
               ) : null}
+              {game.gameModes.length > 0 ? (
+                <div className="flex items-center justify-between gap-4 py-2.5">
+                  <dt className="text-muted-foreground">{td('gameModes')}</dt>
+                  <dd className="text-right font-bold">{game.gameModes.join(', ')}</dd>
+                </div>
+              ) : null}
+              {game.playerPerspectives.length > 0 ? (
+                <div className="flex items-center justify-between gap-4 py-2.5">
+                  <dt className="text-muted-foreground">{td('perspectives')}</dt>
+                  <dd className="text-right font-bold">{game.playerPerspectives.join(', ')}</dd>
+                </div>
+              ) : null}
+              {game.engines.length > 0 ? (
+                <div className="flex items-center justify-between gap-4 py-2.5">
+                  <dt className="text-muted-foreground">{td('engines')}</dt>
+                  <dd className="text-right font-bold">{game.engines.join(', ')}</dd>
+                </div>
+              ) : null}
+              {game.controllerSupport ? (
+                <div className="flex items-center justify-between gap-4 py-2.5">
+                  <dt className="text-muted-foreground">{td('controllerSupport')}</dt>
+                  <dd className="text-right font-bold">
+                    {game.controllerSupport.toLowerCase() === 'full'
+                      ? td('controllerFull')
+                      : game.controllerSupport.toLowerCase() === 'partial'
+                        ? td('controllerPartial')
+                        : game.controllerSupport}
+                  </dd>
+                </div>
+              ) : null}
               {game.themes.length > 0 ? (
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-muted-foreground">{td('themes')}</dt>
@@ -439,6 +486,53 @@ export function GameDetailModal({
               ) : null}
             </dl>
           </div>
+
+          {/* Даты выхода по платформам */}
+          {game.releaseDatesByPlatform.length > 0 ? (
+            <div className="space-y-2">
+              <h4 className="text-sm font-extrabold">{td('releaseDatesByPlatform')}</h4>
+              <div className="grid grid-cols-1 gap-1.5 rounded-[var(--radius-control)] border border-border bg-card px-4 py-2.5 text-xs sm:grid-cols-2">
+                {game.releaseDatesByPlatform.map((item) => (
+                  <div
+                    key={`${item.platformName}-${item.date || item.human}`}
+                    className="flex items-center justify-between gap-2 py-1"
+                  >
+                    <span className="font-semibold text-muted-foreground">{item.platformName}</span>
+                    <span className="font-bold text-foreground">{item.date || item.human || 'TBA'}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {/* Языки (озвучка, субтитры, полный список Steam) */}
+          {game.languages.audio.length > 0 ||
+          game.languages.subtitles.length > 0 ||
+          game.languages.steamLanguagesText ? (
+            <div className="space-y-2">
+              <h4 className="text-sm font-extrabold">{td('languagesSection')}</h4>
+              <div className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-4 text-xs">
+                {game.languages.audio.length > 0 ? (
+                  <div>
+                    <span className="font-bold text-muted-foreground">{td('audioLanguages')}: </span>
+                    <span className="text-foreground/90">{game.languages.audio.join(', ')}</span>
+                  </div>
+                ) : null}
+                {game.languages.subtitles.length > 0 ? (
+                  <div>
+                    <span className="font-bold text-muted-foreground">{td('subtitleLanguages')}: </span>
+                    <span className="text-foreground/90">{game.languages.subtitles.join(', ')}</span>
+                  </div>
+                ) : null}
+                {game.languages.steamLanguagesText ? (
+                  <div>
+                    <span className="font-bold text-muted-foreground">{td('steamLanguages')}: </span>
+                    <span className="text-foreground/80">{game.languages.steamLanguagesText}</span>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           {/* DLC */}
           {game.dlcs.length > 0 ? (
@@ -610,7 +704,7 @@ export function GameDetailModal({
     </div>
   );
 
-  const rightColumn = game ? (
+  const rightColumn = game && !loading && game.igdbId === igdbId ? (
     <div className="space-y-4">
       <div className="flex items-center gap-2 text-sm font-extrabold">
         <Gamepad2 className="h-4 w-4 text-[var(--iris)]" />
@@ -720,16 +814,42 @@ export function GameDetailModal({
         </Button>
 
         {game.libraryEntry ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-h-9 w-full text-xs font-bold text-destructive hover:text-destructive"
-            onClick={handleDelete}
-            disabled={saving}
-          >
-            <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-            {td('removeFromList')}
-          </Button>
+          confirmDelete ? (
+            <div className="rounded-[var(--radius-control)] border border-destructive/40 bg-destructive/10 p-3 space-y-2">
+              <p className="text-xs font-bold text-destructive">{td('confirmDeletePrompt')}</p>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="min-h-9 flex-1 text-xs font-bold"
+                  onClick={handleDelete}
+                  disabled={saving}
+                >
+                  {td('confirmDeleteYes')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-9 flex-1 text-xs font-bold"
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={saving}
+                >
+                  {td('confirmDeleteCancel')}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-9 w-full text-xs font-bold text-destructive hover:text-destructive"
+              onClick={() => setConfirmDelete(true)}
+              disabled={saving}
+            >
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+              {td('removeFromList')}
+            </Button>
+          )
         ) : null}
       </div>
 

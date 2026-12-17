@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireCurrentUserId } from '@/lib/api/auth';
 import { gameLibraryStatuses } from '@/lib/db/schema';
 import { isFeatureEnabled } from '@/lib/feature-flags.server';
+import { IgdbApiError } from '@/lib/integrations/igdb/client';
 import { createLogger } from '@/lib/observability/logger';
 import { GameService } from '@/lib/services/game-service';
 
@@ -62,6 +63,12 @@ export async function PUT(
     const entry = await GameService.upsertLibraryEntry(userId, Number(rawId), parsed.data);
     return NextResponse.json({ entry });
   } catch (error) {
+    if (error instanceof IgdbApiError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status }
+      );
+    }
     log.error({ err: error, userId, igdbId: rawId }, 'Failed to save game library entry');
     return NextResponse.json({ error: 'Failed to save game entry' }, { status: 500 });
   }
@@ -89,6 +96,12 @@ export async function DELETE(
     const deleted = await GameService.deleteLibraryEntry(userId, Number(rawId));
     return NextResponse.json({ deleted });
   } catch (error) {
+    if (error instanceof IgdbApiError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status }
+      );
+    }
     log.error({ err: error, userId, igdbId: rawId }, 'Failed to delete game library entry');
     return NextResponse.json({ error: 'Failed to delete game entry' }, { status: 500 });
   }

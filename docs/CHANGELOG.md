@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-17 · fix/games-igdb-hardening · Доработки модуля «Игры · IGDB» (P1 + P2)
+
+- **Атомарное сохранение (`game-service.ts`):** `upsertLibraryEntry` переведён на `INSERT ... ON CONFLICT (user_id, igdb_id) DO UPDATE`, что полностью устраняет ошибку уникальности `23505` при параллельных запросах.
+- **Единый контроль доступа:** при отключении IGDB (`user_game_settings.enabled = false`) все API библиотеки (`/api/games/library`, `/api/games/library/[igdbId]`) и страница `/games/library` возвращают закрытое состояние (`403 IGDB_DISABLED`), при этом библиотека сохраняется и остаётся доступной при временном сбое самого IGDB API.
+- **Оптимизация библиотеки:** добавлен лёгкий `GET /api/games/library?summary=1` (`GROUP BY status`) для счётчика в каталоге, а фильтрация (`status`, `q`, `platform`, `genre`) и сортировка перенесены в SQL.
+- **Клиент IGDB + Steam (`igdb/client.ts`):** добавлены распределённый rate-limiter через `checkRateLimit` (4 req/s на приложение), семафор (до 8 concurrent запросов), in-flight дедупликация запросов, ограничение размера `tokenCache`, а также поля из демо — `player_perspectives`, `release_dates` по платформам, дата релиза в Steam, поддержка геймпада, языки озвучки/субтитров/Steam и русское описание из Steam при `locale=ru`.
+- **UI и модалка (`game-detail-modal.tsx`, `games-library-view.tsx`):** сброс состояния при переключении игры в модалке (исключено редактирование старой записи), подтверждение удаления из библиотеки, отображение всех новых блоков демо, полноценное состояние ошибки с кнопкой «Повторить» в библиотеке.
+- **Docker / env:** добавлены `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`, `IGDB_ENCRYPTION_KEY`, `GAMES_MODULE_ENABLED`, `NEXT_PUBLIC_GAMES_MODULE_ENABLED` в `.env.example`, `docker-compose.yml` и `apps/web/Dockerfile`; расширены тесты в `apps/web/tests/games-igdb.test.ts`. Миграций БД и breaking changes нет.
+
 ## 2026-12-17 · feat/games-igdb · Модуль «Игры · IGDB» и интеграция в /settings/integrations
 
 - **БД и миграция:** добавлены таблицы `user_game_settings` (статус подключения и зашифрованные AES-256-GCM ключи с AAD-привязкой к `userId`) и `game_library_entries` (личная библиотека игр: статус, платформа, оценка 1–10, наигранные часы, заметки) в `apps/web/src/lib/db/schema.ts` и миграция `apps/web/drizzle/0017_games_igdb.sql`.

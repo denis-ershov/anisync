@@ -67,17 +67,37 @@ export interface GameRelatedItemDto {
   igdbRating: number | null;
 }
 
+export interface GamePlatformReleaseDateDto {
+  platformName: string;
+  date: string | null;
+  human: string | null;
+}
+
+export interface GameLanguageBreakdownDto {
+  audio: string[];
+  subtitles: string[];
+  interface: string[];
+  steamLanguagesText: string | null;
+}
+
 export interface GameDetailDto extends GameCatalogCardDto {
+  localizedTitle: string | null;
+  localizedSummary: string | null;
   storyline: string | null;
   criticRating: number | null;
   criticRatingCount: number | null;
   ageRatingLabel: string | null;
   themes: string[];
   gameModes: string[];
+  playerPerspectives: string[];
   engines: string[];
   developers: string[];
   publishers: string[];
   russianSupport: string | null;
+  languages: GameLanguageBreakdownDto;
+  releaseDatesByPlatform: GamePlatformReleaseDateDto[];
+  steamReleaseDate: string | null;
+  controllerSupport: string | null;
   screenshots: string[];
   artworks: string[];
   videos: Array<{ name: string; videoId: string }>;

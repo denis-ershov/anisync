@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
 import type { GameLibraryEntryDto, GameLibraryStatus } from '@/lib/games/types';
@@ -40,13 +41,15 @@ export function GamesLibraryView() {
   const t = useTranslations('Games');
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
 
   const [statusTab, setStatusTab] = useState<StatusTab>(() => {
     const raw = searchParams.get('status') as StatusTab | null;
     return raw && STATUS_TABS.includes(raw) ? raw : 'all';
   });
-  const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
+  const [searchInput, setSearchInput] = useState(() => searchParams.get('q') ?? '');
+  const [debouncedQuery, setDebouncedQuery] = useState(() => searchParams.get('q') ?? '');
   const [platformFilter, setPlatformFilter] = useState(() => searchParams.get('platform') ?? 'all');
   const [genreFilter, setGenreFilter] = useState(() => searchParams.get('genre') ?? 'all');
   const [sort, setSort] = useState<LibrarySort>(() => {
@@ -54,7 +57,7 @@ export function GamesLibraryView() {
     return raw && ['updated', 'rating', 'personal', 'year'].includes(raw) ? raw : 'updated';
   });
 
-  const [allItems, setAllItems] = useState<GameLibraryEntryDto[]>([]);
+  const [items, setItems] = useState<GameLibraryEntryDto[]>([]);
   const [counts, setCounts] = useState<Record<StatusTab, number>>({
     all: 0,
     plan: 0,
@@ -63,68 +66,78 @@ export function GamesLibraryView() {
     on_hold: 0,
     dropped: 0,
   });
+  const [facets, setFacets] = useState<{ platforms: string[]; genres: string[] }>({
+    platforms: [],
+    genres: [],
+  });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
 
+  const abortRef = useRef<AbortController | null>(null);
+  const igdbEnabled = Boolean(user?.settings?.igdbEnabled);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchInput.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
   useSyncUrlQuery(
-    { status: statusTab, q: query.trim(), platform: platformFilter, genre: genreFilter, sort },
+    { status: statusTab, q: debouncedQuery, platform: platformFilter, genre: genreFilter, sort },
     DEFAULT_QUERY
   );
 
   const loadLibrary = useCallback(async () => {
+    if (!igdbEnabled) {
+      setLoading(false);
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
+    setError(null);
     try {
-      const res = await fetch('/api/games/library', { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        setAllItems((data.items ?? []) as GameLibraryEntryDto[]);
-        if (data.counts) {
-          setCounts(data.counts);
-        }
+      const qs = new URLSearchParams();
+      if (statusTab !== 'all') qs.set('status', statusTab);
+      if (debouncedQuery) qs.set('q', debouncedQuery);
+      if (platformFilter !== 'all') qs.set('platform', platformFilter);
+      if (genreFilter !== 'all') qs.set('genre', genreFilter);
+      qs.set('sort', sort);
+
+      const res = await fetch(`/api/games/library?${qs.toString()}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to load library');
       }
+
+      setItems((data.items ?? []) as GameLibraryEntryDto[]);
+      if (data.counts) {
+        setCounts(data.counts);
+      }
+      if (data.facets) {
+        setFacets(data.facets);
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
+      setError(err instanceof Error ? err.message : 'Failed to load library');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [igdbEnabled, statusTab, debouncedQuery, platformFilter, genreFilter, sort]);
 
   useEffect(() => {
+    if (authLoading) return;
     void loadLibrary();
-  }, [loadLibrary]);
-
-  const availablePlatforms = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of allItems) {
-      if (item.platformName) set.add(item.platformName);
-    }
-    return Array.from(set).sort();
-  }, [allItems]);
-
-  const availableGenres = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of allItems) {
-      for (const g of item.genres) set.add(g);
-    }
-    return Array.from(set).sort();
-  }, [allItems]);
-
-  const filteredItems = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const list = allItems.filter((item) => {
-      if (statusTab !== 'all' && item.status !== statusTab) return false;
-      if (needle && !item.title.toLowerCase().includes(needle)) return false;
-      if (platformFilter !== 'all' && item.platformName !== platformFilter) return false;
-      if (genreFilter !== 'all' && !item.genres.includes(genreFilter)) return false;
-      return true;
-    });
-
-    return [...list].sort((a, b) => {
-      if (sort === 'rating') return (b.igdbRating ?? 0) - (a.igdbRating ?? 0);
-      if (sort === 'personal') return (b.personalRating ?? 0) - (a.personalRating ?? 0);
-      if (sort === 'year') return (b.releaseYear ?? 0) - (a.releaseYear ?? 0);
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-    });
-  }, [allItems, statusTab, query, platformFilter, genreFilter, sort]);
+  }, [authLoading, loadLibrary]);
 
   const handleStatusChange = async (item: GameLibraryEntryDto, nextStatus: GameLibraryStatus) => {
     setBusyId(item.igdbId);
@@ -157,6 +170,23 @@ export function GamesLibraryView() {
       setBusyId(null);
     }
   };
+
+  if (!authLoading && !igdbEnabled) {
+    return (
+      <div>
+        <GamesSubnav />
+        <div className="mx-auto w-[min(1280px,93%)] py-10">
+          <StateBlock
+            variant="empty"
+            title={t('notConnectedTitle')}
+            description={t('notConnectedDescription')}
+            actionLabel={t('openIntegrations')}
+            onAction={() => router.push('/settings/integrations')}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -191,28 +221,28 @@ export function GamesLibraryView() {
         {/* Заголовок + фильтры */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <h2 className="text-lg font-extrabold tracking-tight">
-            {t('inLibrary')} · {filteredItems.length}
+            {t('inLibrary')} · {items.length}
           </h2>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">
             <div className="relative min-w-0 sm:col-span-2 lg:w-60">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
                 placeholder={t('searchPlaceholder')}
                 className="min-h-10 bg-card pl-9"
               />
             </div>
 
-            {availablePlatforms.length > 0 ? (
+            {facets.platforms.length > 0 ? (
               <Select value={platformFilter} onValueChange={setPlatformFilter}>
                 <SelectTrigger className="min-h-10 bg-card lg:w-40">
                   <SelectValue placeholder={t('allPlatforms')} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{t('allPlatforms')}</SelectItem>
-                  {availablePlatforms.map((p) => (
+                  {facets.platforms.map((p) => (
                     <SelectItem key={p} value={p}>
                       {p}
                     </SelectItem>
@@ -221,14 +251,14 @@ export function GamesLibraryView() {
               </Select>
             ) : null}
 
-            {availableGenres.length > 0 ? (
+            {facets.genres.length > 0 ? (
               <Select value={genreFilter} onValueChange={setGenreFilter}>
                 <SelectTrigger className="min-h-10 bg-card lg:w-40">
                   <SelectValue placeholder={t('allGenres')} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{t('allGenres')}</SelectItem>
-                  {availableGenres.map((g) => (
+                  {facets.genres.map((g) => (
                     <SelectItem key={g} value={g}>
                       {g}
                     </SelectItem>
@@ -251,7 +281,7 @@ export function GamesLibraryView() {
           </div>
         </div>
 
-        {/* Сетка библиотеки */}
+        {/* Сетка библиотеки / ошибка / пустое состояние */}
         {loading ? (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -261,7 +291,14 @@ export function GamesLibraryView() {
               />
             ))}
           </div>
-        ) : filteredItems.length === 0 ? (
+        ) : error ? (
+          <StateBlock
+            variant="error"
+            title={error}
+            actionLabel={t('retry')}
+            onAction={() => void loadLibrary()}
+          />
+        ) : items.length === 0 ? (
           <StateBlock
             variant="empty"
             title={t('emptyLibrary')}
@@ -271,7 +308,7 @@ export function GamesLibraryView() {
           />
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {filteredItems.map((item) => (
+            {items.map((item) => (
               <GameCard
                 key={item.igdbId}
                 game={{

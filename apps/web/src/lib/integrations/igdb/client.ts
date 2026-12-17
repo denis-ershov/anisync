@@ -1,11 +1,14 @@
 import crypto from 'node:crypto';
 
+import { checkRateLimit } from '@/lib/api/rate-limit';
 import { cacheRead, cacheWrite } from '@/lib/cache/store';
 import type {
   GameCatalogCardDto,
   GameCatalogSort,
   GameDetailDto,
+  GameLanguageBreakdownDto,
   GamePlatformRef,
+  GamePlatformReleaseDateDto,
   GameRelatedItemDto,
   GameSystemRequirementsDto,
   GameTimeToBeatDto,
@@ -18,6 +21,8 @@ const TWITCH_TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
 const IGDB_API_BASE = 'https://api.igdb.com/v4';
 const IGDB_TIMEOUT_MS = 8_000;
 const STEAM_TIMEOUT_MS = 4_500;
+const MAX_TOKEN_CACHE_ENTRIES = 200;
+const MAX_CONCURRENT_PER_APP = 8;
 
 export interface IgdbCredentials {
   clientId: string;
@@ -25,15 +30,18 @@ export interface IgdbCredentials {
   cacheScope: string;
 }
 
+export type IgdbErrorCode =
+  | 'AUTH_INVALID'
+  | 'IGDB_DISABLED'
+  | 'RATE_LIMITED'
+  | 'UPSTREAM_ERROR'
+  | 'NETWORK_ERROR';
+
 export class IgdbApiError extends Error {
   status: number;
-  code: 'AUTH_INVALID' | 'RATE_LIMITED' | 'UPSTREAM_ERROR' | 'NETWORK_ERROR';
+  code: IgdbErrorCode;
 
-  constructor(
-    message: string,
-    status: number,
-    code: 'AUTH_INVALID' | 'RATE_LIMITED' | 'UPSTREAM_ERROR' | 'NETWORK_ERROR'
-  ) {
+  constructor(message: string, status: number, code: IgdbErrorCode) {
     super(message);
     this.name = 'IgdbApiError';
     this.status = status;
@@ -48,16 +56,75 @@ type CachedToken = {
 
 const tokenCache = new Map<string, CachedToken>();
 const inFlightTokenRequests = new Map<string, Promise<string>>();
+const inFlightQueries = new Map<string, Promise<unknown>>();
 
-// Простой токен-бакет на процесс: IGDB допускает 4 req/s.
-let lastRequestTs = 0;
-async function throttleIgdbRequest() {
-  const now = Date.now();
-  const minGapMs = 260;
-  const waitMs = Math.max(0, lastRequestTs + minGapMs - now);
-  lastRequestTs = now + waitMs;
-  if (waitMs > 0) {
+// Семафор на приложение (до 8 одновременно открытых запросов к IGDB, как требует документация IGDB)
+type SemaphoreState = { active: number; waiters: Array<() => void> };
+const appSemaphores = new Map<string, SemaphoreState>();
+
+async function acquireAppSlot(scope: string): Promise<() => void> {
+  let state = appSemaphores.get(scope);
+  if (!state) {
+    state = { active: 0, waiters: [] };
+    appSemaphores.set(scope, state);
+  }
+
+  if (state.active >= MAX_CONCURRENT_PER_APP) {
+    await new Promise<void>((resolve) => state!.waiters.push(resolve));
+  }
+
+  state.active += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const current = appSemaphores.get(scope);
+    if (!current) return;
+    current.active = Math.max(0, current.active - 1);
+    const next = current.waiters.shift();
+    if (next) {
+      next();
+    } else if (current.active === 0) {
+      appSemaphores.delete(scope);
+    }
+  };
+}
+
+function setBoundedTokenCache(key: string, value: CachedToken) {
+  if (tokenCache.has(key)) {
+    tokenCache.delete(key);
+  } else if (tokenCache.size >= MAX_TOKEN_CACHE_ENTRIES) {
+    const oldestKey = tokenCache.keys().next().value;
+    if (oldestKey) tokenCache.delete(oldestKey);
+  }
+  tokenCache.set(key, value);
+}
+
+/** Распределённый (Redis) + локальный ограничитель 4 req/s на конкретное приложение IGDB. */
+async function enforceIgdbRateLimit(scope: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const rate = await checkRateLimit(`igdb:${scope}`, 4, 1);
+    if (rate.allowed) {
+      return;
+    }
+    const waitMs = 280 * (attempt + 1);
     await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
+async function deduplicateInFlight<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const existing = inFlightQueries.get(key) as Promise<T> | undefined;
+  if (existing) {
+    return existing;
+  }
+  const promise = fn();
+  inFlightQueries.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    if (inFlightQueries.get(key) === promise) {
+      inFlightQueries.delete(key);
+    }
   }
 }
 
@@ -129,7 +196,7 @@ async function getAccessToken(creds: IgdbCredentials, forceRefresh = false): Pro
 
     const shared = await cacheRead<CachedToken>(`igdb:token:${key}`).catch(() => null);
     if (shared && shared.expiresAtMs > Date.now() + 30_000) {
-      tokenCache.set(key, shared);
+      setBoundedTokenCache(key, shared);
       return shared.accessToken;
     }
   } else {
@@ -143,7 +210,7 @@ async function getAccessToken(creds: IgdbCredentials, forceRefresh = false): Pro
 
   const promise = (async () => {
     const token = await fetchTwitchAppToken(creds);
-    tokenCache.set(key, token);
+    setBoundedTokenCache(key, token);
     const ttlMs = Math.max(60_000, token.expiresAtMs - Date.now());
     await cacheWrite(`igdb:token:${key}`, token, ttlMs).catch(() => undefined);
     return token.accessToken;
@@ -166,42 +233,47 @@ export function invalidateIgdbTokenCache(creds: IgdbCredentials) {
 async function igdbPost<T>(creds: IgdbCredentials, endpoint: string, apicalypseBody: string): Promise<T> {
   const run = async (forceRefresh: boolean): Promise<T> => {
     const token = await getAccessToken(creds, forceRefresh);
-    await throttleIgdbRequest();
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), IGDB_TIMEOUT_MS);
+    const releaseSlot = await acquireAppSlot(creds.cacheScope);
     try {
-      const response = await fetch(`${IGDB_API_BASE}/${endpoint}`, {
-        method: 'POST',
-        headers: {
-          'Client-ID': creds.clientId,
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json',
-          'Content-Type': 'text/plain',
-        },
-        body: apicalypseBody,
-        signal: controller.signal,
-      });
+      await enforceIgdbRateLimit(creds.cacheScope);
 
-      if (response.status === 401 && !forceRefresh) {
-        return run(true);
-      }
-      if (response.status === 401 || response.status === 403) {
-        throw new IgdbApiError('Доступ к IGDB отклонён (проверьте ключи)', response.status, 'AUTH_INVALID');
-      }
-      if (response.status === 429) {
-        throw new IgdbApiError('Превышен лимит запросов IGDB (4 req/s)', 429, 'RATE_LIMITED');
-      }
-      if (!response.ok) {
-        throw new IgdbApiError(`IGDB вернул статус ${response.status}`, response.status, 'UPSTREAM_ERROR');
-      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), IGDB_TIMEOUT_MS);
+      try {
+        const response = await fetch(`${IGDB_API_BASE}/${endpoint}`, {
+          method: 'POST',
+          headers: {
+            'Client-ID': creds.clientId,
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json',
+            'Content-Type': 'text/plain',
+          },
+          body: apicalypseBody,
+          signal: controller.signal,
+        });
 
-      return (await response.json()) as T;
-    } catch (error) {
-      if (error instanceof IgdbApiError) throw error;
-      throw new IgdbApiError('Не удалось получить ответ от IGDB', 503, 'NETWORK_ERROR');
+        if (response.status === 401 && !forceRefresh) {
+          return run(true);
+        }
+        if (response.status === 401 || response.status === 403) {
+          throw new IgdbApiError('Доступ к IGDB отклонён (проверьте ключи)', response.status, 'AUTH_INVALID');
+        }
+        if (response.status === 429) {
+          throw new IgdbApiError('Превышен лимит запросов IGDB (4 req/s)', 429, 'RATE_LIMITED');
+        }
+        if (!response.ok) {
+          throw new IgdbApiError(`IGDB вернул статус ${response.status}`, response.status, 'UPSTREAM_ERROR');
+        }
+
+        return (await response.json()) as T;
+      } catch (error) {
+        if (error instanceof IgdbApiError) throw error;
+        throw new IgdbApiError('Не удалось получить ответ от IGDB', 503, 'NETWORK_ERROR');
+      } finally {
+        clearTimeout(timer);
+      }
     } finally {
-      clearTimeout(timer);
+      releaseSlot();
     }
   };
 
@@ -232,7 +304,7 @@ function unixToYear(ts: number | undefined | null): number | null {
   return new Date(ts * 1000).getUTCFullYear();
 }
 
-function normalizePlatformName(name: string): string {
+export function normalizePlatformName(name: string): string {
   const lower = name.toLowerCase();
   if (lower.includes('pc (microsoft windows)')) return 'PC';
   if (lower.includes('playstation 5')) return 'PS5';
@@ -327,27 +399,56 @@ export async function listIgdbGames(
   const offset = (page - 1) * pageSize;
 
   const cacheId = `igdb:list:${creds.cacheScope}:${q}:${platform ?? ''}:${genre ?? ''}:${sort}:${page}:${pageSize}`;
-  const cached = await cacheRead<Array<Omit<GameCatalogCardDto, 'libraryEntry'>>>(cacheId).catch(() => null);
-  if (cached) {
-    return cached;
-  }
 
-  const fields =
-    'fields id,slug,name,summary,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,platforms.name,platforms.abbreviation,total_rating,total_rating_count,rating,rating_count,first_release_date;';
+  return deduplicateInFlight(cacheId, async () => {
+    const cached = await cacheRead<Array<Omit<GameCatalogCardDto, 'libraryEntry'>>>(cacheId).catch(() => null);
+    if (cached) {
+      return cached;
+    }
 
-  const whereParts: string[] = ['version_parent = null', 'cover != null'];
-  if (platform) whereParts.push(`platforms = (${platform})`);
-  if (genre) whereParts.push(`genres = (${genre})`);
+    const fields =
+      'fields id,slug,name,summary,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,platforms.name,platforms.abbreviation,total_rating,total_rating_count,rating,rating_count,first_release_date;';
 
-  const nowSec = Math.floor(Date.now() / 1000);
-  let sortClause = '';
+    const whereParts: string[] = ['version_parent = null', 'cover != null'];
+    if (platform) whereParts.push(`platforms = (${platform})`);
+    if (genre) whereParts.push(`genres = (${genre})`);
 
-  if (q) {
-    // В IGDB search нельзя комбинировать с sort, но можно фильтровать where
+    const nowSec = Math.floor(Date.now() / 1000);
+    let sortClause = '';
+
+    if (q) {
+      const query = [
+        fields,
+        `search "${q}";`,
+        `where ${whereParts.join(' & ')};`,
+        `limit ${pageSize};`,
+        `offset ${offset};`,
+      ].join('\n');
+
+      const rows = await igdbPost<RawIgdbCard[]>(creds, 'games', query);
+      const mapped = (Array.isArray(rows) ? rows : []).map(mapCard);
+      await cacheWrite(cacheId, mapped, 10 * 60 * 1000).catch(() => undefined);
+      return mapped;
+    }
+
+    if (sort === 'rating') {
+      whereParts.push('total_rating != null', 'total_rating_count >= 50');
+      sortClause = 'sort total_rating desc;';
+    } else if (sort === 'newest') {
+      whereParts.push(`first_release_date != null`, `first_release_date <= ${nowSec}`, 'total_rating_count >= 5');
+      sortClause = 'sort first_release_date desc;';
+    } else if (sort === 'upcoming') {
+      whereParts.push(`first_release_date > ${nowSec}`);
+      sortClause = 'sort first_release_date asc;';
+    } else {
+      whereParts.push('total_rating_count >= 25');
+      sortClause = 'sort total_rating_count desc;';
+    }
+
     const query = [
       fields,
-      `search "${q}";`,
       `where ${whereParts.join(' & ')};`,
+      sortClause,
       `limit ${pageSize};`,
       `offset ${offset};`,
     ].join('\n');
@@ -356,35 +457,7 @@ export async function listIgdbGames(
     const mapped = (Array.isArray(rows) ? rows : []).map(mapCard);
     await cacheWrite(cacheId, mapped, 10 * 60 * 1000).catch(() => undefined);
     return mapped;
-  }
-
-  if (sort === 'rating') {
-    whereParts.push('total_rating != null', 'total_rating_count >= 50');
-    sortClause = 'sort total_rating desc;';
-  } else if (sort === 'newest') {
-    whereParts.push(`first_release_date != null`, `first_release_date <= ${nowSec}`, 'total_rating_count >= 5');
-    sortClause = 'sort first_release_date desc;';
-  } else if (sort === 'upcoming') {
-    whereParts.push(`first_release_date > ${nowSec}`);
-    sortClause = 'sort first_release_date asc;';
-  } else {
-    // popular
-    whereParts.push('total_rating_count >= 25');
-    sortClause = 'sort total_rating_count desc;';
-  }
-
-  const query = [
-    fields,
-    `where ${whereParts.join(' & ')};`,
-    sortClause,
-    `limit ${pageSize};`,
-    `offset ${offset};`,
-  ].join('\n');
-
-  const rows = await igdbPost<RawIgdbCard[]>(creds, 'games', query);
-  const mapped = (Array.isArray(rows) ? rows : []).map(mapCard);
-  await cacheWrite(cacheId, mapped, 10 * 60 * 1000).catch(() => undefined);
-  return mapped;
+  });
 }
 
 function extractSteamAppId(websites?: Array<{ url?: string; category?: number }>): number | null {
@@ -399,7 +472,7 @@ function extractSteamAppId(websites?: Array<{ url?: string; category?: number }>
   return null;
 }
 
-function stripSteamHtml(html: string | undefined | null): string | null {
+export function stripSteamHtml(html: string | undefined | null): string | null {
   if (!html) return null;
   return html
     .replace(/<br\s*\/?>/gi, '\n')
@@ -418,18 +491,30 @@ function extractStorageHint(reqText: string | null): string | null {
   return match?.[1] ?? null;
 }
 
+type SteamEnrichmentResult = {
+  pcRequirements: GameSystemRequirementsDto | null;
+  achievementsCount: number | null;
+  shortDescription: string | null;
+  steamReleaseDate: string | null;
+  controllerSupport: string | null;
+  supportedLanguages: string | null;
+};
+
+const EMPTY_STEAM: SteamEnrichmentResult = {
+  pcRequirements: null,
+  achievementsCount: null,
+  shortDescription: null,
+  steamReleaseDate: null,
+  controllerSupport: null,
+  supportedLanguages: null,
+};
+
 async function fetchSteamEnrichment(
   steamAppId: number,
   locale: 'ru' | 'en'
-): Promise<{
-  pcRequirements: GameSystemRequirementsDto | null;
-  achievementsCount: number | null;
-}> {
-  const cacheId = `steam:app:${steamAppId}:${locale}`;
-  const cached = await cacheRead<{
-    pcRequirements: GameSystemRequirementsDto | null;
-    achievementsCount: number | null;
-  }>(cacheId).catch(() => null);
+): Promise<SteamEnrichmentResult> {
+  const cacheId = `steam:app:v2:${steamAppId}:${locale}`;
+  const cached = await cacheRead<SteamEnrichmentResult>(cacheId).catch(() => null);
   if (cached) return cached;
 
   const lang = locale === 'ru' ? 'russian' : 'english';
@@ -442,13 +527,17 @@ async function fetchSteamEnrichment(
       { signal: controller.signal, headers: { Accept: 'application/json' } }
     );
     if (!res.ok) {
-      return { pcRequirements: null, achievementsCount: null };
+      return EMPTY_STEAM;
     }
     const json = (await res.json()) as Record<
       string,
       {
         success?: boolean;
         data?: {
+          short_description?: string;
+          release_date?: { date?: string; coming_soon?: boolean };
+          controller_support?: string;
+          supported_languages?: string;
           pc_requirements?: { minimum?: string; recommended?: string };
           achievements?: { total?: number };
         };
@@ -456,7 +545,7 @@ async function fetchSteamEnrichment(
     >;
     const entry = json[String(steamAppId)];
     if (!entry?.success || !entry.data) {
-      return { pcRequirements: null, achievementsCount: null };
+      return EMPTY_STEAM;
     }
 
     const minimum = stripSteamHtml(entry.data.pc_requirements?.minimum);
@@ -472,13 +561,24 @@ async function fetchSteamEnrichment(
 
     const achievementsCount =
       typeof entry.data.achievements?.total === 'number' ? entry.data.achievements.total : null;
+    const shortDescription = stripSteamHtml(entry.data.short_description);
+    const steamReleaseDate = entry.data.release_date?.date?.trim() || null;
+    const controllerSupport = entry.data.controller_support?.trim() || null;
+    const supportedLanguages = stripSteamHtml(entry.data.supported_languages);
 
-    const result = { pcRequirements, achievementsCount };
+    const result: SteamEnrichmentResult = {
+      pcRequirements,
+      achievementsCount,
+      shortDescription,
+      steamReleaseDate,
+      controllerSupport,
+      supportedLanguages,
+    };
     await cacheWrite(cacheId, result, 24 * 60 * 60 * 1000).catch(() => undefined);
     return result;
   } catch (err) {
     log.debug({ err, steamAppId }, 'Steam enrichment skipped');
-    return { pcRequirements: null, achievementsCount: null };
+    return EMPTY_STEAM;
   } finally {
     clearTimeout(timer);
   }
@@ -488,30 +588,87 @@ function resolveAgeRatingLabel(
   ratings?: Array<{ category?: number; rating?: number }>
 ): string | null {
   if (!Array.isArray(ratings)) return null;
-  // PEGI (category 2): 1=3, 2=7, 3=12, 4=16, 5=18
   const pegiMap: Record<number, string> = { 1: 'PEGI 3', 2: 'PEGI 7', 3: 'PEGI 12', 4: 'PEGI 16', 5: 'PEGI 18' };
   const pegi = ratings.find((r) => r.category === 2 && r.rating && pegiMap[r.rating]);
   if (pegi?.rating) return pegiMap[pegi.rating];
 
-  // ESRB (category 1): 6=RP, 7=EC, 8=E, 9=E10+, 10=T, 11=M, 12=AO
   const esrbMap: Record<number, string> = { 8: 'ESRB E', 9: 'ESRB E10+', 10: 'ESRB T', 11: 'ESRB M', 12: 'ESRB AO' };
   const esrb = ratings.find((r) => r.category === 1 && r.rating && esrbMap[r.rating]);
   if (esrb?.rating) return esrbMap[esrb.rating];
   return null;
 }
 
-function resolveRussianSupport(
-  supports?: Array<{ language?: { name?: string }; language_support_type?: { name?: string } }>
-): string | null {
-  if (!Array.isArray(supports)) return null;
-  const ruEntries = supports.filter((s) => s.language?.name?.toLowerCase() === 'russian');
-  if (ruEntries.length === 0) return null;
-  const types = new Set(ruEntries.map((s) => (s.language_support_type?.name || '').toLowerCase()));
-  const hasAudio = types.has('audio');
-  const hasSub = types.has('subtitles') || types.has('interface');
-  if (hasAudio && hasSub) return 'audio_and_text';
-  if (hasAudio) return 'audio';
-  return 'text';
+export function buildLanguageBreakdown(
+  supports: Array<{ language?: { name?: string }; language_support_type?: { name?: string } }> | undefined,
+  steamLanguagesText: string | null
+): { russianSupport: string | null; languages: GameLanguageBreakdownDto } {
+  const audio = new Set<string>();
+  const subtitles = new Set<string>();
+  const iface = new Set<string>();
+
+  if (Array.isArray(supports)) {
+    for (const entry of supports) {
+      const langName = entry?.language?.name?.trim();
+      const typeName = (entry?.language_support_type?.name || '').toLowerCase();
+      if (!langName) continue;
+      if (typeName === 'audio') audio.add(langName);
+      else if (typeName === 'subtitles') subtitles.add(langName);
+      else if (typeName === 'interface') iface.add(langName);
+    }
+  }
+
+  let russianSupport: string | null = null;
+  const hasRuAudio = audio.has('Russian');
+  const hasRuText = subtitles.has('Russian') || iface.has('Russian');
+  if (hasRuAudio && hasRuText) russianSupport = 'audio_and_text';
+  else if (hasRuAudio) russianSupport = 'audio';
+  else if (hasRuText) russianSupport = 'text';
+
+  return {
+    russianSupport,
+    languages: {
+      audio: Array.from(audio),
+      subtitles: Array.from(subtitles),
+      interface: Array.from(iface),
+      steamLanguagesText,
+    },
+  };
+}
+
+export function mapReleaseDatesByPlatform(
+  rawDates:
+    | Array<{
+        date?: number;
+        human?: string;
+        platform?: { name?: string; abbreviation?: string };
+      }>
+    | undefined
+): GamePlatformReleaseDateDto[] {
+  if (!Array.isArray(rawDates)) return [];
+  const byPlatform = new Map<string, { ts: number; dto: GamePlatformReleaseDateDto }>();
+
+  for (const item of rawDates) {
+    const rawName = item?.platform?.abbreviation || item?.platform?.name;
+    if (!rawName) continue;
+    const platformName = normalizePlatformName(rawName);
+    const ts = typeof item.date === 'number' && Number.isFinite(item.date) ? item.date : Number.MAX_SAFE_INTEGER;
+    const existing = byPlatform.get(platformName);
+    if (!existing || ts < existing.ts) {
+      byPlatform.set(platformName, {
+        ts,
+        dto: {
+          platformName,
+          date: unixToIsoDate(item.date),
+          human: item.human?.trim() || null,
+        },
+      });
+    }
+  }
+
+  return Array.from(byPlatform.values())
+    .sort((a, b) => a.ts - b.ts)
+    .map((x) => x.dto)
+    .slice(0, 10);
 }
 
 function secToHours(seconds: number | undefined | null): number | null {
@@ -524,130 +681,153 @@ export async function getIgdbGameDetails(
   igdbId: number,
   locale: 'ru' | 'en' = 'ru'
 ): Promise<Omit<GameDetailDto, 'libraryEntry'> | null> {
-  const cacheId = `igdb:detail:${creds.cacheScope}:${igdbId}:${locale}`;
-  const cached = await cacheRead<Omit<GameDetailDto, 'libraryEntry'>>(cacheId).catch(() => null);
-  if (cached) {
-    return cached;
-  }
+  const cacheId = `igdb:detail:v2:${creds.cacheScope}:${igdbId}:${locale}`;
 
-  const fields = [
-    'id,slug,name,summary,storyline,url',
-    'cover.image_id,artworks.image_id,screenshots.image_id',
-    'genres.name,themes.name,game_modes.name,game_engines.name',
-    'platforms.name,platforms.abbreviation',
-    'involved_companies.developer,involved_companies.publisher,involved_companies.company.name',
-    'language_supports.language.name,language_supports.language_support_type.name',
-    'videos.name,videos.video_id',
-    'websites.url,websites.category',
-    'age_ratings.category,age_ratings.rating',
-    'total_rating,total_rating_count,rating,rating_count,aggregated_rating,aggregated_rating_count,first_release_date',
-    'dlcs.id,dlcs.slug,dlcs.name,dlcs.cover.image_id,dlcs.first_release_date,dlcs.total_rating',
-    'expansions.id,expansions.slug,expansions.name,expansions.cover.image_id,expansions.first_release_date,expansions.total_rating',
-    'similar_games.id,similar_games.slug,similar_games.name,similar_games.cover.image_id,similar_games.first_release_date,similar_games.total_rating',
-  ].join(',');
+  return deduplicateInFlight(cacheId, async () => {
+    const cached = await cacheRead<Omit<GameDetailDto, 'libraryEntry'>>(cacheId).catch(() => null);
+    if (cached) {
+      return cached;
+    }
 
-  const [gameRows, ttbRows] = await Promise.all([
-    igdbPost<Array<Record<string, any>>>(creds, 'games', `fields ${fields}; where id = ${igdbId}; limit 1;`),
-    igdbPost<Array<{ hastily?: number; normally?: number; completely?: number; count?: number }>>(
-      creds,
-      'game_time_to_beats',
-      `fields hastily,normally,completely,count; where game_id = ${igdbId}; limit 1;`
-    ).catch(() => []),
-  ]);
+    const fields = [
+      'id,slug,name,summary,storyline,url',
+      'cover.image_id,artworks.image_id,screenshots.image_id',
+      'genres.name,themes.name,game_modes.name,player_perspectives.name,game_engines.name',
+      'platforms.name,platforms.abbreviation',
+      'release_dates.date,release_dates.human,release_dates.platform.name,release_dates.platform.abbreviation',
+      'involved_companies.developer,involved_companies.publisher,involved_companies.company.name',
+      'language_supports.language.name,language_supports.language_support_type.name',
+      'videos.name,videos.video_id',
+      'websites.url,websites.category',
+      'age_ratings.category,age_ratings.rating',
+      'total_rating,total_rating_count,rating,rating_count,aggregated_rating,aggregated_rating_count,first_release_date',
+      'dlcs.id,dlcs.slug,dlcs.name,dlcs.cover.image_id,dlcs.first_release_date,dlcs.total_rating',
+      'expansions.id,expansions.slug,expansions.name,expansions.cover.image_id,expansions.first_release_date,expansions.total_rating',
+      'similar_games.id,similar_games.slug,similar_games.name,similar_games.cover.image_id,similar_games.first_release_date,similar_games.total_rating',
+    ].join(',');
 
-  const raw = gameRows?.[0];
-  if (!raw) {
-    return null;
-  }
+    const [gameRows, ttbRows] = await Promise.all([
+      igdbPost<Array<Record<string, any>>>(creds, 'games', `fields ${fields}; where id = ${igdbId}; limit 1;`),
+      igdbPost<Array<{ hastily?: number; normally?: number; completely?: number; count?: number }>>(
+        creds,
+        'game_time_to_beats',
+        `fields hastily,normally,completely,count; where game_id = ${igdbId}; limit 1;`
+      ).catch(() => []),
+    ]);
 
-  const base = mapCard(raw as RawIgdbCard);
-  const companies = Array.isArray(raw.involved_companies) ? raw.involved_companies : [];
-  const developers = Array.from(
-    new Set(
-      companies
-        .filter((c: any) => c?.developer && c?.company?.name)
-        .map((c: any) => String(c.company.name))
-    )
-  ) as string[];
-  const publishers = Array.from(
-    new Set(
-      companies
-        .filter((c: any) => c?.publisher && c?.company?.name)
-        .map((c: any) => String(c.company.name))
-    )
-  ) as string[];
+    const raw = gameRows?.[0];
+    if (!raw) {
+      return null;
+    }
 
-  const websitesList = Array.isArray(raw.websites) ? raw.websites : [];
-  const steamAppId = extractSteamAppId(websitesList);
-  const officialUrl =
-    websitesList.find((w: any) => w?.category === 1 && typeof w?.url === 'string')?.url ?? null;
-  const steamUrl = steamAppId ? `https://store.steampowered.com/app/${steamAppId}` : null;
+    const base = mapCard(raw as RawIgdbCard);
+    const companies = Array.isArray(raw.involved_companies) ? raw.involved_companies : [];
+    const developers = Array.from(
+      new Set(
+        companies
+          .filter((c: any) => c?.developer && c?.company?.name)
+          .map((c: any) => String(c.company.name))
+      )
+    ) as string[];
+    const publishers = Array.from(
+      new Set(
+        companies
+          .filter((c: any) => c?.publisher && c?.company?.name)
+          .map((c: any) => String(c.company.name))
+      )
+    ) as string[];
 
-  const steamEnrichment = steamAppId
-    ? await fetchSteamEnrichment(steamAppId, locale)
-    : { pcRequirements: null, achievementsCount: null };
+    const websitesList = Array.isArray(raw.websites) ? raw.websites : [];
+    const steamAppId = extractSteamAppId(websitesList);
+    const officialUrl =
+      websitesList.find((w: any) => w?.category === 1 && typeof w?.url === 'string')?.url ?? null;
+    const steamUrl = steamAppId ? `https://store.steampowered.com/app/${steamAppId}` : null;
 
-  const ttbRaw = ttbRows?.[0];
-  const timeToBeat: GameTimeToBeatDto | null =
-    ttbRaw && (ttbRaw.hastily || ttbRaw.normally || ttbRaw.completely)
-      ? {
-          hastilyHours: secToHours(ttbRaw.hastily),
-          normallyHours: secToHours(ttbRaw.normally),
-          completelyHours: secToHours(ttbRaw.completely),
-          count: typeof ttbRaw.count === 'number' ? ttbRaw.count : null,
-        }
-      : null;
+    const steamEnrichment = steamAppId
+      ? await fetchSteamEnrichment(steamAppId, locale)
+      : EMPTY_STEAM;
 
-  const mapRelated = (items: any[]): GameRelatedItemDto[] =>
-    (Array.isArray(items) ? items : [])
-      .filter((item) => item && typeof item.id === 'number' && item.name)
-      .slice(0, 12)
-      .map((item) => ({
-        igdbId: item.id,
-        slug: item.slug ?? null,
-        title: String(item.name),
-        coverUrl: buildIgdbImageUrl(item.cover?.image_id, 't_cover_big'),
-        releaseYear: unixToYear(item.first_release_date),
-        igdbRating: roundRating(item.total_rating),
-      }));
+    const { russianSupport, languages } = buildLanguageBreakdown(
+      raw.language_supports,
+      steamEnrichment.supportedLanguages
+    );
 
-  const detail: Omit<GameDetailDto, 'libraryEntry'> = {
-    ...base,
-    storyline: typeof raw.storyline === 'string' && raw.storyline.trim() ? raw.storyline.trim() : null,
-    criticRating: roundRating(raw.aggregated_rating),
-    criticRatingCount: typeof raw.aggregated_rating_count === 'number' ? raw.aggregated_rating_count : null,
-    ageRatingLabel: resolveAgeRatingLabel(raw.age_ratings),
-    themes: Array.isArray(raw.themes) ? raw.themes.map((t: any) => t.name).filter(Boolean) : [],
-    gameModes: Array.isArray(raw.game_modes) ? raw.game_modes.map((m: any) => m.name).filter(Boolean) : [],
-    engines: Array.isArray(raw.game_engines) ? raw.game_engines.map((e: any) => e.name).filter(Boolean) : [],
-    developers,
-    publishers,
-    russianSupport: resolveRussianSupport(raw.language_supports),
-    screenshots: (Array.isArray(raw.screenshots) ? raw.screenshots : [])
-      .map((s: any) => buildIgdbImageUrl(s?.image_id, 't_screenshot_big'))
-      .filter((u: string | null): u is string => Boolean(u))
-      .slice(0, 12),
-    artworks: (Array.isArray(raw.artworks) ? raw.artworks : [])
-      .map((a: any) => buildIgdbImageUrl(a?.image_id, 't_1080p'))
-      .filter((u: string | null): u is string => Boolean(u))
-      .slice(0, 6),
-    videos: (Array.isArray(raw.videos) ? raw.videos : [])
-      .filter((v: any) => v?.video_id)
-      .slice(0, 4)
-      .map((v: any) => ({ name: String(v.name || 'Trailer'), videoId: String(v.video_id) })),
-    timeToBeat,
-    steamAppId,
-    steamAchievementsCount: steamEnrichment.achievementsCount,
-    pcRequirements: steamEnrichment.pcRequirements,
-    dlcs: mapRelated([...(raw.dlcs ?? []), ...(raw.expansions ?? [])]),
-    similarGames: mapRelated(raw.similar_games ?? []),
-    websites: {
-      igdb: typeof raw.url === 'string' ? raw.url : base.slug ? `https://www.igdb.com/games/${base.slug}` : null,
-      steam: steamUrl,
-      official: officialUrl,
-    },
-  };
+    const ttbRaw = ttbRows?.[0];
+    const timeToBeat: GameTimeToBeatDto | null =
+      ttbRaw && (ttbRaw.hastily || ttbRaw.normally || ttbRaw.completely)
+        ? {
+            hastilyHours: secToHours(ttbRaw.hastily),
+            normallyHours: secToHours(ttbRaw.normally),
+            completelyHours: secToHours(ttbRaw.completely),
+            count: typeof ttbRaw.count === 'number' ? ttbRaw.count : null,
+          }
+        : null;
 
-  await cacheWrite(cacheId, detail, 6 * 60 * 60 * 1000).catch(() => undefined);
-  return detail;
+    const mapRelated = (items: any[]): GameRelatedItemDto[] =>
+      (Array.isArray(items) ? items : [])
+        .filter((item) => item && typeof item.id === 'number' && item.name)
+        .slice(0, 12)
+        .map((item) => ({
+          igdbId: item.id,
+          slug: item.slug ?? null,
+          title: String(item.name),
+          coverUrl: buildIgdbImageUrl(item.cover?.image_id, 't_cover_big'),
+          releaseYear: unixToYear(item.first_release_date),
+          igdbRating: roundRating(item.total_rating),
+        }));
+
+    const localizedSummary =
+      locale === 'ru' && steamEnrichment.shortDescription
+        ? steamEnrichment.shortDescription
+        : null;
+
+    const detail: Omit<GameDetailDto, 'libraryEntry'> = {
+      ...base,
+      localizedTitle: null,
+      localizedSummary,
+      storyline: typeof raw.storyline === 'string' && raw.storyline.trim() ? raw.storyline.trim() : null,
+      criticRating: roundRating(raw.aggregated_rating),
+      criticRatingCount: typeof raw.aggregated_rating_count === 'number' ? raw.aggregated_rating_count : null,
+      ageRatingLabel: resolveAgeRatingLabel(raw.age_ratings),
+      themes: Array.isArray(raw.themes) ? raw.themes.map((t: any) => t.name).filter(Boolean) : [],
+      gameModes: Array.isArray(raw.game_modes) ? raw.game_modes.map((m: any) => m.name).filter(Boolean) : [],
+      playerPerspectives: Array.isArray(raw.player_perspectives)
+        ? raw.player_perspectives.map((p: any) => p.name).filter(Boolean)
+        : [],
+      engines: Array.isArray(raw.game_engines) ? raw.game_engines.map((e: any) => e.name).filter(Boolean) : [],
+      developers,
+      publishers,
+      russianSupport,
+      languages,
+      releaseDatesByPlatform: mapReleaseDatesByPlatform(raw.release_dates),
+      steamReleaseDate: steamEnrichment.steamReleaseDate,
+      controllerSupport: steamEnrichment.controllerSupport,
+      screenshots: (Array.isArray(raw.screenshots) ? raw.screenshots : [])
+        .map((s: any) => buildIgdbImageUrl(s?.image_id, 't_screenshot_big'))
+        .filter((u: string | null): u is string => Boolean(u))
+        .slice(0, 12),
+      artworks: (Array.isArray(raw.artworks) ? raw.artworks : [])
+        .map((a: any) => buildIgdbImageUrl(a?.image_id, 't_1080p'))
+        .filter((u: string | null): u is string => Boolean(u))
+        .slice(0, 6),
+      videos: (Array.isArray(raw.videos) ? raw.videos : [])
+        .filter((v: any) => v?.video_id)
+        .slice(0, 4)
+        .map((v: any) => ({ name: String(v.name || 'Trailer'), videoId: String(v.video_id) })),
+      timeToBeat,
+      steamAppId,
+      steamAchievementsCount: steamEnrichment.achievementsCount,
+      pcRequirements: steamEnrichment.pcRequirements,
+      dlcs: mapRelated([...(raw.dlcs ?? []), ...(raw.expansions ?? [])]),
+      similarGames: mapRelated(raw.similar_games ?? []),
+      websites: {
+        igdb: typeof raw.url === 'string' ? raw.url : base.slug ? `https://www.igdb.com/games/${base.slug}` : null,
+        steam: steamUrl,
+        official: officialUrl,
+      },
+    };
+
+    await cacheWrite(cacheId, detail, 6 * 60 * 60 * 1000).catch(() => undefined);
+    return detail;
+  });
 }

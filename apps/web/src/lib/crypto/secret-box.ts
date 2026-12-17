@@ -1,14 +1,26 @@
 import crypto from 'node:crypto';
 
 import { env } from '@/lib/config';
+import { createLogger } from '@/lib/observability/logger';
+
+const log = createLogger('crypto:secret-box');
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
 const KEY_LENGTH = 32;
 const CURRENT_VERSION = 'v1';
 
+let warnedFallbackKey = false;
+
 function deriveKey(purpose: string): Buffer {
-  const master = process.env.IGDB_ENCRYPTION_KEY?.trim() || env.JWT_SECRET;
+  const dedicatedKey = process.env.IGDB_ENCRYPTION_KEY?.trim();
+  if (!dedicatedKey && process.env.NODE_ENV === 'production' && !warnedFallbackKey) {
+    warnedFallbackKey = true;
+    log.warn(
+      'IGDB_ENCRYPTION_KEY is not set; falling back to JWT_SECRET. Set a dedicated IGDB_ENCRYPTION_KEY so rotating JWT_SECRET does not invalidate encrypted IGDB credentials.'
+    );
+  }
+  const master = dedicatedKey || env.JWT_SECRET;
   const derived = crypto.hkdfSync(
     'sha256',
     Buffer.from(master, 'utf8'),

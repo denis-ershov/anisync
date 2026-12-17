@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, sql, type SQL } from 'drizzle-orm';
 
 import { env } from '@/lib/config';
 import { decryptSecret, encryptSecret } from '@/lib/crypto/secret-box';
@@ -94,6 +94,13 @@ export class GameService {
       .where(eq(userGameSettings.userId, userId))
       .limit(1);
     return Boolean(row?.enabled);
+  }
+
+  static async assertEnabledForUser(userId: number): Promise<void> {
+    const enabled = await this.isEnabledForUser(userId);
+    if (!enabled) {
+      throw new IgdbApiError('Интеграция IGDB отключена', 403, 'IGDB_DISABLED');
+    }
   }
 
   static async resolveUserCredentials(userId: number): Promise<IgdbCredentials | null> {
@@ -325,22 +332,20 @@ export class GameService {
     };
   }
 
-  static async listLibrary(
-    userId: number,
-    filter?: { status?: GameLibraryStatus | 'all' }
-  ): Promise<{
-    items: GameLibraryEntryDto[];
-    counts: Record<GameLibraryStatus | 'all', number>;
-  }> {
+  static async getLibraryCounts(userId: number): Promise<Record<GameLibraryStatus | 'all', number>> {
+    await this.assertEnabledForUser(userId);
+
     const rows = await db
-      .select()
+      .select({
+        status: gameLibraryEntries.status,
+        count: sql<number>`count(*)::int`,
+      })
       .from(gameLibraryEntries)
       .where(eq(gameLibraryEntries.userId, userId))
-      .orderBy(desc(gameLibraryEntries.updatedAt));
+      .groupBy(gameLibraryEntries.status);
 
-    const allDtos = rows.map(mapLibraryRow);
     const counts: Record<GameLibraryStatus | 'all', number> = {
-      all: allDtos.length,
+      all: 0,
       plan: 0,
       playing: 0,
       completed: 0,
@@ -348,16 +353,93 @@ export class GameService {
       dropped: 0,
     };
 
-    for (const item of allDtos) {
-      counts[item.status] += 1;
+    for (const row of rows) {
+      const c = Number(row.count ?? 0);
+      if (row.status in counts) {
+        counts[row.status as GameLibraryStatus] = c;
+      }
+      counts.all += c;
     }
 
-    const items =
-      filter?.status && filter.status !== 'all'
-        ? allDtos.filter((item) => item.status === filter.status)
-        : allDtos;
+    return counts;
+  }
 
-    return { items, counts };
+  static async listLibrary(
+    userId: number,
+    filter?: {
+      status?: GameLibraryStatus | 'all';
+      q?: string;
+      platform?: string;
+      genre?: string;
+      sort?: 'updated' | 'rating' | 'personal' | 'year';
+    }
+  ): Promise<{
+    items: GameLibraryEntryDto[];
+    counts: Record<GameLibraryStatus | 'all', number>;
+    facets: { platforms: string[]; genres: string[] };
+  }> {
+    await this.assertEnabledForUser(userId);
+
+    const conditions: SQL[] = [eq(gameLibraryEntries.userId, userId)];
+    if (filter?.status && filter.status !== 'all') {
+      conditions.push(eq(gameLibraryEntries.status, filter.status));
+    }
+    if (filter?.q && filter.q.trim()) {
+      conditions.push(ilike(gameLibraryEntries.title, `%${filter.q.trim()}%`));
+    }
+    if (filter?.platform && filter.platform !== 'all') {
+      conditions.push(eq(gameLibraryEntries.platformName, filter.platform));
+    }
+    if (filter?.genre && filter.genre !== 'all') {
+      conditions.push(
+        sql`${gameLibraryEntries.genres} @> ${JSON.stringify([filter.genre])}::jsonb`
+      );
+    }
+
+    const orderByClause =
+      filter?.sort === 'rating'
+        ? [sql`${gameLibraryEntries.igdbRating} DESC NULLS LAST`, desc(gameLibraryEntries.updatedAt)]
+        : filter?.sort === 'personal'
+          ? [sql`${gameLibraryEntries.personalRating} DESC NULLS LAST`, desc(gameLibraryEntries.updatedAt)]
+          : filter?.sort === 'year'
+            ? [sql`${gameLibraryEntries.releaseYear} DESC NULLS LAST`, desc(gameLibraryEntries.updatedAt)]
+            : [desc(gameLibraryEntries.updatedAt)];
+
+    const [rows, counts, facetRows] = await Promise.all([
+      db
+        .select()
+        .from(gameLibraryEntries)
+        .where(and(...conditions))
+        .orderBy(...orderByClause),
+      this.getLibraryCounts(userId),
+      db
+        .select({
+          platformName: gameLibraryEntries.platformName,
+          genres: gameLibraryEntries.genres,
+        })
+        .from(gameLibraryEntries)
+        .where(eq(gameLibraryEntries.userId, userId)),
+    ]);
+
+    const platformsSet = new Set<string>();
+    const genresSet = new Set<string>();
+    for (const row of facetRows) {
+      if (row.platformName) platformsSet.add(row.platformName);
+      if (Array.isArray(row.genres)) {
+        for (const g of row.genres) {
+          if (g) genresSet.add(g);
+        }
+      }
+    }
+
+    return {
+      items: rows.map(mapLibraryRow),
+      counts,
+      facets: {
+        platforms: Array.from(platformsSet).sort(),
+        genres: Array.from(genresSet).sort(),
+      },
+    };
   }
 
   static async upsertLibraryEntry(
@@ -383,11 +465,7 @@ export class GameService {
       };
     }
   ): Promise<GameLibraryEntryDto> {
-    const [existing] = await db
-      .select()
-      .from(gameLibraryEntries)
-      .where(and(eq(gameLibraryEntries.userId, userId), eq(gameLibraryEntries.igdbId, igdbId)))
-      .limit(1);
+    await this.assertEnabledForUser(userId);
 
     const now = new Date();
     const cleanRating =
@@ -400,42 +478,38 @@ export class GameService {
         : Math.max(0, Math.min(99999, Math.round(input.hoursPlayed * 10) / 10));
     const cleanNotes = input.notes != null ? input.notes.trim().slice(0, 2000) || null : null;
 
-    if (existing) {
-      const [updated] = await db
-        .update(gameLibraryEntries)
-        .set({
-          status: input.status,
-          platformId: input.platformId !== undefined ? input.platformId : existing.platformId,
-          platformName: input.platformName !== undefined ? input.platformName : existing.platformName,
-          personalRating: input.personalRating !== undefined ? cleanRating : existing.personalRating,
-          hoursPlayed: input.hoursPlayed !== undefined ? cleanHours : existing.hoursPlayed,
-          notes: input.notes !== undefined ? cleanNotes : existing.notes,
-          title: input.meta?.title || existing.title,
-          slug: input.meta?.slug !== undefined ? input.meta.slug : existing.slug,
-          coverUrl: input.meta?.coverUrl !== undefined ? input.meta.coverUrl : existing.coverUrl,
-          backdropUrl: input.meta?.backdropUrl !== undefined ? input.meta.backdropUrl : existing.backdropUrl,
-          releaseYear: input.meta?.releaseYear !== undefined ? input.meta.releaseYear : existing.releaseYear,
-          firstReleaseDate:
-            input.meta?.firstReleaseDate !== undefined ? input.meta.firstReleaseDate : existing.firstReleaseDate,
-          genres: input.meta?.genres !== undefined ? input.meta.genres : existing.genres,
-          platforms: input.meta?.platforms !== undefined ? input.meta.platforms : existing.platforms,
-          igdbRating: input.meta?.igdbRating !== undefined ? input.meta.igdbRating : existing.igdbRating,
-          updatedAt: now,
-        })
-        .where(and(eq(gameLibraryEntries.userId, userId), eq(gameLibraryEntries.igdbId, igdbId)))
-        .returning();
+    const insertTitle = input.meta?.title?.trim() || `Game #${igdbId}`;
+    const conflictSet: Record<string, unknown> = {
+      status: input.status,
+      updatedAt: now,
+    };
 
-      return mapLibraryRow(updated);
+    if (input.platformId !== undefined) conflictSet.platformId = input.platformId;
+    if (input.platformName !== undefined) conflictSet.platformName = input.platformName;
+    if (input.personalRating !== undefined) conflictSet.personalRating = cleanRating;
+    if (input.hoursPlayed !== undefined) conflictSet.hoursPlayed = cleanHours;
+    if (input.notes !== undefined) conflictSet.notes = cleanNotes;
+
+    if (input.meta?.title?.trim()) conflictSet.title = input.meta.title.trim();
+    if (input.meta?.slug !== undefined) conflictSet.slug = input.meta.slug;
+    if (input.meta?.coverUrl !== undefined) conflictSet.coverUrl = input.meta.coverUrl;
+    if (input.meta?.backdropUrl !== undefined) conflictSet.backdropUrl = input.meta.backdropUrl;
+    if (input.meta?.releaseYear !== undefined) conflictSet.releaseYear = input.meta.releaseYear;
+    if (input.meta?.firstReleaseDate !== undefined) {
+      conflictSet.firstReleaseDate = input.meta.firstReleaseDate;
     }
+    if (input.meta?.genres !== undefined) conflictSet.genres = input.meta.genres;
+    if (input.meta?.platforms !== undefined) conflictSet.platforms = input.meta.platforms;
+    if (input.meta?.igdbRating !== undefined) conflictSet.igdbRating = input.meta.igdbRating;
 
-    const title = input.meta?.title?.trim() || `Game #${igdbId}`;
-    const [inserted] = await db
+    // Атомарный INSERT ... ON CONFLICT DO UPDATE (исключает race condition 23505 при параллельных запросах)
+    const [saved] = await db
       .insert(gameLibraryEntries)
       .values({
         userId,
         igdbId,
         slug: input.meta?.slug ?? null,
-        title,
+        title: insertTitle,
         coverUrl: input.meta?.coverUrl ?? null,
         backdropUrl: input.meta?.backdropUrl ?? null,
         releaseYear: input.meta?.releaseYear ?? null,
@@ -452,12 +526,18 @@ export class GameService {
         addedAt: now,
         updatedAt: now,
       })
+      .onConflictDoUpdate({
+        target: [gameLibraryEntries.userId, gameLibraryEntries.igdbId],
+        set: conflictSet as Partial<typeof gameLibraryEntries.$inferInsert>,
+      })
       .returning();
 
-    return mapLibraryRow(inserted);
+    return mapLibraryRow(saved);
   }
 
   static async deleteLibraryEntry(userId: number, igdbId: number): Promise<boolean> {
+    await this.assertEnabledForUser(userId);
+
     const deleted = await db
       .delete(gameLibraryEntries)
       .where(and(eq(gameLibraryEntries.userId, userId), eq(gameLibraryEntries.igdbId, igdbId)))
