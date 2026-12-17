@@ -33,6 +33,16 @@ test('buildUpcomingCacheKey encodes catalog filters', () => {
     }),
     'tmdb:upcoming:v3:ru:movie:releaseDate:28:2:50:2026-08-01:2026-10-01'
   );
+  assert.equal(
+    buildUpcomingCacheKey('ru', {
+      page: 1,
+      pageSize: 25,
+      type: 'all',
+      sort: 'popularity',
+      genreIds: [35, 28, 35],
+    }),
+    'tmdb:upcoming:v3:ru:all:popularity:28,35:1:25:default'
+  );
 });
 
 test('precompute combos cover both locales and core filters', () => {

@@ -220,11 +220,21 @@
   },
   "Genres": {
     "Action": "Action",
+    "Adventure": "Adventure",
     "Comedy": "Comedy",
     "Drama": "Drama",
     "Fantasy": "Fantasy",
     "Romance": "Romance",
-    "Sci-Fi": "Sci-Fi"
+    "Sci-Fi": "Sci-Fi",
+    "Slice of Life": "Slice of Life",
+    "Supernatural": "Supernatural",
+    "Mystery": "Mystery",
+    "Psychological": "Psychological",
+    "Thriller": "Thriller",
+    "Horror": "Horror",
+    "Mecha": "Mecha",
+    "Sports": "Sports",
+    "Music": "Music"
   },
   "Filters": {
     "genres": "Genres",

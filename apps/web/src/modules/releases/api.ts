@@ -32,6 +32,7 @@ export async function fetchUpcomingCatalog(
     type?: 'all' | 'movie' | 'show';
     sort?: 'popularity' | 'releaseDate' | 'rating' | 'title';
     genreId?: number | null;
+    genreIds?: number[];
   },
   signal?: AbortSignal,
 ) {
@@ -40,7 +41,11 @@ export async function fetchUpcomingCatalog(
   if (params.pageSize) search.set('pageSize', String(params.pageSize));
   if (params.type) search.set('type', params.type);
   if (params.sort) search.set('sort', params.sort);
-  if (params.genreId) search.set('genreId', String(params.genreId));
+  if (params.genreIds && params.genreIds.length > 0) {
+    search.set('genreIds', params.genreIds.join(','));
+  } else if (params.genreId) {
+    search.set('genreId', String(params.genreId));
+  }
 
   const response = await fetch(`/api/releases/content/upcoming?${search.toString()}`, {
     credentials: 'include',

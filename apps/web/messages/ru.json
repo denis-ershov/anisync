@@ -220,11 +220,21 @@
   },
   "Genres": {
     "Action": "Экшен",
+    "Adventure": "Приключения",
     "Comedy": "Комедия",
     "Drama": "Драма",
     "Fantasy": "Фэнтези",
     "Romance": "Романтика",
-    "Sci-Fi": "Научная фантастика"
+    "Sci-Fi": "Фантастика",
+    "Slice of Life": "Повседневность",
+    "Supernatural": "Сверхъестественное",
+    "Mystery": "Детектив",
+    "Psychological": "Психология",
+    "Thriller": "Триллер",
+    "Horror": "Ужасы",
+    "Mecha": "Меха",
+    "Sports": "Спорт",
+    "Music": "Музыка"
   },
   "Filters": {
     "genres": "Жанры",

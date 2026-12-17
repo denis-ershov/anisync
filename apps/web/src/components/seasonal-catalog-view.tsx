@@ -20,6 +20,7 @@ import {
   EpisodeProgressMeter,
   MediaCard,
   MediaDetailDialog,
+  MultiSelectFilter,
   PageHeading,
   SourceChip,
   StateBlock,
@@ -43,7 +44,14 @@ import {
 } from '@/lib/anime-seasons';
 import type { IntegrationServiceName } from '@/lib/integrations/provider-types';
 import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
-import { buildSyncedQueryString, parseBoolParam, parseEnumParam } from '@/lib/ui/url-query';
+import {
+  buildSyncedQueryString,
+  parseBoolParam,
+  parseEnumParam,
+  parseMultiParam,
+  serializeMultiParam,
+  toggleMultiValue,
+} from '@/lib/ui/url-query';
 import { cn } from '@/lib/utils';
 
 type SeasonCatalogResponse = {
@@ -62,7 +70,8 @@ type SeasonCatalogResponse = {
   };
 };
 
-type QuickFilter = 'all' | 'watching' | 'on_hold' | 'planned' | 'sequels';
+const SEASON_QUICK_FILTERS = ['watching', 'on_hold', 'planned', 'sequels'] as const;
+type QuickFilterKey = (typeof SEASON_QUICK_FILTERS)[number];
 
 function formatKindLabel(kind: string | null): string | null {
   if (!kind) return null;
@@ -98,15 +107,22 @@ export function SeasonalCatalogView() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>(() =>
-    parseEnumParam(
-      params.get('filter'),
-      ['all', 'watching', 'on_hold', 'planned', 'sequels'] as const,
-      'all',
-    ),
+  const [selectedFilters, setSelectedFilters] = useState<QuickFilterKey[]>(() =>
+    parseMultiParam(params.get('filter'), SEASON_QUICK_FILTERS),
+  );
+  const [selectedGenres, setSelectedGenres] = useState<string[]>(() =>
+    parseMultiParam(params.get('genres')),
+  );
+  const [selectedKinds, setSelectedKinds] = useState<string[]>(() =>
+    parseMultiParam(params.get('kinds')),
   );
   const [filtersVisible, setFiltersVisible] = useState(() =>
-    Boolean(params.get('filter') || params.get('hideDropped') === '1'),
+    Boolean(
+      params.get('filter') ||
+        params.get('genres') ||
+        params.get('kinds') ||
+        params.get('hideDropped') === '1',
+    ),
   );
   const [hideDropped, setHideDropped] = useState(() =>
     parseBoolParam(params.get('hideDropped'), false),
@@ -118,16 +134,24 @@ export function SeasonalCatalogView() {
   );
   const [detailItem, setDetailItem] = useState<SeasonalAnimeItem | null>(null);
 
+  const serializedFilters = serializeMultiParam(selectedFilters);
+  const serializedGenres = serializeMultiParam(selectedGenres);
+  const serializedKinds = serializeMultiParam(selectedKinds);
+
   useSyncUrlQuery(
     {
       q: searchQuery.trim(),
-      filter: quickFilter,
+      filter: serializedFilters,
+      genres: serializedGenres,
+      kinds: serializedKinds,
       hideDropped,
       view: viewMode,
     },
     {
       q: '',
-      filter: 'all',
+      filter: '',
+      genres: '',
+      kinds: '',
       hideDropped: false,
       view: 'frames',
     },
@@ -224,9 +248,45 @@ export function SeasonalCatalogView() {
     </select>
   );
 
+  const genreOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of data?.items ?? []) {
+      const seen = new Set<string>();
+      for (const raw of item.genres) {
+        const name = raw.trim();
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort(([a], [b]) => a.localeCompare(b, locale))
+      .map(([value, count]) => ({ value, label: value, count }));
+  }, [data?.items, locale]);
+
+  const kindOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of data?.items ?? []) {
+      const label = formatKindLabel(item.kind);
+      if (!label) continue;
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([value, count]) => ({ value, label: value, count }));
+  }, [data?.items]);
+
+  const activeFiltersCount =
+    selectedFilters.length +
+    selectedGenres.length +
+    selectedKinds.length +
+    (hideDropped ? 1 : 0);
+
   const filteredItems = useMemo(() => {
     const items = data?.items ?? [];
     const q = searchQuery.trim().toLowerCase();
+    const genreSet = new Set(selectedGenres);
+    const kindSet = new Set(selectedKinds);
 
     return items.filter((item) => {
       if (hideDropped) {
@@ -235,10 +295,24 @@ export function SeasonalCatalogView() {
         }
       }
 
-      if (quickFilter === 'watching' && !item.userEntry?.isContinuing) return false;
-      if (quickFilter === 'on_hold' && !item.userEntry?.isOnHold) return false;
-      if (quickFilter === 'planned' && item.userEntry?.watchStatus !== 'planned') return false;
-      if (quickFilter === 'sequels' && !item.isSequel) return false;
+      if (selectedFilters.length > 0) {
+        const matchesQuick = selectedFilters.some((key) => {
+          if (key === 'watching') return Boolean(item.userEntry?.isContinuing);
+          if (key === 'on_hold') return Boolean(item.userEntry?.isOnHold);
+          if (key === 'planned') return item.userEntry?.watchStatus === 'planned';
+          return Boolean(item.isSequel);
+        });
+        if (!matchesQuick) return false;
+      }
+
+      if (genreSet.size > 0 && !item.genres.some((g) => genreSet.has(g.trim()))) {
+        return false;
+      }
+
+      if (kindSet.size > 0) {
+        const kindLabel = formatKindLabel(item.kind);
+        if (!kindLabel || !kindSet.has(kindLabel)) return false;
+      }
 
       if (q) {
         const haystack = [
@@ -254,7 +328,7 @@ export function SeasonalCatalogView() {
 
       return true;
     });
-  }, [data, hideDropped, quickFilter, searchQuery]);
+  }, [data, hideDropped, selectedFilters, selectedGenres, selectedKinds, searchQuery]);
 
   const isCurrentSelected =
     selected.season === currentSeason.season && selected.year === currentSeason.year;
@@ -391,8 +465,19 @@ export function SeasonalCatalogView() {
             ) : null}
           </div>
 
-          <Button className="min-h-11 sm:hidden" variant="secondary" aria-expanded={filtersVisible}
-            onClick={() => setFiltersVisible(v => !v)}>{locale === 'ru' ? 'Фильтры' : 'Filters'}</Button>
+          <Button
+            className="min-h-11 gap-1.5 sm:hidden"
+            variant="secondary"
+            aria-expanded={filtersVisible}
+            onClick={() => setFiltersVisible((v) => !v)}
+          >
+            <span>{locale === 'ru' ? 'Фильтры' : 'Filters'}</span>
+            {activeFiltersCount > 0 ? (
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--iris)] px-1 text-[11px] font-extrabold text-[var(--iris-ink)]">
+                {activeFiltersCount}
+              </span>
+            ) : null}
+          </Button>
           <label className={cn('min-h-11 cursor-pointer items-center gap-2 text-sm font-bold sm:inline-flex', filtersVisible ? 'inline-flex' : 'hidden')}>
             <input
               type="checkbox"
@@ -405,35 +490,88 @@ export function SeasonalCatalogView() {
         </div>
       </div>
 
-      {/* Быстрые фильтры */}
-      <div className={cn('mb-5 flex-wrap items-center gap-1.5 sm:flex', filtersVisible ? 'flex' : 'hidden')}>
-        {(
-          [
-            ['all', t('filters.all', { count: data?.counts.total ?? 0 })],
-            ['watching', t('filters.watching', { count: data?.counts.watching ?? 0 })],
-            ['on_hold', t('filters.onHold', { count: data?.counts.onHold ?? 0 })],
-            ['planned', t('filters.planned', { count: data?.counts.planned ?? 0 })],
-            ['sequels', t('filters.sequels', { count: data?.counts.sequels ?? 0 })],
-          ] as const
-        ).map(([key, label]) => {
-          const active = quickFilter === key;
-          return (
-            <button
-              key={key}
+      {/* Быстрые фильтры + мультивыбор жанров и форматов */}
+      <div className={cn('mb-5 flex-wrap items-center gap-2 sm:flex', filtersVisible ? 'flex' : 'hidden')}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={selectedFilters.length === 0}
+            onClick={() => setSelectedFilters([])}
+            className={cn(
+              'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+              selectedFilters.length === 0
+                ? 'bg-accent text-[var(--iris)]'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+            )}
+          >
+            {t('filters.all', { count: data?.counts.total ?? 0 })}
+          </button>
+          {(
+            [
+              ['watching', t('filters.watching', { count: data?.counts.watching ?? 0 })],
+              ['on_hold', t('filters.onHold', { count: data?.counts.onHold ?? 0 })],
+              ['planned', t('filters.planned', { count: data?.counts.planned ?? 0 })],
+              ['sequels', t('filters.sequels', { count: data?.counts.sequels ?? 0 })],
+            ] as const
+          ).map(([key, label]) => {
+            const active = selectedFilters.includes(key);
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedFilters((prev) => toggleMultiValue(prev, key))}
+                className={cn(
+                  'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+                  active
+                    ? 'bg-accent text-[var(--iris)]'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          {genreOptions.length > 0 ? (
+            <MultiSelectFilter
+              options={genreOptions}
+              selected={selectedGenres}
+              onChange={setSelectedGenres}
+              placeholder={locale === 'ru' ? 'Все жанры' : 'All genres'}
+              label={locale === 'ru' ? 'Жанры' : 'Genres'}
+              className="w-full sm:w-48"
+            />
+          ) : null}
+          {kindOptions.length > 1 ? (
+            <MultiSelectFilter
+              options={kindOptions}
+              selected={selectedKinds}
+              onChange={setSelectedKinds}
+              placeholder={locale === 'ru' ? 'Все форматы' : 'All formats'}
+              label={locale === 'ru' ? 'Форматы' : 'Formats'}
+              className="w-full sm:w-44"
+            />
+          ) : null}
+          {activeFiltersCount > 0 ? (
+            <Button
               type="button"
-              aria-pressed={active}
-              onClick={() => setQuickFilter(key)}
-              className={cn(
-                'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
-                active
-                  ? 'bg-accent text-[var(--iris)]'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-              )}
+              variant="ghost"
+              size="sm"
+              className="min-h-10 px-2.5 text-xs font-bold text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                setSelectedFilters([]);
+                setSelectedGenres([]);
+                setSelectedKinds([]);
+                setHideDropped(false);
+              }}
             >
-              {label}
-            </button>
-          );
-        })}
+              {locale === 'ru' ? 'Сбросить' : 'Reset'}
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {/* Сетка карточек */}

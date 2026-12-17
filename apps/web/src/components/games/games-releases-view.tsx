@@ -29,7 +29,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { GameDetailModal } from '@/components/games/game-detail-modal';
 import { GameStatusButton } from '@/components/games/game-status-button';
 import { GamesSubnav } from '@/components/games/games-subnav';
-import { MediaCard, MediaRow, StateBlock } from '@/components/shared';
+import { MediaCard, MediaRow, MultiSelectFilter, StateBlock } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -41,6 +41,7 @@ import {
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import { parseMultiParam, serializeMultiParam } from '@/lib/ui/url-query';
 import { localizeGameGenre } from '@/lib/games/dictionaries';
 import {
   buildMonthCalendarMatrix,
@@ -134,8 +135,11 @@ export function GamesReleasesView() {
     if (fromUrl && GAME_RELEASES_VIEW_MODES.includes(fromUrl)) return fromUrl;
     return 'bento';
   });
-  const [platformFilter, setPlatformFilter] = useState<string>(
-    () => searchParams.get('platform') ?? 'all'
+  const [platformFilters, setPlatformFilters] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('platforms') ?? searchParams.get('platform'))
+  );
+  const [genreFilters, setGenreFilters] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('genres') ?? searchParams.get('genre'))
   );
   const [onlyMine, setOnlyMine] = useState<boolean>(() => searchParams.get('mine') === '1');
   const [hidePorts, setHidePorts] = useState<boolean>(() => searchParams.get('noport') === '1');
@@ -178,7 +182,8 @@ export function GamesReleasesView() {
     {
       month: monthKey,
       view: viewMode,
-      platform: platformFilter,
+      platform: serializeMultiParam(platformFilters),
+      genre: serializeMultiParam(genreFilters),
       mine: onlyMine ? '1' : '',
       noport: hidePorts ? '1' : '',
       sort: flatSort,
@@ -186,7 +191,8 @@ export function GamesReleasesView() {
     {
       month: currentMonth.key,
       view: 'bento',
-      platform: 'all',
+      platform: '',
+      genre: '',
       mine: '',
       noport: '',
       sort: 'date',
@@ -304,19 +310,36 @@ export function GamesReleasesView() {
     return Array.from(names).sort((a, b) => a.localeCompare(b));
   }, [allItems]);
 
+  const availableGenres = useMemo(() => {
+    const names = new Set<string>();
+    for (const item of allItems) {
+      for (const g of item.genres) {
+        if (g) names.add(g);
+      }
+    }
+    return Array.from(names).sort((a, b) =>
+      localizeGameGenre(a, isRu ? 'ru' : 'en').localeCompare(
+        localizeGameGenre(b, isRu ? 'ru' : 'en'),
+        intlLocale
+      )
+    );
+  }, [allItems, isRu, intlLocale]);
+
   const filteredItems = useMemo(() => {
+    const platSet = platformFilters.length > 0 ? new Set(platformFilters) : null;
+    const genreSet = genreFilters.length > 0 ? new Set(genreFilters) : null;
     return allItems.filter((item) => {
       if (hidePorts && item.isPort) return false;
       if (onlyMine && !item.libraryEntry) return false;
-      if (
-        platformFilter !== 'all' &&
-        !item.platforms.some((p) => p.name === platformFilter)
-      ) {
+      if (platSet && !item.platforms.some((p) => platSet.has(p.name))) {
+        return false;
+      }
+      if (genreSet && !item.genres.some((g) => genreSet.has(g))) {
         return false;
       }
       return true;
     });
-  }, [allItems, hidePorts, onlyMine, platformFilter]);
+  }, [allItems, hidePorts, onlyMine, platformFilters, genreFilters]);
 
   const byDay = useMemo(() => {
     const map = new Map<number, GameReleaseItemDto[]>();
@@ -1741,19 +1764,30 @@ export function GamesReleasesView() {
 
           {/* Панель фильтров */}
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3.5">
-            <Select value={platformFilter} onValueChange={setPlatformFilter}>
-              <SelectTrigger className="h-10 w-[180px] border-white/15 bg-[#141521]/85 text-xs font-bold text-white">
-                <SelectValue placeholder={t('allPlatforms')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('allPlatforms')}</SelectItem>
-                {availablePlatforms.map((name) => (
-                  <SelectItem key={name} value={name}>
-                    {name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <MultiSelectFilter
+              variant="overlay"
+              options={availablePlatforms.map((name) => ({ value: name, label: name }))}
+              selected={platformFilters}
+              onChange={setPlatformFilters}
+              placeholder={t('allPlatforms')}
+              label={t('allPlatforms')}
+              className="w-[180px]"
+            />
+
+            {availableGenres.length > 0 ? (
+              <MultiSelectFilter
+                variant="overlay"
+                options={availableGenres.map((g) => ({
+                  value: g,
+                  label: localizeGameGenre(g, isRu ? 'ru' : 'en'),
+                }))}
+                selected={genreFilters}
+                onChange={setGenreFilters}
+                placeholder={t('allGenres')}
+                label={t('allGenres')}
+                className="w-[180px]"
+              />
+            ) : null}
 
             {isFlatMode ? (
               <Select
@@ -1834,14 +1868,15 @@ export function GamesReleasesView() {
             title={tr('emptyTitle')}
             description={tr('emptyDescription')}
             actionLabel={
-              platformFilter !== 'all' || onlyMine || hidePorts
+              platformFilters.length > 0 || genreFilters.length > 0 || onlyMine || hidePorts
                 ? tr('resetFilters')
                 : undefined
             }
             onAction={
-              platformFilter !== 'all' || onlyMine || hidePorts
+              platformFilters.length > 0 || genreFilters.length > 0 || onlyMine || hidePorts
                 ? () => {
-                    setPlatformFilter('all');
+                    setPlatformFilters([]);
+                    setGenreFilters([]);
                     setOnlyMine(false);
                     setHidePorts(false);
                   }

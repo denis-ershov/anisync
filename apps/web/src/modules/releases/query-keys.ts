@@ -4,6 +4,7 @@ export type UpcomingCatalogParams = {
   type?: 'all' | 'movie' | 'show';
   sort?: 'popularity' | 'releaseDate' | 'rating' | 'title';
   genreId?: number | null;
+  genreIds?: number[];
 };
 
 const releasesRoot = ['releases'] as const;

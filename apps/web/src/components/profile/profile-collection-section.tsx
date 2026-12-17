@@ -25,6 +25,7 @@ import {
   EpisodeProgressMeter,
   MediaCard,
   MediaRow,
+  MultiSelectFilter,
   StateBlock,
   ViewModeSwitch,
   type CatalogViewMode,
@@ -35,14 +36,21 @@ import {
 } from '@/lib/anime-seasons';
 import { mapLibraryResponseToAnimeList } from '@/lib/anime-api-mapper';
 import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
-import { parseEnumParam } from '@/lib/ui/url-query';
+import {
+  parseEnumParam,
+  parseMultiParam,
+  serializeMultiParam,
+  toggleMultiValue,
+} from '@/lib/ui/url-query';
 import type { Anime } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-type CollectionFilter = 'all' | 'watching' | 'planned' | 'completed' | 'on_hold' | 'dropped';
-type MediaTypeFilter = 'all' | 'anime' | 'releases' | 'games';
+const ALLOWED_COLLECTION_STATUSES = ['watching', 'planned', 'completed', 'on_hold', 'dropped'] as const;
+const ALLOWED_MEDIA_TYPES = ['anime', 'releases', 'games'] as const;
 
-type UnifiedStatusBucket = Exclude<CollectionFilter, 'all'>;
+type UnifiedStatusBucket = (typeof ALLOWED_COLLECTION_STATUSES)[number];
+type CollectionFilter = 'all' | UnifiedStatusBucket;
+type MediaTypeKey = (typeof ALLOWED_MEDIA_TYPES)[number];
 
 type UnifiedCollectionItem = {
   key: string;
@@ -52,6 +60,7 @@ type UnifiedCollectionItem = {
   updatedTs: number;
   rating: number;
   title: string;
+  genres: string[];
   anime?: Anime;
   release?: ReleaseWatchlistItem;
   game?: GameLibraryEntryDto;
@@ -124,19 +133,14 @@ function ProfileCollection() {
   const releases = useReleaseWatchlist(lang, releasesEnabled);
   const updateRelease = useUpdateReleaseWatchlistItem();
 
-  const [filter, setFilter] = useState<CollectionFilter>(() =>
-    parseEnumParam(
-      searchParams.get('filter'),
-      ['all', 'watching', 'planned', 'completed', 'on_hold', 'dropped'] as const,
-      'all',
-    ),
+  const [selectedStatuses, setSelectedStatuses] = useState<UnifiedStatusBucket[]>(() =>
+    parseMultiParam(searchParams.get('filter'), ALLOWED_COLLECTION_STATUSES),
   );
-  const [mediaFilter, setMediaFilter] = useState<MediaTypeFilter>(() =>
-    parseEnumParam(
-      searchParams.get('media'),
-      ['all', 'anime', 'releases', 'games'] as const,
-      'all',
-    ),
+  const [selectedMedia, setSelectedMedia] = useState<MediaTypeKey[]>(() =>
+    parseMultiParam(searchParams.get('media'), ALLOWED_MEDIA_TYPES),
+  );
+  const [selectedGenres, setSelectedGenres] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('genre')),
   );
   const [viewMode, setViewMode] = useState<CatalogViewMode>(() =>
     parseEnumParam(searchParams.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
@@ -145,16 +149,32 @@ function ProfileCollection() {
   const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
 
   // Не сбрасываем ?media=games пока загружается пользователь
-  const effectiveMediaFilter: MediaTypeFilter =
-    !authLoading && mediaFilter === 'games' && !gamesEnabled
-      ? 'all'
-      : mediaFilter === 'releases' && !releasesEnabled
-        ? 'all'
-        : mediaFilter;
+  const effectiveMedia = useMemo<MediaTypeKey[]>(
+    () =>
+      selectedMedia.filter((m) => {
+        if (m === 'games' && !authLoading && !gamesEnabled) return false;
+        if (m === 'releases' && !releasesEnabled) return false;
+        return true;
+      }),
+    [selectedMedia, authLoading, gamesEnabled, releasesEnabled],
+  );
+  const isAllMedia = effectiveMedia.length === 0;
+  const isOnlyGames = effectiveMedia.length === 1 && effectiveMedia[0] === 'games';
+  const includesGames = effectiveMedia.includes('games') || (isAllMedia && gamesEnabled);
+  const showStatusPill = selectedStatuses.length !== 1;
+
+  const serializedStatuses = serializeMultiParam(selectedStatuses);
+  const serializedMedia = serializeMultiParam(effectiveMedia);
+  const serializedGenres = serializeMultiParam(selectedGenres);
 
   useSyncUrlQuery(
-    { filter, view: viewMode, media: effectiveMediaFilter },
-    { filter: 'all', view: 'frames', media: 'all' },
+    {
+      filter: serializedStatuses,
+      view: viewMode,
+      media: serializedMedia,
+      genre: serializedGenres,
+    },
+    { filter: '', view: 'frames', media: '', genre: '' },
   );
 
   const animeQuery = useQuery<Anime[]>({
@@ -188,12 +208,12 @@ function ProfileCollection() {
   const allReleases = useMemo(() => releases.data ?? [], [releases.data]);
   const allGames = useMemo(() => gamesQuery.data ?? [], [gamesQuery.data]);
 
-  const showAnime = effectiveMediaFilter === 'all' || effectiveMediaFilter === 'anime';
+  const showAnime = isAllMedia || effectiveMedia.includes('anime');
   const showReleases =
-    releasesEnabled && (effectiveMediaFilter === 'all' || effectiveMediaFilter === 'releases');
+    releasesEnabled && (isAllMedia || effectiveMedia.includes('releases'));
   const showGames =
-    (gamesEnabled || (authLoading && effectiveMediaFilter === 'games')) &&
-    (effectiveMediaFilter === 'all' || effectiveMediaFilter === 'games');
+    (gamesEnabled || (authLoading && effectiveMedia.includes('games'))) &&
+    (isAllMedia || effectiveMedia.includes('games'));
 
   // Собираем единый объединённый список аниме, релизов и игр
   const unifiedAll = useMemo<UnifiedCollectionItem[]>(() => {
@@ -204,6 +224,7 @@ function ProfileCollection() {
       const displayTitle = isRu
         ? item.titleRussian || item.titleRomaji
         : item.titleRomaji || item.titleRussian;
+      const genres = (item.genres ?? []).map((g) => g.name.trim()).filter(Boolean);
       list.push({
         key: `anime:${item.id}`,
         kind: 'anime',
@@ -212,6 +233,7 @@ function ProfileCollection() {
         updatedTs: 0,
         rating: item.personalRating || item.rating || 0,
         title: displayTitle,
+        genres,
         anime: item,
       });
     }
@@ -220,6 +242,11 @@ function ProfileCollection() {
       for (const rel of allReleases) {
         const status = mapReleaseStatusToUnified(rel.status);
         const displayTitle = isRu && rel.titleRu ? rel.titleRu : rel.title;
+        const rawGenre = (isRu ? rel.genreRu : rel.genre) || rel.genre || rel.genreRu || '';
+        const genres = rawGenre
+          .split(',')
+          .map((g) => g.trim())
+          .filter(Boolean);
         list.push({
           key: `release:${rel.id}`,
           kind: 'release',
@@ -228,6 +255,7 @@ function ProfileCollection() {
           updatedTs: toTimestamp(rel.addedAt),
           rating: rel.rating ?? 0,
           title: displayTitle,
+          genres,
           release: rel,
         });
       }
@@ -236,6 +264,9 @@ function ProfileCollection() {
     if (gamesEnabled) {
       for (const game of allGames) {
         const status = mapGameStatusToProfileFilter(game.status);
+        const genres = (game.genres ?? [])
+          .map((g) => localizeGameGenre(g, lang))
+          .filter(Boolean);
         list.push({
           key: `game:${game.igdbId}`,
           kind: 'game',
@@ -244,13 +275,14 @@ function ProfileCollection() {
           updatedTs: toTimestamp(game.updatedAt || game.addedAt),
           rating: game.personalRating || (game.igdbRating != null ? game.igdbRating / 10 : 0),
           title: game.title,
+          genres,
           game,
         });
       }
     }
 
     return list;
-  }, [allAnime, allReleases, allGames, releasesEnabled, gamesEnabled, isRu]);
+  }, [allAnime, allReleases, allGames, releasesEnabled, gamesEnabled, isRu, lang]);
 
   // Счётчики по типам медиа
   const mediaCounts = useMemo(() => {
@@ -265,15 +297,33 @@ function ProfileCollection() {
     };
   }, [allAnime.length, allReleases.length, allGames.length, releasesEnabled, gamesEnabled]);
 
-  // Отфильтрованный по типу медиа массив (для подсчёта статусов)
+  // Отфильтрованный по типу медиа массив (для подсчёта статусов и доступных жанров)
   const mediaScopedItems = useMemo(() => {
+    if (isAllMedia) return unifiedAll;
+    const allowAnime = effectiveMedia.includes('anime');
+    const allowReleases = effectiveMedia.includes('releases');
+    const allowGames = effectiveMedia.includes('games');
     return unifiedAll.filter((item) => {
-      if (effectiveMediaFilter === 'all') return true;
-      if (effectiveMediaFilter === 'anime') return item.kind === 'anime';
-      if (effectiveMediaFilter === 'releases') return item.kind === 'release';
-      return item.kind === 'game';
+      if (item.kind === 'anime') return allowAnime;
+      if (item.kind === 'release') return allowReleases;
+      return allowGames;
     });
-  }, [unifiedAll, effectiveMediaFilter]);
+  }, [unifiedAll, isAllMedia, effectiveMedia]);
+
+  const genreOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of mediaScopedItems) {
+      const seen = new Set<string>();
+      for (const g of item.genres) {
+        if (!g || seen.has(g)) continue;
+        seen.add(g);
+        counts.set(g, (counts.get(g) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort(([a], [b]) => a.localeCompare(b, locale))
+      .map(([value, count]) => ({ value, label: value, count }));
+  }, [mediaScopedItems, locale]);
 
   const statusCounts = useMemo(() => {
     const map = { all: mediaScopedItems.length, watching: 0, planned: 0, completed: 0, on_hold: 0, dropped: 0 };
@@ -284,17 +334,20 @@ function ProfileCollection() {
   }, [mediaScopedItems]);
 
   const visibleItems = useMemo(() => {
-    const filtered =
-      filter === 'all'
-        ? mediaScopedItems
-        : mediaScopedItems.filter((item) => item.status === filter);
+    const statusSet = new Set(selectedStatuses);
+    const genreSet = new Set(selectedGenres);
+    const filtered = mediaScopedItems.filter((item) => {
+      if (statusSet.size > 0 && !statusSet.has(item.status)) return false;
+      if (genreSet.size > 0 && !item.genres.some((g) => genreSet.has(g))) return false;
+      return true;
+    });
     return [...filtered].sort((a, b) => {
       if (a.sortRank !== b.sortRank) return a.sortRank - b.sortRank;
       if (a.updatedTs !== b.updatedTs) return b.updatedTs - a.updatedTs;
       if (a.rating !== b.rating) return b.rating - a.rating;
       return a.title.localeCompare(b.title);
     });
-  }, [mediaScopedItems, filter]);
+  }, [mediaScopedItems, selectedStatuses, selectedGenres]);
 
   const anyLoading =
     (showAnime && animeQuery.isLoading) ||
@@ -312,7 +365,7 @@ function ProfileCollection() {
 
   // Умные подписи статусов: объединяем «Смотрю / Играю» -> «В процессе» и «Просмотрено / Пройдено» -> «Завершено» в общем режиме
   const statusLabels = useMemo<Record<CollectionFilter, string>>(() => {
-    if (effectiveMediaFilter === 'games') {
+    if (isOnlyGames) {
       return {
         all: t('statusFilter.all'),
         watching: t('statusFilter.playing'),
@@ -322,7 +375,7 @@ function ProfileCollection() {
         dropped: t('statusFilter.dropped'),
       };
     }
-    if (effectiveMediaFilter === 'all' && gamesEnabled) {
+    if (includesGames) {
       return {
         all: t('statusFilter.all'),
         watching: t('statusFilter.inProgress'),
@@ -340,10 +393,9 @@ function ProfileCollection() {
       on_hold: t('statusFilter.onHold'),
       dropped: t('statusFilter.dropped'),
     };
-  }, [effectiveMediaFilter, gamesEnabled, t]);
+  }, [isOnlyGames, includesGames, t]);
 
-  const filterChips: Array<[CollectionFilter, string, number]> = [
-    ['all', statusLabels.all, statusCounts.all],
+  const statusFilterChips: Array<[UnifiedStatusBucket, string, number]> = [
     ['watching', statusLabels.watching, statusCounts.watching],
     ['planned', statusLabels.planned, statusCounts.planned],
     ['completed', statusLabels.completed, statusCounts.completed],
@@ -351,19 +403,18 @@ function ProfileCollection() {
     ['dropped', statusLabels.dropped, statusCounts.dropped],
   ];
 
-  const mediaChips: Array<[MediaTypeFilter, string, number]> = [
-    ['all', t('mediaFilter.all'), mediaCounts.all],
+  const mediaChips: Array<[MediaTypeKey, string, number]> = [
     ['anime', t('mediaFilter.anime'), mediaCounts.anime],
     ...(releasesEnabled
-      ? ([['releases', t('mediaFilter.releases'), mediaCounts.releases]] as Array<[MediaTypeFilter, string, number]>)
+      ? ([['releases', t('mediaFilter.releases'), mediaCounts.releases]] as Array<[MediaTypeKey, string, number]>)
       : []),
-    ...(gamesEnabled || (authLoading && mediaFilter === 'games')
-      ? ([['games', t('mediaFilter.games'), mediaCounts.games]] as Array<[MediaTypeFilter, string, number]>)
+    ...(gamesEnabled || (authLoading && selectedMedia.includes('games'))
+      ? ([['games', t('mediaFilter.games'), mediaCounts.games]] as Array<[MediaTypeKey, string, number]>)
       : []),
   ];
 
   const renderKindPill = (item: UnifiedCollectionItem) => {
-    if (effectiveMediaFilter !== 'all') return null;
+    if (effectiveMedia.length === 1) return null;
     if (item.kind === 'anime') {
       return (
         <span className="inline-flex items-center gap-1 rounded-[var(--radius-label)] bg-accent/80 px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--iris)]">
@@ -421,7 +472,7 @@ function ProfileCollection() {
             <span className="rounded-[var(--radius-label)] bg-card px-2 py-0.5 text-xs font-bold text-muted-foreground">
               {visibleItems.length}
             </span>
-            {effectiveMediaFilter === 'games' && gamesEnabled ? (
+            {isOnlyGames && gamesEnabled ? (
               <Link
                 href="/games/library"
                 className="inline-flex items-center gap-1 text-xs font-bold text-[var(--iris)] hover:underline"
@@ -445,46 +496,108 @@ function ProfileCollection() {
           />
         </div>
 
-        {/* Фильтр по типу медиа */}
-        {mediaChips.length > 2 ? (
+        {/* Фильтр по типу медиа (поддерживается мультивыбор) */}
+        {mediaChips.length > 1 ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            {mediaChips.map(([key, label, count]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={effectiveMediaFilter === key}
-                onClick={() => setMediaFilter(key)}
-                className={cn(
-                  'min-h-10 rounded-[var(--radius-control)] border px-3 text-xs font-bold transition-colors sm:text-sm',
-                  effectiveMediaFilter === key
-                    ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {label} · {count}
-              </button>
-            ))}
+            <button
+              type="button"
+              aria-pressed={isAllMedia}
+              onClick={() => setSelectedMedia([])}
+              className={cn(
+                'min-h-10 rounded-[var(--radius-control)] border px-3 text-xs font-bold transition-colors sm:text-sm',
+                isAllMedia
+                  ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
+                  : 'border-border bg-card text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {t('mediaFilter.all')} · {mediaCounts.all}
+            </button>
+            {mediaChips.map(([key, label, count]) => {
+              const active = effectiveMedia.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedMedia((prev) => toggleMultiValue(prev, key))}
+                  className={cn(
+                    'min-h-10 rounded-[var(--radius-control)] border px-3 text-xs font-bold transition-colors sm:text-sm',
+                    active
+                      ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {label} · {count}
+                </button>
+              );
+            })}
           </div>
         ) : null}
 
-        {/* Единый фильтр по статусам */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {filterChips.map(([key, label, count]) => (
+        {/* Единый фильтр по статусам (мультивыбор) + жанры */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
-              key={key}
               type="button"
-              aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
+              aria-pressed={selectedStatuses.length === 0}
+              onClick={() => setSelectedStatuses([])}
               className={cn(
                 'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
-                filter === key
+                selectedStatuses.length === 0
                   ? 'bg-accent text-[var(--iris)]'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground',
               )}
             >
-              {label} · {count}
+              {statusLabels.all} · {statusCounts.all}
             </button>
-          ))}
+            {statusFilterChips.map(([key, label, count]) => {
+              const active = selectedStatuses.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedStatuses((prev) => toggleMultiValue(prev, key))}
+                  className={cn(
+                    'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+                    active
+                      ? 'bg-accent text-[var(--iris)]'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                  )}
+                >
+                  {label} · {count}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            {genreOptions.length > 0 ? (
+              <MultiSelectFilter
+                options={genreOptions}
+                selected={selectedGenres}
+                onChange={setSelectedGenres}
+                placeholder={isRu ? 'Все жанры' : 'All genres'}
+                label={isRu ? 'Жанры' : 'Genres'}
+                className="w-full sm:w-52"
+              />
+            ) : null}
+            {selectedMedia.length > 0 || selectedStatuses.length > 0 || selectedGenres.length > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="min-h-10 px-2.5 text-xs font-bold text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  setSelectedMedia([]);
+                  setSelectedStatuses([]);
+                  setSelectedGenres([]);
+                }}
+              >
+                {isRu ? 'Сбросить' : 'Reset'}
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {/* Точечные ошибки отдельных источников, если остальное загрузилось */}
@@ -529,7 +642,7 @@ function ProfileCollection() {
             variant="empty"
             title={isRu ? 'В этом разделе пока пусто' : 'Nothing here yet'}
             description={
-              effectiveMediaFilter === 'games'
+              isOnlyGames
                 ? isRu
                   ? 'Добавьте игры в каталоге или выберите другой статус.'
                   : 'Add games from the catalog or try another status filter.'
@@ -550,7 +663,7 @@ function ProfileCollection() {
                     subtitle={
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         {renderKindPill(entry)}
-                        {filter === 'all' ? renderStatusPill(entry.status, 'anime') : null}
+                        {showStatusPill ? renderStatusPill(entry.status, 'anime') : null}
                         <span>
                           {[
                             item.releaseYear ? String(item.releaseYear) : null,
@@ -598,7 +711,7 @@ function ProfileCollection() {
                     subtitle={
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         {renderKindPill(entry)}
-                        {filter === 'all' ? renderStatusPill(entry.status, 'game') : null}
+                        {showStatusPill ? renderStatusPill(entry.status, 'game') : null}
                         <span>
                           {[game.releaseYear ? String(game.releaseYear) : null, genre, platform]
                             .filter(Boolean)
@@ -641,7 +754,7 @@ function ProfileCollection() {
                     subtitle={
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         {renderKindPill(entry)}
-                        {filter === 'all' ? renderStatusPill(entry.status, 'release') : null}
+                        {showStatusPill ? renderStatusPill(entry.status, 'release') : null}
                         <span>{[year, genre].filter(Boolean).join(' · ')}</span>
                       </span>
                     }
@@ -780,7 +893,7 @@ function ProfileCollection() {
                       </>
                     }
                   >
-                    {filter === 'all' ? (
+                    {showStatusPill ? (
                       <div className="flex items-center justify-between gap-2">
                         {renderStatusPill(entry.status, 'game')}
                         {platform && game.hoursPlayed != null && game.hoursPlayed > 0 ? (
@@ -842,7 +955,7 @@ function ProfileCollection() {
                       ) : undefined
                     }
                   >
-                    {filter === 'all' ? (
+                    {showStatusPill ? (
                       <div>{renderStatusPill(entry.status, 'release')}</div>
                     ) : null}
                   </MediaCard>

@@ -19,7 +19,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { GameCard } from '@/components/games/game-card';
 import { GameDetailModal } from '@/components/games/game-detail-modal';
 import { GamesSubnav } from '@/components/games/games-subnav';
-import { StateBlock } from '@/components/shared';
+import { MultiSelectFilter, StateBlock } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -32,6 +32,7 @@ import {
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import { parseMultiParam, serializeMultiParam } from '@/lib/ui/url-query';
 import {
   GAME_GENRES_FILTER,
   GAME_PLATFORMS_FILTER,
@@ -44,8 +45,8 @@ import { useRouter } from '@/navigation';
 
 const DEFAULT_QUERY = {
   q: '',
-  platform: 'all',
-  genre: 'all',
+  platform: '',
+  genre: '',
   sort: 'trending',
 };
 
@@ -59,8 +60,12 @@ export function GamesCatalogView() {
 
   const [searchInput, setSearchInput] = useState(() => searchParams.get('q') ?? '');
   const [debouncedQuery, setDebouncedQuery] = useState(() => searchParams.get('q') ?? '');
-  const [platform, setPlatform] = useState(() => searchParams.get('platform') ?? 'all');
-  const [genre, setGenre] = useState(() => searchParams.get('genre') ?? 'all');
+  const [platforms, setPlatforms] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('platforms') ?? searchParams.get('platform'))
+  );
+  const [genres, setGenres] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('genres') ?? searchParams.get('genre'))
+  );
   const [sort, setSort] = useState<GameCatalogSort>(() => {
     const raw = searchParams.get('sort') as GameCatalogSort | null;
     return raw && ['trending', 'popular', 'rating', 'newest', 'upcoming'].includes(raw) ? raw : 'trending';
@@ -89,7 +94,12 @@ export function GamesCatalogView() {
   }, [searchInput]);
 
   useSyncUrlQuery(
-    { q: debouncedQuery, platform, genre, sort },
+    {
+      q: debouncedQuery,
+      platform: serializeMultiParam(platforms),
+      genre: serializeMultiParam(genres),
+      sort,
+    },
     DEFAULT_QUERY
   );
 
@@ -128,8 +138,8 @@ export function GamesCatalogView() {
       try {
         const qs = new URLSearchParams();
         if (debouncedQuery) qs.set('q', debouncedQuery);
-        if (platform !== 'all') qs.set('platform', platform);
-        if (genre !== 'all') qs.set('genre', genre);
+        if (platforms.length > 0) qs.set('platforms', serializeMultiParam(platforms));
+        if (genres.length > 0) qs.set('genres', serializeMultiParam(genres));
         qs.set('sort', sort);
         qs.set('page', String(targetPage));
         qs.set('pageSize', '24');
@@ -163,7 +173,7 @@ export function GamesCatalogView() {
         setLoadingMore(false);
       }
     },
-    [igdbEnabled, debouncedQuery, platform, genre, sort]
+    [igdbEnabled, debouncedQuery, platforms, genres, sort]
   );
 
   useEffect(() => {
@@ -176,7 +186,9 @@ export function GamesCatalogView() {
     void loadLibraryCount();
   }, [authLoading, igdbEnabled, fetchCatalog, loadLibraryCount]);
 
-  const isFiltered = Boolean(debouncedQuery || platform !== 'all' || genre !== 'all' || sort !== 'trending');
+  const isFiltered = Boolean(
+    debouncedQuery || platforms.length > 0 || genres.length > 0 || sort !== 'trending'
+  );
 
   const spotlightGames = useMemo(() => {
     if (isFiltered) return [];
@@ -409,33 +421,29 @@ export function GamesCatalogView() {
               />
             </div>
 
-            <Select value={platform} onValueChange={setPlatform}>
-              <SelectTrigger className="min-h-10 bg-card lg:w-40">
-                <SelectValue placeholder={t('allPlatforms')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('allPlatforms')}</SelectItem>
-                {GAME_PLATFORMS_FILTER.map((p) => (
-                  <SelectItem key={p.id} value={String(p.id)}>
-                    {p.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <MultiSelectFilter
+              options={GAME_PLATFORMS_FILTER.map((p) => ({
+                value: String(p.id),
+                label: p.label,
+              }))}
+              selected={platforms}
+              onChange={setPlatforms}
+              placeholder={t('allPlatforms')}
+              label={t('allPlatforms')}
+              className="w-full lg:w-44"
+            />
 
-            <Select value={genre} onValueChange={setGenre}>
-              <SelectTrigger className="min-h-10 bg-card lg:w-40">
-                <SelectValue placeholder={t('allGenres')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('allGenres')}</SelectItem>
-                {GAME_GENRES_FILTER.map((g) => (
-                  <SelectItem key={g.id} value={String(g.id)}>
-                    {locale === 'en' ? g.labelEn : g.labelRu}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <MultiSelectFilter
+              options={GAME_GENRES_FILTER.map((g) => ({
+                value: String(g.id),
+                label: locale === 'en' ? g.labelEn : g.labelRu,
+              }))}
+              selected={genres}
+              onChange={setGenres}
+              placeholder={t('allGenres')}
+              label={t('allGenres')}
+              className="w-full lg:w-44"
+            />
 
             <Select value={sort} onValueChange={(v) => setSort(v as GameCatalogSort)}>
               <SelectTrigger className="min-h-10 bg-card lg:w-44">

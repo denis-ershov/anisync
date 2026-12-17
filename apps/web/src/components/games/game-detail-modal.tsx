@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import {
   ChevronRight,
@@ -11,16 +11,22 @@ import {
   HardDrive,
   Languages,
   Loader2,
+  Play,
   Plus,
   Save,
   Star,
   Trash2,
   Trophy,
   Users,
+  ZoomIn,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
-import { MediaDetailDialog } from '@/components/shared';
+import {
+  ImageLightboxModal,
+  MediaDetailDialog,
+  VideoPlayerModal,
+} from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -58,6 +64,10 @@ type GameDetailModalProps = {
 
 type DetailTab = 'overview' | 'gallery' | 'requirements' | 'similar';
 
+function toHighResIgdbImage(url: string): string {
+  return url.replace('/t_screenshot_big/', '/t_1080p/');
+}
+
 function formatGameDate(isoDate: string | null | undefined, locale: string): string {
   if (!isoDate) return '—';
   const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -89,7 +99,8 @@ export function GameDetailModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [activeVideoIndex, setActiveVideoIndex] = useState<number | null>(null);
 
   // Поля формы «Моя библиотека»
   const [favorite, setFavorite] = useState(false);
@@ -105,6 +116,8 @@ export function GameDetailModal({
   useEffect(() => {
     if (!open || !igdbId) {
       setGame(null);
+      setLightboxIndex(null);
+      setActiveVideoIndex(null);
       setConfirmDelete(false);
       return;
     }
@@ -114,7 +127,8 @@ export function GameDetailModal({
     setLoading(true);
     setError(null);
     setActiveTab('overview');
-    setLightboxUrl(null);
+    setLightboxIndex(null);
+    setActiveVideoIndex(null);
     setConfirmDelete(false);
 
     fetch(`/api/games/${igdbId}?locale=${locale === 'en' ? 'en' : 'ru'}`, { cache: 'no-store' })
@@ -254,6 +268,16 @@ export function GameDetailModal({
 
   const mediaCount = (game?.screenshots.length ?? 0) + (game?.videos.length ?? 0);
 
+  const lightboxImages = useMemo(
+    () =>
+      (game?.screenshots ?? []).map((url, idx) => ({
+        thumbSrc: url,
+        fullSrc: toHighResIgdbImage(url),
+        alt: `${game?.title ?? ''} ${idx + 1}`,
+      })),
+    [game?.screenshots, game?.title],
+  );
+
   const leftColumn = loading ? (
     <div className="flex min-h-[260px] items-center justify-center">
       <Loader2 className="h-7 w-7 animate-spin text-[var(--iris)]" />
@@ -372,21 +396,29 @@ export function GameDetailModal({
                   <button
                     key={url}
                     type="button"
-                    onClick={() => setLightboxUrl(url)}
-                    className="relative aspect-video overflow-hidden rounded-[var(--radius-control)] border border-border bg-muted"
+                    onClick={() => setLightboxIndex(index)}
+                    aria-label={`${game.title} — ${locale === 'ru' ? 'увеличить скриншот' : 'enlarge screenshot'} ${index + 1}`}
+                    className="group relative aspect-video overflow-hidden rounded-[var(--radius-control)] border border-border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iris)]"
                   >
                     <Image
                       src={url}
                       alt={`${game.title} screenshot ${index + 1}`}
                       fill
                       sizes="220px"
-                      className="object-cover transition-transform hover:scale-105"
+                      className="object-cover transition-transform duration-200 group-hover:scale-105"
                     />
                     {index === 2 && game.screenshots.length > 3 ? (
-                      <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-sm font-extrabold text-white">
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-sm font-extrabold text-white transition-colors group-hover:bg-black/45">
                         +{game.screenshots.length - 3}
                       </span>
-                    ) : null}
+                    ) : (
+                      <span
+                        aria-hidden
+                        className="pointer-events-none absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100"
+                      >
+                        <ZoomIn className="h-3.5 w-3.5" />
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -629,25 +661,29 @@ export function GameDetailModal({
 
       {activeTab === 'gallery' ? (
         <div className="space-y-4">
-          {lightboxUrl ? (
-            <div className="relative aspect-video w-full overflow-hidden rounded-[var(--radius-panel)] border border-border bg-black">
-              <Image src={lightboxUrl} alt={game.title} fill sizes="700px" className="object-contain" />
-            </div>
-          ) : null}
-
           {game.screenshots.length > 0 ? (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {game.screenshots.map((url, idx) => (
                 <button
                   key={url}
                   type="button"
-                  onClick={() => setLightboxUrl(url)}
-                  className={cn(
-                    'relative aspect-video overflow-hidden rounded-[var(--radius-control)] border bg-muted',
-                    lightboxUrl === url ? 'border-[var(--iris)] ring-2 ring-[var(--iris)]/40' : 'border-border'
-                  )}
+                  onClick={() => setLightboxIndex(idx)}
+                  aria-label={`${game.title} — ${locale === 'ru' ? 'увеличить скриншот' : 'enlarge screenshot'} ${idx + 1}`}
+                  className="group relative aspect-video overflow-hidden rounded-[var(--radius-control)] border border-border bg-muted transition-colors hover:border-[var(--iris)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iris)]"
                 >
-                  <Image src={url} alt={`${game.title} ${idx + 1}`} fill sizes="240px" className="object-cover" />
+                  <Image
+                    src={url}
+                    alt={`${game.title} ${idx + 1}`}
+                    fill
+                    sizes="240px"
+                    className="object-cover transition-transform duration-200 group-hover:scale-105"
+                  />
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" />
+                  </span>
                 </button>
               ))}
             </div>
@@ -657,26 +693,31 @@ export function GameDetailModal({
             <div className="space-y-2.5">
               <h4 className="text-sm font-extrabold">{td('trailers')}</h4>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {game.videos.map((v) => (
-                  <a
+                {game.videos.map((v, idx) => (
+                  <button
                     key={v.videoId}
-                    href={`https://www.youtube.com/watch?v=${v.videoId}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group relative flex aspect-video items-end overflow-hidden rounded-[var(--radius-control)] border border-border bg-black p-3"
+                    type="button"
+                    onClick={() => setActiveVideoIndex(idx)}
+                    aria-label={`${locale === 'ru' ? 'Смотреть видео' : 'Play video'}: ${v.name}`}
+                    className="group relative flex aspect-video items-end overflow-hidden rounded-[var(--radius-control)] border border-border bg-black p-3 text-left transition-colors hover:border-[var(--iris)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--iris)]"
                   >
                     <Image
                       src={`https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`}
                       alt={v.name}
                       fill
                       sizes="320px"
-                      className="object-cover opacity-80 transition-transform group-hover:scale-105"
+                      className="object-cover opacity-80 transition-transform duration-200 group-hover:scale-105"
                     />
-                    <span className="relative z-10 inline-flex items-center gap-1.5 rounded bg-black/75 px-2 py-1 text-xs font-bold text-white">
-                      {v.name}
-                      <ExternalLink className="h-3 w-3" />
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute left-1/2 top-1/2 z-10 inline-flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/70 text-white shadow-lg backdrop-blur-sm transition-all duration-200 group-hover:scale-110 group-hover:border-[var(--iris)] group-hover:bg-[var(--iris)] group-hover:text-[var(--iris-ink)]"
+                    >
+                      <Play className="ml-0.5 h-5 w-5 fill-current" />
                     </span>
-                  </a>
+                    <span className="relative z-10 inline-flex max-w-full items-center gap-1.5 truncate rounded bg-black/75 px-2 py-1 text-xs font-bold text-white backdrop-blur-sm">
+                      <span className="truncate">{v.name}</span>
+                    </span>
+                  </button>
                 ))}
               </div>
             </div>
@@ -957,17 +998,36 @@ export function GameDetailModal({
   ) : null;
 
   return (
-    <MediaDetailDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={game?.title || ''}
-      posterUrl={game?.coverUrl}
-      backdropUrl={game?.backdropUrl}
-      rating={game?.igdbRating != null ? `${game.igdbRating} IGDB` : null}
-      badges={badges}
-      tags={tags}
-      leftColumn={leftColumn}
-      rightColumn={rightColumn}
-    />
+    <>
+      <MediaDetailDialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && (lightboxIndex !== null || activeVideoIndex !== null)) return;
+          onOpenChange(nextOpen);
+        }}
+        title={game?.title || ''}
+        posterUrl={game?.coverUrl}
+        backdropUrl={game?.backdropUrl}
+        rating={game?.igdbRating != null ? `${game.igdbRating} IGDB` : null}
+        badges={badges}
+        tags={tags}
+        leftColumn={leftColumn}
+        rightColumn={rightColumn}
+      />
+
+      <ImageLightboxModal
+        images={lightboxImages}
+        index={lightboxIndex}
+        onIndexChange={setLightboxIndex}
+        title={game?.title}
+      />
+
+      <VideoPlayerModal
+        videos={game?.videos ?? []}
+        activeIndex={activeVideoIndex}
+        onActiveIndexChange={setActiveVideoIndex}
+        title={game?.title}
+      />
+    </>
   );
 }

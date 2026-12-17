@@ -31,8 +31,20 @@ interface CatalogSnapshot {
   updatedAt: number;
 }
 
+function normalizePoolGenreIds(options: Pick<CatalogOptions, 'genreId' | 'genreIds'>): number[] {
+  const merged = [
+    ...(options.genreIds ?? []),
+    ...(options.genreId ? [options.genreId] : []),
+  ];
+  return Array.from(
+    new Set(merged.filter((v) => Number.isFinite(v) && v > 0).map((v) => Math.floor(v))),
+  ).sort((a, b) => a - b);
+}
+
 function poolCacheKey(lang: string, options: CatalogOptions, from: string, toExclusive: string): string {
-  return `releases:catalog:pool:v6:${lang}:${options.type ?? 'all'}:${options.sort ?? 'popularity'}:${options.genreId || 0}:${from}:${toExclusive}`;
+  const gIds = normalizePoolGenreIds(options);
+  const genreKey = gIds.length > 0 ? gIds.join(',') : '0';
+  return `releases:catalog:pool:v6:${lang}:${options.type ?? 'all'}:${options.sort ?? 'popularity'}:${genreKey}:${from}:${toExclusive}`;
 }
 
 function dateOnly(date: Date): string {
@@ -403,12 +415,17 @@ async function fetchMergedPool(
   lang: string,
   type: 'all' | 'movie' | 'show',
   sort: NonNullable<CatalogOptions['sort']>,
-  genreId: number | null,
+  genreIds: number[],
   from: string,
   toExclusive: string,
   days: number,
 ): Promise<NormalizedItem[]> {
-  const key = poolCacheKey(lang, { type, sort, genreId: genreId ?? undefined }, from, toExclusive);
+  const key = poolCacheKey(
+    lang,
+    { type, sort, genreId: genreIds[0], genreIds },
+    from,
+    toExclusive,
+  );
   const cached = await cacheRead<CatalogSnapshot>(key);
   if (cached && Date.now() - cached.updatedAt < MERGED_CACHE_TTL_MS) {
     return cached.items;
@@ -427,7 +444,8 @@ async function fetchMergedPool(
       pageSize: tmdbPoolSize,
       type,
       sort,
-      genreId: genreId ?? undefined,
+      genreId: genreIds[0],
+      genreIds: genreIds.length > 0 ? genreIds : undefined,
       from,
       toExclusive,
     }, 120_000);
@@ -458,7 +476,7 @@ async function fetchMergedPool(
       const existing = map.get(key);
       if (existing) {
         map.set(key, enrichTmdbFromExternal(existing, item));
-      } else if (item.posterPath && !genreId) {
+      } else if (item.posterPath && genreIds.length === 0) {
         map.set(key, item);
       }
     }
@@ -522,8 +540,8 @@ export class ReleaseCatalogAggregator {
   /** Полный сбор вызывается воркером или после отправки HTTP-ответа. */
   static async refreshUpcoming(lang = 'en', options: CatalogOptions = {}): Promise<void> {
     const { from, toExclusive, days } = resolveCatalogWindow();
-    const genreId = options.genreId && options.genreId > 0 ? Math.floor(options.genreId) : null;
-    await fetchMergedPool(lang, options.type ?? 'all', options.sort ?? 'popularity', genreId,
+    const genreIds = normalizePoolGenreIds(options);
+    await fetchMergedPool(lang, options.type ?? 'all', options.sort ?? 'popularity', genreIds,
       from, toExclusive, days);
   }
 
@@ -532,15 +550,24 @@ export class ReleaseCatalogAggregator {
     const pageSize = options.pageSize && options.pageSize > 0 ? Math.min(Math.floor(options.pageSize), 100) : 25;
     const type = options.type ?? 'all';
     const sort = options.sort ?? 'popularity';
-    const genreId = options.genreId && options.genreId > 0 ? Math.floor(options.genreId) : null;
+    const genreIds = normalizePoolGenreIds(options);
 
     const { from, toExclusive } = resolveCatalogWindow();
 
     const cached = await cacheRead<CatalogSnapshot>(poolCacheKey(lang,
-      { type, sort, genreId: genreId ?? undefined }, from, toExclusive));
+      { type, sort, genreId: genreIds[0], genreIds }, from, toExclusive));
     if (!cached) {
       // Первый посетитель запрашивает свою страницу, без полного сбора и внешних календарей.
-      return getUpcoming(lang, { page, pageSize, type, sort, genreId: genreId ?? undefined, from, toExclusive });
+      return getUpcoming(lang, {
+        page,
+        pageSize,
+        type,
+        sort,
+        genreId: genreIds[0],
+        genreIds: genreIds.length > 0 ? genreIds : undefined,
+        from,
+        toExclusive,
+      });
     }
     const merged = cached.items;
 

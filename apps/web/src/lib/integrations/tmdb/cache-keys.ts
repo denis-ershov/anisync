@@ -3,12 +3,19 @@ import type { CatalogOptions, CatalogSort, CatalogTypeFilter } from '@/lib/integ
 export function buildUpcomingCacheKey(
   lang: string,
   options: Required<Pick<CatalogOptions, 'page' | 'pageSize' | 'type' | 'sort'>> & {
-    genreId: number | null;
+    genreId?: number | null;
+    genreIds?: number[];
     from?: string;
     toExclusive?: string;
   },
 ) {
-  const genre = options.genreId ?? 0;
+  const normalizedIds =
+    options.genreIds && options.genreIds.length > 0
+      ? Array.from(new Set(options.genreIds.filter((id) => Number.isFinite(id) && id > 0))).sort(
+          (a, b) => a - b,
+        )
+      : [];
+  const genre = normalizedIds.length > 0 ? normalizedIds.join(',') : (options.genreId ?? 0);
   const window = options.from && options.toExclusive ? `${options.from}:${options.toExclusive}` : 'default';
   return `tmdb:upcoming:v3:${lang}:${options.type}:${options.sort}:${genre}:${options.page}:${options.pageSize}:${window}`;
 }

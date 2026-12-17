@@ -3,6 +3,13 @@ export { MediaArtwork } from './media-artwork';
 export { MediaCard, MediaRow, type MediaCardMode } from './media-card';
 export { MediaDetailDialog } from './media-detail-dialog';
 export {
+  ImageLightboxModal,
+  VideoPlayerModal,
+  type LightboxImageItem,
+  type LightboxVideoItem,
+} from './media-lightbox';
+export { MultiSelectFilter, type MultiSelectOption } from './multi-select-filter';
+export {
   PageHeading,
   SourceChip,
   StateBlock,

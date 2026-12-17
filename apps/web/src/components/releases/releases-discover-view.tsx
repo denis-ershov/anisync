@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ReleaseContentCard } from '@/components/releases/release-content-card';
 import { useReleasesModule } from '@/components/releases/releases-module-context';
 import {
+  MultiSelectFilter,
   PageHeading,
   StateBlock,
   ViewModeSwitch,
@@ -46,8 +47,10 @@ import {
 import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
 import {
   parseEnumParam,
+  parseMultiParam,
   parsePageSizeParam,
   parsePositiveIntParam,
+  serializeMultiParam,
 } from '@/lib/ui/url-query';
 import { cn } from '@/lib/utils';
 
@@ -57,26 +60,31 @@ type CatalogSort = 'popularity' | 'releaseDate' | 'rating' | 'title';
 function CatalogFilters({
   type,
   sort,
-  genreId,
+  genreIds,
   genres,
   onTypeChange,
   onSortChange,
-  onGenreChange,
+  onGenresChange,
   layout,
 }: {
   type: CatalogType;
   sort: CatalogSort;
-  genreId: string;
+  genreIds: string[];
   genres: Array<{ id: number; name: string }>;
   onTypeChange: (value: CatalogType) => void;
   onSortChange: (value: CatalogSort) => void;
-  onGenreChange: (value: string) => void;
+  onGenresChange: (value: string[]) => void;
   layout: 'inline' | 'stacked';
 }) {
   const t = useTranslations('Releases');
   const selectClass = layout === 'inline' ? 'w-full md:w-36' : 'w-full';
   const sortClass = layout === 'inline' ? 'w-full md:w-40' : 'w-full';
-  const genreClass = layout === 'inline' ? 'w-full md:w-44' : 'w-full';
+  const genreClass = layout === 'inline' ? 'w-full md:w-52' : 'w-full';
+
+  const genreOptions = useMemo(
+    () => genres.map((genre) => ({ value: String(genre.id), label: genre.name })),
+    [genres],
+  );
 
   return (
     <>
@@ -101,19 +109,14 @@ function CatalogFilters({
           <SelectItem value="rating">{t('filters.sortRating')}</SelectItem>
         </SelectContent>
       </Select>
-      <Select value={genreId} onValueChange={onGenreChange}>
-        <SelectTrigger className={genreClass}>
-          <SelectValue placeholder={t('filters.genre')} />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{t('filters.allGenres')}</SelectItem>
-          {genres.map((genre) => (
-            <SelectItem key={genre.id} value={String(genre.id)}>
-              {genre.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <MultiSelectFilter
+        options={genreOptions}
+        selected={genreIds}
+        onChange={onGenresChange}
+        placeholder={t('filters.allGenres')}
+        label={t('filters.genre')}
+        className={genreClass}
+      />
     </>
   );
 }
@@ -148,7 +151,8 @@ export function ReleasesDiscoverView() {
       'popularity',
     ),
   );
-  const [genreId, setGenreId] = useState<string>(() => params.get('genre') || 'all');
+  const [genreIds, setGenreIds] = useState<string[]>(() => parseMultiParam(params.get('genre')));
+  const serializedGenreIds = serializeMultiParam(genreIds);
   const [page, setPage] = useState(() => parsePositiveIntParam(params.get('page'), 1));
   const [pageSize, setPageSize] = useState<CatalogPageSize>(() =>
     parsePageSizeParam(params.get('size'), DEFAULT_CATALOG_PAGE_SIZE),
@@ -180,14 +184,14 @@ export function ReleasesDiscoverView() {
       return;
     }
     setPage(1);
-  }, [type, sort, genreId, pageSize, lang]);
+  }, [type, sort, serializedGenreIds, pageSize, lang]);
 
   useSyncUrlQuery(
     {
       q: debouncedQuery,
       type,
       sort,
-      genre: genreId,
+      genre: serializedGenreIds,
       page,
       size: pageSize,
       view: viewMode,
@@ -196,23 +200,27 @@ export function ReleasesDiscoverView() {
       q: '',
       type: 'all',
       sort: 'popularity',
-      genre: 'all',
+      genre: '',
       page: 1,
       size: DEFAULT_CATALOG_PAGE_SIZE,
       view: 'frames',
     },
   );
 
-  const catalogParams = useMemo(
-    () => ({
+  const catalogParams = useMemo(() => {
+    const parsedGenreIds = genreIds
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id) && id > 0);
+    return {
       page,
       pageSize,
       type,
       sort,
-      genreId: genreId === 'all' ? null : Number(genreId),
-    }),
-    [genreId, page, pageSize, sort, type]
-  );
+      genreIds: parsedGenreIds,
+    };
+  }, [genreIds, page, pageSize, sort, type]);
+
+  const activeFilterCount = (type !== 'all' ? 1 : 0) + genreIds.length;
 
   const isSearchMode = debouncedQuery.length > 0;
 
@@ -383,8 +391,13 @@ export function ReleasesDiscoverView() {
               <div className="md:hidden">
                 <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
                   <SheetTrigger asChild>
-                    <Button type="button" variant="outline" className="min-h-11 shrink-0" aria-label={t('filters.open')}>
+                    <Button type="button" variant="outline" className="relative min-h-11 shrink-0 gap-1.5" aria-label={t('filters.open')}>
                       <SlidersHorizontal className="h-4 w-4" />
+                      {activeFilterCount > 0 ? (
+                        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--iris)] px-1 text-[11px] font-extrabold text-[var(--iris-ink)]">
+                          {activeFilterCount}
+                        </span>
+                      ) : null}
                     </Button>
                   </SheetTrigger>
                   <SheetContent side="bottom" className="rounded-t-2xl pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
@@ -397,15 +410,30 @@ export function ReleasesDiscoverView() {
                         layout="stacked"
                         type={type}
                         sort={sort}
-                        genreId={genreId}
+                        genreIds={genreIds}
                         genres={genres}
                         onTypeChange={setType}
                         onSortChange={setSort}
-                        onGenreChange={setGenreId}
+                        onGenresChange={setGenreIds}
                       />
-                      <Button type="button" className="min-h-11 w-full" onClick={() => setFiltersOpen(false)}>
-                        {t('filters.apply')}
-                      </Button>
+                      <div className="flex gap-2">
+                        {activeFilterCount > 0 ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="min-h-11 flex-1"
+                            onClick={() => {
+                              setType('all');
+                              setGenreIds([]);
+                            }}
+                          >
+                            {locale === 'ru' ? 'Сбросить' : 'Reset'}
+                          </Button>
+                        ) : null}
+                        <Button type="button" className="min-h-11 flex-1" onClick={() => setFiltersOpen(false)}>
+                          {t('filters.apply')}
+                        </Button>
+                      </div>
                     </div>
                   </SheetContent>
                 </Sheet>
@@ -415,11 +443,11 @@ export function ReleasesDiscoverView() {
                   layout="inline"
                   type={type}
                   sort={sort}
-                  genreId={genreId}
+                  genreIds={genreIds}
                   genres={genres}
                   onTypeChange={setType}
                   onSortChange={setSort}
-                  onGenreChange={setGenreId}
+                  onGenresChange={setGenreIds}
                 />
               </div>
             </>

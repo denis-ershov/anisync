@@ -6,6 +6,7 @@ import { isFeatureEnabled } from '@/lib/feature-flags.server';
 import { IgdbApiError } from '@/lib/integrations/igdb/client';
 import { createLogger } from '@/lib/observability/logger';
 import { GameService } from '@/lib/services/game-service';
+import { parseMultiParam } from '@/lib/ui/url-query';
 
 const log = createLogger('api:games:library');
 const ALLOWED_STATUSES = new Set<string>(gameLibraryStatuses);
@@ -36,13 +37,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ items });
     }
 
-    const statusParam = searchParams.get('status') || 'all';
-    const status: GameLibraryStatus | 'all' = ALLOWED_STATUSES.has(statusParam)
-      ? (statusParam as GameLibraryStatus)
-      : 'all';
+    const rawStatuses = parseMultiParam(searchParams.get('status'));
+    const favoritesFromStatus = rawStatuses.includes('favorites');
+    const favorites = favoritesFromStatus || searchParams.get('favorites') === '1';
+    const statuses = rawStatuses.filter((s): s is GameLibraryStatus => ALLOWED_STATUSES.has(s));
+
     const q = searchParams.get('q')?.trim() || undefined;
-    const platform = searchParams.get('platform') || undefined;
-    const genre = searchParams.get('genre') || undefined;
+    const platforms = parseMultiParam(
+      searchParams.get('platforms') ?? searchParams.get('platform')
+    );
+    const genres = parseMultiParam(searchParams.get('genres') ?? searchParams.get('genre'));
     const sortParam = searchParams.get('sort') || 'updated';
     const sort = (ALLOWED_SORTS.has(sortParam) ? sortParam : 'updated') as
       | 'updated'
@@ -57,11 +61,11 @@ export async function GET(request: NextRequest) {
       : 24;
 
     const result = await GameService.listLibrary(userId, {
-      status,
-      favorites: statusParam === 'favorites',
+      statuses,
+      favorites,
       q,
-      platform,
-      genre,
+      platforms,
+      genres,
       sort,
       page,
       pageSize,

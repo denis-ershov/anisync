@@ -39,6 +39,62 @@ export function parseBoolParam(raw: string | null | undefined, fallback = false)
   return fallback;
 }
 
+/**
+ * Разбирает CSV-параметр вида `a,b,c` в массив уникальных значений.
+ * Игнорирует пустые строки и значение `all`.
+ */
+export function parseMultiParam<T extends string = string>(
+  raw: string | null | undefined,
+  allowed?: readonly T[],
+): T[] {
+  if (!raw) return [];
+  const allowedSet = allowed ? new Set<string>(allowed) : null;
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed === 'all') continue;
+    if (allowedSet && !allowedSet.has(trimmed)) continue;
+    if (seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed as T);
+  }
+  return out;
+}
+
+/**
+ * Разбирает CSV-параметр целых положительных ID вида `6,167,169`.
+ */
+export function parseMultiIntParam(raw: string | null | undefined): number[] {
+  if (!raw) return [];
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (!/^\d+$/.test(trimmed)) continue;
+    const num = Number.parseInt(trimmed, 10);
+    if (!Number.isSafeInteger(num) || num <= 0 || seen.has(num)) continue;
+    seen.add(num);
+    out.push(num);
+  }
+  return out;
+}
+
+/**
+ * Сериализует массив выбранных значений в стабильный CSV для URL (или '' если пусто).
+ */
+export function serializeMultiParam(values: readonly (string | number)[]): string {
+  if (!values.length) return '';
+  return Array.from(new Set(values.map((v) => String(v).trim()).filter(Boolean))).join(',');
+}
+
+/**
+ * Переключает элемент в мульти-фильтре: добавляет, если его нет, или удаляет, если он уже выбран.
+ */
+export function toggleMultiValue<T>(current: readonly T[], value: T): T[] {
+  return current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
+}
+
 export type QueryParamValue = string | number | boolean | null | undefined;
 
 /**

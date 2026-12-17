@@ -6,6 +6,7 @@ import { Loader2, Plus, RefreshCw, Search, SlidersHorizontal } from 'lucide-reac
 import { useLocale, useTranslations } from 'next-intl';
 
 import {
+  MultiSelectFilter,
   PageHeading,
   StateBlock,
   ViewModeSwitch,
@@ -28,6 +29,7 @@ import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { useRefreshAllTorrentWatchlist, useTorrentWatchlist } from '@/lib/torrents/hooks';
+import { formatPreferredAudio } from '@/lib/torrents/audio-label';
 import { torrentMetadataRefreshFields } from '@/lib/types';
 import {
   DEFAULT_CATALOG_PAGE_SIZE,
@@ -36,8 +38,10 @@ import {
 import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
 import {
   parseEnumParam,
+  parseMultiParam,
   parsePageSizeParam,
   parsePositiveIntParam,
+  serializeMultiParam,
 } from '@/lib/ui/url-query';
 import { cn } from '@/lib/utils';
 
@@ -55,6 +59,18 @@ export function TorrentsWatchlistView() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused'>(() =>
     parseEnumParam(searchParams.get('status'), ['all', 'active', 'paused'] as const, 'all'),
   );
+  const [selectedTypes, setSelectedTypes] = useState<Array<'movie' | 'show'>>(() =>
+    parseMultiParam(searchParams.get('type'), ['movie', 'show'] as const),
+  );
+  const [selectedQualities, setSelectedQualities] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('quality')),
+  );
+  const [selectedAudios, setSelectedAudios] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('audio')),
+  );
+  const [selectedGenres, setSelectedGenres] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('genre')),
+  );
   const [viewMode, setViewMode] = useState<CatalogViewMode>(() =>
     parseEnumParam(searchParams.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
   );
@@ -62,6 +78,11 @@ export function TorrentsWatchlistView() {
   const [addOpen, setAddOpen] = useState(false);
   const [fieldsOpen, setFieldsOpen] = useState(false);
   const didMountRef = useRef(false);
+
+  const serializedTypes = serializeMultiParam(selectedTypes);
+  const serializedQualities = serializeMultiParam(selectedQualities);
+  const serializedAudios = serializeMultiParam(selectedAudios);
+  const serializedGenres = serializeMultiParam(selectedGenres);
 
   const { data: items = [], isLoading, error, refetch } = useTorrentWatchlist();
   const refreshAllMutation = useRefreshAllTorrentWatchlist();
@@ -81,11 +102,105 @@ export function TorrentsWatchlistView() {
     return { all: items.length, active, paused };
   }, [items]);
 
+  const filterOptions = useMemo(() => {
+    const typeCounts = new Map<'movie' | 'show', number>();
+    const qualityCounts = new Map<string, number>();
+    const audioCounts = new Map<string, number>();
+    const genreCounts = new Map<string, number>();
+
+    for (const item of items) {
+      const kind: 'movie' | 'show' = item.type === 'movie' ? 'movie' : 'show';
+      typeCounts.set(kind, (typeCounts.get(kind) ?? 0) + 1);
+
+      const qVal = (item.preferredQuality || '1080p').trim();
+      qualityCounts.set(qVal, (qualityCounts.get(qVal) ?? 0) + 1);
+
+      const aVal = (item.preferredAudio || 'any').trim().toLowerCase();
+      audioCounts.set(aVal, (audioCounts.get(aVal) ?? 0) + 1);
+
+      if (item.genre) {
+        const seen = new Set<string>();
+        for (const part of item.genre.split(',')) {
+          const g = part.trim();
+          if (!g || seen.has(g)) continue;
+          seen.add(g);
+          genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+        }
+      }
+    }
+
+    const types = (['movie', 'show'] as const)
+      .filter((k) => (typeCounts.get(k) ?? 0) > 0)
+      .map((k) => ({
+        value: k,
+        label:
+          k === 'movie'
+            ? locale === 'ru'
+              ? 'Фильмы'
+              : 'Movies'
+            : locale === 'ru'
+              ? 'Сериалы'
+              : 'TV Shows',
+        count: typeCounts.get(k) ?? 0,
+      }));
+
+    const qualities = Array.from(qualityCounts.entries())
+      .sort(([a], [b]) => a.localeCompare(b, locale))
+      .map(([value, count]) => ({ value, label: value, count }));
+
+    const audioLabel = (val: string) =>
+      formatPreferredAudio(val, locale) ||
+      (val === 'any' ? (locale === 'ru' ? 'Любая' : 'Any') : val);
+
+    const audios = Array.from(audioCounts.entries())
+      .sort(([a], [b]) => audioLabel(a).localeCompare(audioLabel(b), locale))
+      .map(([value, count]) => ({
+        value,
+        label: audioLabel(value),
+        count,
+      }));
+
+    const genres = Array.from(genreCounts.entries())
+      .sort(([a], [b]) => a.localeCompare(b, locale))
+      .map(([value, count]) => ({ value, label: value, count }));
+
+    return { types, qualities, audios, genres };
+  }, [items, locale]);
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const typeSet = new Set(selectedTypes);
+    const qualitySet = new Set(selectedQualities);
+    const audioSet = new Set(selectedAudios);
+    const genreSet = new Set(selectedGenres);
+
     return items.filter((item) => {
       if (statusFilter === 'active' && !item.enabled) return false;
       if (statusFilter === 'paused' && item.enabled) return false;
+
+      if (typeSet.size > 0) {
+        const kind: 'movie' | 'show' = item.type === 'movie' ? 'movie' : 'show';
+        if (!typeSet.has(kind)) return false;
+      }
+
+      if (qualitySet.size > 0) {
+        const qVal = (item.preferredQuality || '1080p').trim();
+        if (!qualitySet.has(qVal)) return false;
+      }
+
+      if (audioSet.size > 0) {
+        const aVal = (item.preferredAudio || 'any').trim().toLowerCase();
+        if (!audioSet.has(aVal)) return false;
+      }
+
+      if (genreSet.size > 0) {
+        const itemGenres = (item.genre || '')
+          .split(',')
+          .map((g) => g.trim())
+          .filter(Boolean);
+        if (!itemGenres.some((g) => genreSet.has(g))) return false;
+      }
+
       if (q) {
         const hay = [item.title, item.originalTitle, item.imdbId, item.genre]
           .filter(Boolean)
@@ -95,7 +210,15 @@ export function TorrentsWatchlistView() {
       }
       return true;
     });
-  }, [items, searchQuery, statusFilter]);
+  }, [
+    items,
+    searchQuery,
+    statusFilter,
+    selectedTypes,
+    selectedQualities,
+    selectedAudios,
+    selectedGenres,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const pageItems = useMemo(
@@ -109,7 +232,15 @@ export function TorrentsWatchlistView() {
       return;
     }
     setPage(1);
-  }, [pageSize, statusFilter, searchQuery]);
+  }, [
+    pageSize,
+    statusFilter,
+    serializedTypes,
+    serializedQualities,
+    serializedAudios,
+    serializedGenres,
+    searchQuery,
+  ]);
   useEffect(() => {
     if (!isLoading) {
       setPage((value) => Math.min(value, totalPages));
@@ -120,6 +251,10 @@ export function TorrentsWatchlistView() {
     {
       q: searchQuery.trim(),
       status: statusFilter,
+      type: serializedTypes,
+      quality: serializedQualities,
+      audio: serializedAudios,
+      genre: serializedGenres,
       page,
       size: pageSize,
       view: viewMode,
@@ -127,11 +262,21 @@ export function TorrentsWatchlistView() {
     {
       q: '',
       status: 'all',
+      type: '',
+      quality: '',
+      audio: '',
+      genre: '',
       page: 1,
       size: DEFAULT_CATALOG_PAGE_SIZE,
       view: 'frames',
     },
   );
+
+  const hasExtraFilters =
+    selectedTypes.length > 0 ||
+    selectedQualities.length > 0 ||
+    selectedAudios.length > 0 ||
+    selectedGenres.length > 0;
 
   const handlePageSizeChange = (nextSize: CatalogPageSize) => {
     setPageSize(nextSize);
@@ -227,30 +372,91 @@ export function TorrentsWatchlistView() {
         </Button>
       </div>
 
-      {/* Чипы фильтров статусов с счётчиками */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {(
-          [
-            ['all', locale === 'ru' ? 'Все' : 'All', counts.all],
-            ['active', locale === 'ru' ? 'Активные' : 'Active', counts.active],
-            ['paused', locale === 'ru' ? 'На паузе' : 'Paused', counts.paused],
-          ] as const
-        ).map(([key, label, count]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={statusFilter === key}
-            onClick={() => setStatusFilter(key)}
-            className={cn(
-              'min-h-10 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
-              statusFilter === key
-                ? 'bg-accent text-[var(--iris)]'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            )}
-          >
-            {label} · {count}
-          </button>
-        ))}
+      {/* Чипы фильтров статусов + гибкие мультифильтры */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ['all', locale === 'ru' ? 'Все' : 'All', counts.all],
+              ['active', locale === 'ru' ? 'Активные' : 'Active', counts.active],
+              ['paused', locale === 'ru' ? 'На паузе' : 'Paused', counts.paused],
+            ] as const
+          ).map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={statusFilter === key}
+              onClick={() => setStatusFilter(key)}
+              className={cn(
+                'min-h-10 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+                statusFilter === key
+                  ? 'bg-accent text-[var(--iris)]'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+              )}
+            >
+              {label} · {count}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          {filterOptions.types.length > 1 ? (
+            <MultiSelectFilter
+              options={filterOptions.types}
+              selected={selectedTypes}
+              onChange={(next) => setSelectedTypes(next as Array<'movie' | 'show'>)}
+              placeholder={locale === 'ru' ? 'Все типы' : 'All types'}
+              label={locale === 'ru' ? 'Тип' : 'Type'}
+              className="w-full sm:w-40"
+            />
+          ) : null}
+          {filterOptions.qualities.length > 1 ? (
+            <MultiSelectFilter
+              options={filterOptions.qualities}
+              selected={selectedQualities}
+              onChange={setSelectedQualities}
+              placeholder={locale === 'ru' ? 'Качество' : 'Quality'}
+              label={locale === 'ru' ? 'Качество' : 'Quality'}
+              className="w-full sm:w-40"
+            />
+          ) : null}
+          {filterOptions.audios.length > 1 ? (
+            <MultiSelectFilter
+              options={filterOptions.audios}
+              selected={selectedAudios}
+              onChange={setSelectedAudios}
+              placeholder={locale === 'ru' ? 'Озвучка' : 'Audio'}
+              label={locale === 'ru' ? 'Озвучка' : 'Audio'}
+              className="w-full sm:w-44"
+            />
+          ) : null}
+          {filterOptions.genres.length > 0 ? (
+            <MultiSelectFilter
+              options={filterOptions.genres}
+              selected={selectedGenres}
+              onChange={setSelectedGenres}
+              placeholder={locale === 'ru' ? 'Все жанры' : 'All genres'}
+              label={locale === 'ru' ? 'Жанры' : 'Genres'}
+              className="w-full sm:w-48"
+            />
+          ) : null}
+          {hasExtraFilters ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-10 px-2.5 text-xs font-bold text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                setSelectedTypes([]);
+                setSelectedQualities([]);
+                setSelectedAudios([]);
+                setSelectedGenres([]);
+              }}
+            >
+              {locale === 'ru' ? 'Сбросить' : 'Reset'}
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {isLoading ? (

@@ -115,3 +115,20 @@ test('applyLibraryFilters supports studio and rating filters', () => {
   assert.equal(result.length, 1);
   assert.equal(result[0]?.title, 'Your Name');
 });
+
+test('applyLibraryFilters supports multiple studios and RU/EN genre aliases', () => {
+  const localizedEntries: LibraryEntryView[] = [
+    { ...entries[0], genres: [{ id: '1', name: 'Экшен' }] },
+    { ...entries[1], genres: [{ id: '2', name: 'Романтика' }] },
+  ];
+
+  const byGenre = applyLibraryFilters(localizedEntries, {
+    genres: ['Action', 'Romance'],
+  });
+  assert.equal(byGenre.length, 2);
+
+  const byStudios = applyLibraryFilters(entries, {
+    studio: 'wit, comix',
+  });
+  assert.equal(byStudios.length, 2);
+});

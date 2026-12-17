@@ -487,21 +487,35 @@ export async function listIgdbGames(
   params: {
     q?: string;
     platform?: number | null;
+    platforms?: number[];
     genre?: number | null;
+    genres?: number[];
     sort?: GameCatalogSort;
     page?: number;
     pageSize?: number;
   }
 ): Promise<Array<Omit<GameCatalogCardDto, 'libraryEntry'>>> {
   const q = params.q ? escapeApicalypseString(params.q) : '';
-  const platform = params.platform && Number.isInteger(params.platform) ? params.platform : null;
-  const genre = params.genre && Number.isInteger(params.genre) ? params.genre : null;
+  const platformIds = Array.from(
+    new Set(
+      [...(params.platforms ?? []), ...(params.platform ? [params.platform] : [])].filter(
+        (id) => Number.isInteger(id) && id > 0
+      )
+    )
+  ).sort((a, b) => a - b);
+  const genreIds = Array.from(
+    new Set(
+      [...(params.genres ?? []), ...(params.genre ? [params.genre] : [])].filter(
+        (id) => Number.isInteger(id) && id > 0
+      )
+    )
+  ).sort((a, b) => a - b);
   const sort: GameCatalogSort = params.sort ?? 'trending';
   const page = Math.max(1, Math.min(20, params.page ?? 1));
   const pageSize = Math.max(6, Math.min(36, params.pageSize ?? 24));
   const offset = (page - 1) * pageSize;
 
-  const cacheId = `igdb:list:v3:${creds.cacheScope}:${q}:${platform ?? ''}:${genre ?? ''}:${sort}:${page}:${pageSize}`;
+  const cacheId = `igdb:list:v4:${creds.cacheScope}:${q}:${platformIds.join(',')}:${genreIds.join(',')}:${sort}:${page}:${pageSize}`;
 
   return deduplicateInFlight(cacheId, async () => {
     const cached = await cacheRead<Array<Omit<GameCatalogCardDto, 'libraryEntry'>>>(cacheId).catch(() => null);
@@ -513,8 +527,8 @@ export async function listIgdbGames(
       'fields id,slug,name,summary,cover.image_id,artworks.image_id,artworks.width,artworks.height,artworks.alpha_channel,artworks.animated,screenshots.image_id,genres.name,platforms.name,platforms.abbreviation,total_rating,total_rating_count,rating,rating_count,first_release_date;';
 
     const whereParts: string[] = ['version_parent = null', 'cover != null'];
-    if (platform) whereParts.push(`platforms = (${platform})`);
-    if (genre) whereParts.push(`genres = (${genre})`);
+    if (platformIds.length > 0) whereParts.push(`platforms = (${platformIds.join(',')})`);
+    if (genreIds.length > 0) whereParts.push(`genres = (${genreIds.join(',')})`);
 
     const nowSec = Math.floor(Date.now() / 1000);
     let sortClause = '';

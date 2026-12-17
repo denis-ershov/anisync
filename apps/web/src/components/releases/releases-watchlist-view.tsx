@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ReleaseContentCard } from '@/components/releases/release-content-card';
 import { useReleasesModule } from '@/components/releases/releases-module-context';
 import {
+  MultiSelectFilter,
   PageHeading,
   StateBlock,
   ViewModeSwitch,
@@ -36,12 +37,15 @@ import {
 import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
 import {
   parseEnumParam,
+  parseMultiParam,
   parsePageSizeParam,
   parsePositiveIntParam,
+  serializeMultiParam,
+  toggleMultiValue,
 } from '@/lib/ui/url-query';
 import { cn } from '@/lib/utils';
 
-type StatusFilter = 'all' | ReleaseWatchlistStatus;
+const ALLOWED_WATCHLIST_STATUSES = ['watching', 'plan', 'on_hold', 'dropped', 'watched'] as const;
 type TypeFilter = 'all' | 'movie' | 'show';
 type SortMode = 'title' | 'releaseDate' | 'popularity' | 'rating';
 
@@ -53,14 +57,14 @@ export function ReleasesWatchlistView() {
   const { openDetail } = useReleasesModule();
 
   const searchParams = useSearchParams();
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() =>
-    parseEnumParam(
-      searchParams.get('status'),
-      ['all', 'watching', 'plan', 'watched', 'dropped'] as const,
-      'all',
-    ),
+  const [selectedStatuses, setSelectedStatuses] = useState<ReleaseWatchlistStatus[]>(() =>
+    parseMultiParam(searchParams.get('status'), ALLOWED_WATCHLIST_STATUSES),
   );
-  const [genre, setGenre] = useState(() => searchParams.get('genre') || 'all');
+  const [selectedGenres, setSelectedGenres] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('genre')),
+  );
+  const serializedStatuses = serializeMultiParam(selectedStatuses);
+  const serializedGenres = serializeMultiParam(selectedGenres);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(() =>
     parseEnumParam(searchParams.get('type'), ['all', 'movie', 'show'] as const, 'all'),
   );
@@ -100,11 +104,30 @@ export function ReleasesWatchlistView() {
   const error = watchlistError ?? statsError;
   const errorMessage = error instanceof Error ? error.message : error ? t('errors.loadFailed') : null;
 
+  const genreOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of items) {
+      const raw = (isRu ? item.genreRu : item.genre) || item.genre || item.genreRu || '';
+      const seen = new Set<string>();
+      for (const part of raw.split(',')) {
+        const name = part.trim();
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort(([a], [b]) => a.localeCompare(b, locale))
+      .map(([value, count]) => ({ value, label: value, count }));
+  }, [items, isRu, locale]);
+
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const statusSet = new Set(selectedStatuses);
+    const genreSet = new Set(selectedGenres);
     return items
       .filter((item) => {
-        const statusOk = statusFilter === 'all' || item.status === statusFilter;
+        const statusOk = statusSet.size === 0 || statusSet.has(item.status);
         const typeOk = typeFilter === 'all' || item.type === typeFilter;
         const queryOk =
           !q ||
@@ -113,7 +136,12 @@ export function ReleasesWatchlistView() {
             .join(' ')
             .toLowerCase()
             .includes(q);
-        return (genre === 'all' || ((isRu ? item.genreRu : item.genre) || item.genre || item.genreRu || '').split(',').some(g => g.trim() === genre)) && statusOk && typeOk && queryOk;
+        const itemGenres = ((isRu ? item.genreRu : item.genre) || item.genre || item.genreRu || '')
+          .split(',')
+          .map((g) => g.trim())
+          .filter(Boolean);
+        const genreOk = genreSet.size === 0 || itemGenres.some((g) => genreSet.has(g));
+        return genreOk && statusOk && typeOk && queryOk;
       })
       .sort((a, b) => {
         if (sort === 'title') return ((isRu && a.titleRu) || a.title).localeCompare((isRu && b.titleRu) || b.title, locale);
@@ -126,7 +154,7 @@ export function ReleasesWatchlistView() {
         if (!dateB) return -1;
         return dateA.localeCompare(dateB);
       });
-  }, [items, locale, isRu, sort, statusFilter, genre, typeFilter, query]);
+  }, [items, locale, isRu, sort, selectedStatuses, selectedGenres, typeFilter, query]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const pageItems = filteredItems.slice((page - 1) * pageSize, page * pageSize);
@@ -137,7 +165,7 @@ export function ReleasesWatchlistView() {
       return;
     }
     setPage(1);
-  }, [statusFilter, genre, typeFilter, sort, pageSize, query]);
+  }, [serializedStatuses, serializedGenres, typeFilter, sort, pageSize, query]);
   useEffect(() => {
     if (!loading) {
       setPage((value) => Math.min(value, totalPages));
@@ -147,9 +175,9 @@ export function ReleasesWatchlistView() {
   useSyncUrlQuery(
     {
       q: query.trim(),
-      status: statusFilter,
+      status: serializedStatuses,
       type: typeFilter,
-      genre,
+      genre: serializedGenres,
       sort,
       page,
       size: pageSize,
@@ -157,9 +185,9 @@ export function ReleasesWatchlistView() {
     },
     {
       q: '',
-      status: 'all',
+      status: '',
       type: 'all',
-      genre: 'all',
+      genre: '',
       sort: 'releaseDate',
       page: 1,
       size: DEFAULT_CATALOG_PAGE_SIZE,
@@ -183,8 +211,7 @@ export function ReleasesWatchlistView() {
     setPage(1);
   };
 
-  const statusChips: Array<[StatusFilter, string, number]> = [
-    ['all', t('filters.allStatuses'), stats.total],
+  const statusChips: Array<[ReleaseWatchlistStatus, string, number]> = [
     ['watching', t('status.watching'), stats.watching],
     ['plan', t('status.plan'), stats.plan],
     ['on_hold', t('status.on_hold'), stats.on_hold ?? 0],
@@ -238,14 +265,14 @@ export function ReleasesWatchlistView() {
           </SelectContent>
         </Select>
 
-        <Select value={genre} onValueChange={setGenre}>
-          <SelectTrigger className="min-h-11 w-full md:w-40"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t('filters.allGenres')}</SelectItem>
-            {[...new Set(items.flatMap(item => ((isRu ? item.genreRu : item.genre) || item.genre || item.genreRu || '').split(',').map(g => g.trim()).filter(Boolean)))].sort().map(g =>
-              <SelectItem key={g} value={g}>{g}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <MultiSelectFilter
+          options={genreOptions}
+          selected={selectedGenres}
+          onChange={setSelectedGenres}
+          placeholder={t('filters.allGenres')}
+          label={t('filters.genre')}
+          className="w-full sm:w-52"
+        />
         <Select value={sort} onValueChange={(value) => setSort(value as SortMode)}>
           <SelectTrigger className="min-h-11 w-full bg-card sm:w-48">
             <SelectValue placeholder={t('filters.sort')} />
@@ -259,24 +286,40 @@ export function ReleasesWatchlistView() {
         </Select>
       </div>
 
-      {/* Чипы статусов со счётчиками */}
+      {/* Чипы статусов со счётчиками (поддерживается мультивыбор) */}
       <div className="flex flex-wrap items-center gap-1.5">
-        {statusChips.map(([key, label, count]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={statusFilter === key}
-            onClick={() => setStatusFilter(key)}
-            className={cn(
-              'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
-              statusFilter === key
-                ? 'bg-accent text-[var(--iris)]'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            )}
-          >
-            {label} · {count}
-          </button>
-        ))}
+        <button
+          type="button"
+          aria-pressed={selectedStatuses.length === 0}
+          onClick={() => setSelectedStatuses([])}
+          className={cn(
+            'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+            selectedStatuses.length === 0
+              ? 'bg-accent text-[var(--iris)]'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+          )}
+        >
+          {t('filters.allStatuses')} · {stats.total}
+        </button>
+        {statusChips.map(([key, label, count]) => {
+          const active = selectedStatuses.includes(key);
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setSelectedStatuses((prev) => toggleMultiValue(prev, key))}
+              className={cn(
+                'min-h-11 rounded-[var(--radius-control)] px-3.5 text-xs font-bold transition-colors sm:text-sm',
+                active
+                  ? 'bg-accent text-[var(--iris)]'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+              )}
+            >
+              {label} · {count}
+            </button>
+          );
+        })}
       </div>
 
       {loading ? (

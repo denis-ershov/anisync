@@ -505,10 +505,23 @@ export interface CatalogOptions {
   type?: CatalogTypeFilter;
   sort?: CatalogSort;
   genreId?: number;
+  genreIds?: number[];
   /** Inclusive YYYY-MM-DD; defaults to getCurrentCatalogWindow().from */
   from?: string;
   /** Exclusive YYYY-MM-DD; defaults to getCurrentCatalogWindow().toExclusive */
   toExclusive?: string;
+}
+
+function buildWithGenresParam(type: "movie" | "show", genreIds: number[]): string | null {
+  if (!genreIds.length) return null;
+  const mapped = Array.from(
+    new Set(
+      genreIds
+        .map((id) => mappedGenreIdForType(type, id))
+        .filter((id): id is number => id != null && id > 0),
+    ),
+  );
+  return mapped.length > 0 ? mapped.join("|") : null;
 }
 
 async function loadUpcomingShows(
@@ -518,7 +531,7 @@ async function loadUpcomingShows(
   toInclusive: string,
   toExclusive: string,
   sort: CatalogSort,
-  genreId: number | null,
+  genreIds: number[],
   startPage: number,
   minItems: number,
   signal: AbortSignal,
@@ -541,7 +554,9 @@ async function loadUpcomingShows(
       sort_by: sort === "releaseDate" ? "first_air_date.asc" : tmdbRankSort,
       include_adult: "false",
       include_null_first_air_dates: "false",
-      ...(genreId ? { with_genres: String(mappedGenreIdForType("show", genreId)) } : {}),
+      ...(buildWithGenresParam("show", genreIds)
+        ? { with_genres: buildWithGenresParam("show", genreIds)! }
+        : {}),
       without_genres: excludedGenresParam("show"),
       page: String(currentPage),
     }, signal);
@@ -598,7 +613,7 @@ async function loadUpcomingMovies(
   toInclusive: string,
   toExclusive: string,
   sort: CatalogSort,
-  genreId: number | null,
+  genreIds: number[],
   startPage: number,
   minItems: number,
   signal: AbortSignal,
@@ -621,7 +636,9 @@ async function loadUpcomingMovies(
       "release_date.lte": toInclusive,
       sort_by: sort === "releaseDate" ? "release_date.asc" : tmdbRankSort,
       include_adult: "false",
-      ...(genreId ? { with_genres: String(mappedGenreIdForType("movie", genreId)) } : {}),
+      ...(buildWithGenresParam("movie", genreIds)
+        ? { with_genres: buildWithGenresParam("movie", genreIds)! }
+        : {}),
       without_genres: excludedGenresParam("movie"),
       page: String(currentPage),
     }, signal);
@@ -1077,15 +1094,35 @@ export async function getShowScheduleEpisode(tmdbId: number, lang = "en") {
   return episode;
 }
 
+function normalizeCatalogGenreIds(options: Pick<CatalogOptions, 'genreId' | 'genreIds'>): number[] {
+  const merged = [
+    ...(options.genreIds ?? []),
+    ...(options.genreId ? [options.genreId] : []),
+  ];
+  return Array.from(
+    new Set(merged.filter((v) => Number.isFinite(v) && v > 0).map((v) => Math.floor(v))),
+  ).sort((a, b) => a - b);
+}
+
 // Digital release type = 4 in TMDB release_types enum
 async function loadUpcoming(lang: string, options: CatalogOptions, budgetMs: number): Promise<UpcomingCatalogResult> {
   const page = clampPage(options.page);
   const pageSize = clampPageSize(options.pageSize);
   const type = options.type ?? "all";
   const sort = options.sort ?? "popularity";
-  const genreId = clampGenreId(options.genreId);
+  const genreIds = normalizeCatalogGenreIds(options);
+  const genreId = genreIds[0] ?? clampGenreId(options.genreId);
   const { from, toInclusive, toExclusive } = resolveUpcomingWindow(options);
-  const cacheKey = buildUpcomingCacheKey(lang, { page, pageSize, type, sort, genreId, from, toExclusive });
+  const cacheKey = buildUpcomingCacheKey(lang, {
+    page,
+    pageSize,
+    type,
+    sort,
+    genreId,
+    genreIds,
+    from,
+    toExclusive,
+  });
   const cached = await cacheRead<UpcomingCatalogResult>(cacheKey);
   if (cached) {
     return cached;
@@ -1103,10 +1140,10 @@ async function loadUpcoming(lang: string, options: CatalogOptions, budgetMs: num
 
   const [movieResult, showResult] = await Promise.allSettled([
     fetchMovies
-      ? loadUpcomingMovies(tmdbLang, lang, from, toInclusive, toExclusive, sort, genreId, 1, minItemsForPage, signal)
+      ? loadUpcomingMovies(tmdbLang, lang, from, toInclusive, toExclusive, sort, genreIds, 1, minItemsForPage, signal)
       : Promise.resolve({ movies: [], totalResults: 0, partial: false }),
     fetchShows
-      ? loadUpcomingShows(tmdbLang, lang, from, toInclusive, toExclusive, sort, genreId, 1, minItemsForPage, signal)
+      ? loadUpcomingShows(tmdbLang, lang, from, toInclusive, toExclusive, sort, genreIds, 1, minItemsForPage, signal)
       : Promise.resolve({ shows: [], totalResults: 0, partial: false }),
   ]);
   const movieData = movieResult.status === 'fulfilled' ? movieResult.value : { movies: [], partial: true };

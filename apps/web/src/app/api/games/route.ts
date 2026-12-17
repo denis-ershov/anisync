@@ -6,6 +6,7 @@ import type { GameCatalogSort } from '@/lib/games/types';
 import { IgdbApiError } from '@/lib/integrations/igdb/client';
 import { createLogger } from '@/lib/observability/logger';
 import { GameService } from '@/lib/services/game-service';
+import { parseMultiIntParam } from '@/lib/ui/url-query';
 
 const log = createLogger('api:games');
 
@@ -23,14 +24,16 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const q = searchParams.get('q')?.trim() || undefined;
-  const platformRaw = searchParams.get('platform');
-  const genreRaw = searchParams.get('genre');
+  const platforms = parseMultiIntParam(
+    searchParams.get('platforms') ?? searchParams.get('platform')
+  );
+  const genres = parseMultiIntParam(
+    searchParams.get('genres') ?? searchParams.get('genre')
+  );
   const sortRaw = searchParams.get('sort') as GameCatalogSort | null;
   const pageRaw = Number(searchParams.get('page') || 1);
   const pageSizeRaw = Number(searchParams.get('pageSize') || 24);
 
-  const platform = platformRaw && /^\d+$/.test(platformRaw) ? Number(platformRaw) : null;
-  const genre = genreRaw && /^\d+$/.test(genreRaw) ? Number(genreRaw) : null;
   const sort: GameCatalogSort = sortRaw && ALLOWED_SORTS.has(sortRaw) ? sortRaw : 'trending';
   const page = Number.isFinite(pageRaw) ? Math.max(1, Math.min(20, Math.floor(pageRaw))) : 1;
   const pageSize = Number.isFinite(pageSizeRaw)
@@ -38,12 +41,13 @@ export async function GET(request: NextRequest) {
     : 24;
 
   try {
-    const includeSpotlight = !q && !platform && !genre && sort === 'trending' && page === 1;
+    const includeSpotlight =
+      !q && platforms.length === 0 && genres.length === 0 && sort === 'trending' && page === 1;
     const [items, spotlight] = await Promise.all([
       GameService.listCatalog(userId, {
         q,
-        platform,
-        genre,
+        platforms,
+        genres,
         sort,
         page,
         pageSize,

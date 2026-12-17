@@ -5,8 +5,12 @@ import {
   buildSyncedQueryString,
   parseBoolParam,
   parseEnumParam,
+  parseMultiIntParam,
+  parseMultiParam,
   parsePageSizeParam,
   parsePositiveIntParam,
+  serializeMultiParam,
+  toggleMultiValue,
 } from '@/lib/ui/url-query';
 
 test('parseEnumParam validates allowed values and falls back cleanly', () => {
@@ -45,4 +49,24 @@ test('buildSyncedQueryString strips defaults, keeps unrelated params, and update
     { q: '', filter: 'all', hideDropped: false, view: 'frames' },
   );
   assert.equal(qs2, 'season=winter&year=2027&view=list');
+});
+
+test('parseMultiParam, parseMultiIntParam, serializeMultiParam and toggleMultiValue handle multi-filters safely', () => {
+  assert.deepEqual(parseMultiParam('watching,planned,watching,all, '), ['watching', 'planned']);
+  assert.deepEqual(
+    parseMultiParam('watching,invalid,dropped', ['watching', 'planned', 'dropped'] as const),
+    ['watching', 'dropped'],
+  );
+  assert.deepEqual(parseMultiParam('all'), []);
+  assert.deepEqual(parseMultiParam(null), []);
+
+  assert.deepEqual(parseMultiIntParam('6,167,6,abc,-1,0,169'), [6, 167, 169]);
+  assert.deepEqual(parseMultiIntParam('all'), []);
+
+  assert.equal(serializeMultiParam(['pc', 'ps5', 'pc', ' ']), 'pc,ps5');
+  assert.equal(serializeMultiParam([6, 167, 6]), '6,167');
+  assert.equal(serializeMultiParam([]), '');
+
+  assert.deepEqual(toggleMultiValue(['a', 'b'], 'c'), ['a', 'b', 'c']);
+  assert.deepEqual(toggleMultiValue(['a', 'b'], 'a'), ['b']);
 });

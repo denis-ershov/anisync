@@ -8,7 +8,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { GameCard } from '@/components/games/game-card';
 import { GameDetailModal } from '@/components/games/game-detail-modal';
 import { GamesSubnav } from '@/components/games/games-subnav';
-import { StateBlock } from '@/components/shared';
+import { MultiSelectFilter, StateBlock } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -23,19 +23,27 @@ import { useToast } from '@/hooks/use-toast';
 import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
 import { localizeGameGenre } from '@/lib/games/dictionaries';
 import type { GameLibraryEntryDto, GameLibraryStatus } from '@/lib/games/types';
+import { parseMultiParam, serializeMultiParam, toggleMultiValue } from '@/lib/ui/url-query';
 import { cn } from '@/lib/utils';
 import { useRouter } from '@/navigation';
 
 type StatusTab = 'all' | 'favorites' | GameLibraryStatus;
 type LibrarySort = 'updated' | 'rating' | 'personal' | 'year';
 
-const STATUS_TABS: StatusTab[] = ['all', 'favorites', 'plan', 'playing', 'completed', 'on_hold', 'dropped'];
+const GAME_STATUS_LIST: readonly GameLibraryStatus[] = [
+  'plan',
+  'playing',
+  'completed',
+  'on_hold',
+  'dropped',
+];
 
 const DEFAULT_QUERY = {
-  status: 'all',
+  status: '',
+  favorites: '',
   q: '',
-  platform: 'all',
-  genre: 'all',
+  platform: '',
+  genre: '',
   sort: 'updated',
 };
 
@@ -47,14 +55,22 @@ export function GamesLibraryView() {
   const { user, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
 
-  const [statusTab, setStatusTab] = useState<StatusTab>(() => {
-    const raw = searchParams.get('status') as StatusTab | null;
-    return raw && STATUS_TABS.includes(raw) ? raw : 'all';
-  });
+  const [selectedStatuses, setSelectedStatuses] = useState<GameLibraryStatus[]>(() =>
+    parseMultiParam(searchParams.get('status'), GAME_STATUS_LIST)
+  );
+  const [onlyFavorites, setOnlyFavorites] = useState<boolean>(
+    () =>
+      searchParams.get('favorites') === '1' ||
+      parseMultiParam(searchParams.get('status')).includes('favorites')
+  );
   const [searchInput, setSearchInput] = useState(() => searchParams.get('q') ?? '');
   const [debouncedQuery, setDebouncedQuery] = useState(() => searchParams.get('q') ?? '');
-  const [platformFilter, setPlatformFilter] = useState(() => searchParams.get('platform') ?? 'all');
-  const [genreFilter, setGenreFilter] = useState(() => searchParams.get('genre') ?? 'all');
+  const [platformFilters, setPlatformFilters] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('platforms') ?? searchParams.get('platform'))
+  );
+  const [genreFilters, setGenreFilters] = useState<string[]>(() =>
+    parseMultiParam(searchParams.get('genres') ?? searchParams.get('genre'))
+  );
   const [sort, setSort] = useState<LibrarySort>(() => {
     const raw = searchParams.get('sort') as LibrarySort | null;
     return raw && ['updated', 'rating', 'personal', 'year'].includes(raw) ? raw : 'updated';
@@ -93,7 +109,14 @@ export function GamesLibraryView() {
   }, [searchInput]);
 
   useSyncUrlQuery(
-    { status: statusTab, q: debouncedQuery, platform: platformFilter, genre: genreFilter, sort },
+    {
+      status: serializeMultiParam(selectedStatuses),
+      favorites: onlyFavorites ? '1' : '',
+      q: debouncedQuery,
+      platform: serializeMultiParam(platformFilters),
+      genre: serializeMultiParam(genreFilters),
+      sort,
+    },
     DEFAULT_QUERY
   );
 
@@ -117,10 +140,11 @@ export function GamesLibraryView() {
 
       try {
         const qs = new URLSearchParams();
-        if (statusTab !== 'all') qs.set('status', statusTab);
+        if (selectedStatuses.length > 0) qs.set('status', serializeMultiParam(selectedStatuses));
+        if (onlyFavorites) qs.set('favorites', '1');
         if (debouncedQuery) qs.set('q', debouncedQuery);
-        if (platformFilter !== 'all') qs.set('platform', platformFilter);
-        if (genreFilter !== 'all') qs.set('genre', genreFilter);
+        if (platformFilters.length > 0) qs.set('platforms', serializeMultiParam(platformFilters));
+        if (genreFilters.length > 0) qs.set('genres', serializeMultiParam(genreFilters));
         qs.set('sort', sort);
         qs.set('page', String(targetPage));
         qs.set('pageSize', '24');
@@ -158,7 +182,7 @@ export function GamesLibraryView() {
         }
       }
     },
-    [igdbEnabled, statusTab, debouncedQuery, platformFilter, genreFilter, sort]
+    [igdbEnabled, selectedStatuses, onlyFavorites, debouncedQuery, platformFilters, genreFilters, sort]
   );
 
   useEffect(() => {
@@ -220,15 +244,53 @@ export function GamesLibraryView() {
       <GamesSubnav libraryCount={counts.all} />
 
       <div className="mx-auto w-[min(1280px,93%)] space-y-5 py-6">
-        {/* Пилюли статусов */}
+        {/* Пилюли статусов (мультивыбор + независимый фильтр «Избранное») */}
         <div className="flex flex-wrap items-center gap-2">
-          {STATUS_TABS.map((tab) => {
-            const active = statusTab === tab;
+          <button
+            type="button"
+            aria-pressed={selectedStatuses.length === 0 && !onlyFavorites}
+            onClick={() => {
+              setSelectedStatuses([]);
+              setOnlyFavorites(false);
+            }}
+            className={cn(
+              'inline-flex min-h-9 items-center gap-2 rounded-[var(--radius-control)] border px-3 text-xs font-bold transition-colors sm:text-sm',
+              selectedStatuses.length === 0 && !onlyFavorites
+                ? 'border-[var(--iris)]/50 bg-accent text-[var(--iris)]'
+                : 'border-border bg-card text-muted-foreground hover:text-foreground'
+            )}
+          >
+            <span>{t('status.all')}</span>
+            <span className="rounded bg-background/60 px-1.5 py-0.5 text-[11px]">
+              {counts.all ?? 0}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={onlyFavorites}
+            onClick={() => setOnlyFavorites((v) => !v)}
+            className={cn(
+              'inline-flex min-h-9 items-center gap-2 rounded-[var(--radius-control)] border px-3 text-xs font-bold transition-colors sm:text-sm',
+              onlyFavorites
+                ? 'border-rose-400/60 bg-rose-500/15 text-rose-300'
+                : 'border-border bg-card text-muted-foreground hover:text-foreground'
+            )}
+          >
+            <span>{t('status.favorites')}</span>
+            <span className="rounded bg-background/60 px-1.5 py-0.5 text-[11px]">
+              {counts.favorites ?? 0}
+            </span>
+          </button>
+
+          {GAME_STATUS_LIST.map((st) => {
+            const active = selectedStatuses.includes(st);
             return (
               <button
-                key={tab}
+                key={st}
                 type="button"
-                onClick={() => setStatusTab(tab)}
+                aria-pressed={active}
+                onClick={() => setSelectedStatuses((prev) => toggleMultiValue(prev, st))}
                 className={cn(
                   'inline-flex min-h-9 items-center gap-2 rounded-[var(--radius-control)] border px-3 text-xs font-bold transition-colors sm:text-sm',
                   active
@@ -236,9 +298,9 @@ export function GamesLibraryView() {
                     : 'border-border bg-card text-muted-foreground hover:text-foreground'
                 )}
               >
-                <span>{t(`status.${tab}`)}</span>
+                <span>{t(`status.${st}`)}</span>
                 <span className="rounded bg-background/60 px-1.5 py-0.5 text-[11px]">
-                  {counts[tab] ?? 0}
+                  {counts[st] ?? 0}
                 </span>
               </button>
             );
@@ -263,35 +325,28 @@ export function GamesLibraryView() {
             </div>
 
             {facets.platforms.length > 0 ? (
-              <Select value={platformFilter} onValueChange={setPlatformFilter}>
-                <SelectTrigger className="min-h-10 bg-card lg:w-40">
-                  <SelectValue placeholder={t('allPlatforms')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t('allPlatforms')}</SelectItem>
-                  {facets.platforms.map((p) => (
-                    <SelectItem key={p} value={p}>
-                      {p}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <MultiSelectFilter
+                options={facets.platforms.map((p) => ({ value: p, label: p }))}
+                selected={platformFilters}
+                onChange={setPlatformFilters}
+                placeholder={t('allPlatforms')}
+                label={t('allPlatforms')}
+                className="w-full lg:w-44"
+              />
             ) : null}
 
             {facets.genres.length > 0 ? (
-              <Select value={genreFilter} onValueChange={setGenreFilter}>
-                <SelectTrigger className="min-h-10 bg-card lg:w-40">
-                  <SelectValue placeholder={t('allGenres')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t('allGenres')}</SelectItem>
-                  {facets.genres.map((g) => (
-                    <SelectItem key={g} value={g}>
-                      {localizeGameGenre(g, locale)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <MultiSelectFilter
+                options={facets.genres.map((g) => ({
+                  value: g,
+                  label: localizeGameGenre(g, locale),
+                }))}
+                selected={genreFilters}
+                onChange={setGenreFilters}
+                placeholder={t('allGenres')}
+                label={t('allGenres')}
+                className="w-full lg:w-44"
+              />
             ) : null}
 
             <Select value={sort} onValueChange={(v) => setSort(v as LibrarySort)}>

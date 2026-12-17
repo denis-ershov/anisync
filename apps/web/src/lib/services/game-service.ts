@@ -262,7 +262,9 @@ export class GameService {
     params: {
       q?: string;
       platform?: number | null;
+      platforms?: number[];
       genre?: number | null;
+      genres?: number[];
       sort?: GameCatalogSort;
       page?: number;
       pageSize?: number;
@@ -527,9 +529,12 @@ export class GameService {
     filter?: {
       favorites?: boolean;
       status?: GameLibraryStatus | 'all';
+      statuses?: GameLibraryStatus[];
       q?: string;
       platform?: string;
+      platforms?: string[];
       genre?: string;
+      genres?: string[];
       sort?: 'updated' | 'rating' | 'personal' | 'year';
       page?: number;
       pageSize?: number;
@@ -550,19 +555,52 @@ export class GameService {
 
     const conditions: SQL[] = [eq(gameLibraryEntries.userId, userId)];
     if (filter?.favorites) conditions.push(eq(gameLibraryEntries.favorite, true));
-    if (filter?.status && filter.status !== 'all') {
-      conditions.push(eq(gameLibraryEntries.status, filter.status));
+
+    const statusList = Array.from(
+      new Set([
+        ...(filter?.statuses ?? []),
+        ...(filter?.status && filter.status !== 'all' ? [filter.status] : []),
+      ])
+    );
+    if (statusList.length === 1) {
+      conditions.push(eq(gameLibraryEntries.status, statusList[0]));
+    } else if (statusList.length > 1) {
+      conditions.push(inArray(gameLibraryEntries.status, statusList));
     }
+
     if (filter?.q && filter.q.trim()) {
       conditions.push(ilike(gameLibraryEntries.title, `%${filter.q.trim()}%`));
     }
-    if (filter?.platform && filter.platform !== 'all') {
-      conditions.push(eq(gameLibraryEntries.platformName, filter.platform));
+
+    const platformList = Array.from(
+      new Set([
+        ...(filter?.platforms ?? []),
+        ...(filter?.platform && filter.platform !== 'all' ? [filter.platform] : []),
+      ])
+    ).filter(Boolean);
+    if (platformList.length === 1) {
+      conditions.push(eq(gameLibraryEntries.platformName, platformList[0]));
+    } else if (platformList.length > 1) {
+      conditions.push(inArray(gameLibraryEntries.platformName, platformList));
     }
-    if (filter?.genre && filter.genre !== 'all') {
+
+    const genreList = Array.from(
+      new Set([
+        ...(filter?.genres ?? []),
+        ...(filter?.genre && filter.genre !== 'all' ? [filter.genre] : []),
+      ])
+    ).filter(Boolean);
+    if (genreList.length === 1) {
       conditions.push(
-        sql`${gameLibraryEntries.genres} @> ${JSON.stringify([filter.genre])}::jsonb`
+        sql`${gameLibraryEntries.genres} @> ${JSON.stringify([genreList[0]])}::jsonb`
       );
+    } else if (genreList.length > 1) {
+      const genreOr = or(
+        ...genreList.map(
+          (g) => sql`${gameLibraryEntries.genres} @> ${JSON.stringify([g])}::jsonb`
+        )
+      );
+      if (genreOr) conditions.push(genreOr);
     }
 
     const orderByClause =

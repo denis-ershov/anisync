@@ -60,12 +60,12 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const statusFilter = searchParams.get('status') || undefined;
+    const statusList = parseList(searchParams.get('status'));
     const anime = await LibraryService.listUserLibrary(user.id, {
       search: searchParams.get('search') || undefined,
-      status: statusFilter,
-      // Расписание: только watching/planned/rewatching (не dropped/completed/on_hold).
-      statuses: statusFilter ? undefined : [...SCHEDULE_IMPORT_STATUSES],
+      // Расписание: если статусы не заданы явно — только watching/planned/rewatching;
+      // при явном фильтре поддерживается мультивыбор статусов через запятую.
+      statuses: statusList ?? [...SCHEDULE_IMPORT_STATUSES],
       studio: searchParams.get('studio') || undefined,
       minRating: parseNumber(searchParams.get('minRating')),
       maxRating: parseNumber(searchParams.get('maxRating')),
