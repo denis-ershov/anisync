@@ -12,6 +12,7 @@ import type {
   GamePlatformReleaseDateDto,
   GameRelatedItemDto,
   GameReleaseDatePrecision,
+  GameReleaseItemDto,
   GameSystemRequirementsDto,
   GameTimeToBeatDto,
 } from '@/lib/games/types';
@@ -610,6 +611,193 @@ export async function listIgdbSpotlightGames(
     const top = mapped.slice(0, 5);
     await cacheWrite(cacheId, top, 30 * 60 * 1000).catch(() => undefined);
     return top;
+  });
+}
+
+type RawIgdbMonthlyGame = RawIgdbCard & {
+  hypes?: number;
+  involved_companies?: Array<{
+    developer?: boolean;
+    company?: { name?: string };
+  }>;
+};
+
+type RawIgdbReleaseDateRow = {
+  date?: number;
+  platform?: { id: number; name?: string; abbreviation?: string };
+  game?: RawIgdbMonthlyGame;
+};
+
+function pickDeveloperName(
+  companies?: Array<{ developer?: boolean; company?: { name?: string } }>
+): string | null {
+  if (!Array.isArray(companies)) return null;
+  const dev = companies.find((c) => c?.developer && c.company?.name);
+  if (dev?.company?.name) return dev.company.name;
+  return companies.find((c) => c?.company?.name)?.company?.name ?? null;
+}
+
+function releaseImportanceScore(item: {
+  hypes: number | null;
+  igdbRatingCount: number | null;
+  igdbRating: number | null;
+  backdropUrl: string | null;
+}): number {
+  return (
+    (item.hypes ?? 0) * 3.2 +
+    (item.igdbRatingCount ?? 0) * 2 +
+    (item.igdbRating ?? 0) * 0.5 +
+    (item.backdropUrl ? 8 : 0)
+  );
+}
+
+/**
+ * Календарь значимых игровых релизов за выбранный месяц (новые игры + крупные порты).
+ */
+export async function listIgdbMonthlyReleases(
+  creds: IgdbCredentials,
+  params: { year: number; month: number }
+): Promise<Array<Omit<GameReleaseItemDto, 'libraryEntry'>>> {
+  const year = Math.max(1980, Math.min(2035, Math.floor(params.year)));
+  const month = Math.max(1, Math.min(12, Math.floor(params.month)));
+  const mm = String(month).padStart(2, '0');
+  const cacheId = `igdb:releases:v1:${creds.cacheScope}:${year}-${mm}`;
+
+  return deduplicateInFlight(cacheId, async () => {
+    const cached = await cacheRead<Array<Omit<GameReleaseItemDto, 'libraryEntry'>>>(cacheId).catch(
+      () => null
+    );
+    if (cached) {
+      return cached;
+    }
+
+    const startSec = Math.floor(Date.UTC(year, month - 1, 1, 0, 0, 0) / 1000);
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const endSec = Math.floor(Date.UTC(year, month - 1, daysInMonth, 23, 59, 59) / 1000);
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const gameFields =
+      'fields id,slug,name,summary,cover.image_id,artworks.image_id,artworks.width,artworks.height,artworks.alpha_channel,artworks.animated,screenshots.image_id,genres.name,platforms.name,platforms.abbreviation,involved_companies.developer,involved_companies.company.name,total_rating,total_rating_count,rating,rating_count,hypes,first_release_date;';
+
+    const sortBy = endSec < nowSec ? 'sort total_rating_count desc;' : 'sort hypes desc;';
+
+    const primaryQuery = [
+      gameFields,
+      `where version_parent = null & cover != null & first_release_date >= ${startSec} & first_release_date <= ${endSec} & (hypes >= 1 | total_rating_count >= 1);`,
+      sortBy,
+      'limit 120;',
+    ].join('\n');
+
+    let newRows = await igdbPost<RawIgdbMonthlyGame[]>(creds, 'games', primaryQuery);
+    if (!Array.isArray(newRows) || newRows.length < 10) {
+      const fallbackQuery = [
+        gameFields,
+        `where version_parent = null & cover != null & first_release_date >= ${startSec} & first_release_date <= ${endSec};`,
+        'sort first_release_date asc;',
+        'limit 60;',
+      ].join('\n');
+      const extraRows = await igdbPost<RawIgdbMonthlyGame[]>(creds, 'games', fallbackQuery).catch(
+        () => []
+      );
+      const seenIds = new Set((Array.isArray(newRows) ? newRows : []).map((r) => r.id));
+      newRows = [
+        ...(Array.isArray(newRows) ? newRows : []),
+        ...(Array.isArray(extraRows) ? extraRows.filter((r) => !seenIds.has(r.id)) : []),
+      ];
+    }
+
+    // Второй запрос — крупные порты / релизы на новые платформы в этом месяце
+    const portQuery = [
+      'fields date,platform.id,platform.name,platform.abbreviation,game.id,game.slug,game.name,game.summary,game.cover.image_id,game.artworks.image_id,game.artworks.width,game.artworks.height,game.artworks.alpha_channel,game.artworks.animated,game.screenshots.image_id,game.genres.name,game.platforms.name,game.platforms.abbreviation,game.involved_companies.developer,game.involved_companies.company.name,game.total_rating,game.total_rating_count,game.rating,game.rating_count,game.hypes,game.first_release_date;',
+      `where date >= ${startSec} & date <= ${endSec} & game.version_parent = null & game.cover != null & game.first_release_date < ${startSec} & (game.total_rating_count >= 15 | game.hypes >= 15);`,
+      'sort game.total_rating_count desc;',
+      'limit 40;',
+    ].join('\n');
+
+    const portRows = await igdbPost<RawIgdbReleaseDateRow[]>(creds, 'release_dates', portQuery).catch(
+      () => []
+    );
+
+    const byId = new Map<number, Omit<GameReleaseItemDto, 'libraryEntry'>>();
+
+    for (const row of newRows) {
+      const iso = unixToIsoDate(row.first_release_date);
+      if (!iso || !iso.startsWith(`${year}-${mm}-`)) continue;
+      const day = Number(iso.slice(8, 10));
+      if (!Number.isInteger(day) || day < 1 || day > daysInMonth) continue;
+
+      const base = mapCard(row);
+      byId.set(row.id, {
+        ...base,
+        releaseDate: iso,
+        releaseDay: day,
+        isPort: false,
+        portPlatforms: [],
+        studio: pickDeveloperName(row.involved_companies),
+        hypes: typeof row.hypes === 'number' ? row.hypes : null,
+        featured: false,
+      });
+    }
+
+    for (const row of Array.isArray(portRows) ? portRows : []) {
+      const g = row.game;
+      if (!g || typeof g.id !== 'number' || !row.date) continue;
+      if (byId.has(g.id)) continue;
+
+      const iso = unixToIsoDate(row.date);
+      if (!iso || !iso.startsWith(`${year}-${mm}-`)) continue;
+      const day = Number(iso.slice(8, 10));
+      if (!Number.isInteger(day) || day < 1 || day > daysInMonth) continue;
+
+      const platName = row.platform
+        ? normalizePlatformName(row.platform.abbreviation || row.platform.name || '')
+        : '';
+
+      const existingPort = byId.get(g.id);
+      if (existingPort) {
+        if (platName && !existingPort.portPlatforms.includes(platName)) {
+          existingPort.portPlatforms.push(platName);
+        }
+        continue;
+      }
+
+      const base = mapCard(g);
+      byId.set(g.id, {
+        ...base,
+        releaseDate: iso,
+        releaseDay: day,
+        isPort: true,
+        portPlatforms: platName ? [platName] : [],
+        studio: pickDeveloperName(g.involved_companies),
+        hypes: typeof g.hypes === 'number' ? g.hypes : null,
+        featured: false,
+      });
+    }
+
+    // Берём топ-60 наиболее значимых релизов месяца (чтобы календарь оставался чистым и информативным)
+    const ranked = Array.from(byId.values())
+      .sort((a, b) => releaseImportanceScore(b) - releaseImportanceScore(a))
+      .slice(0, 60);
+
+    // В каждом дне отмечаем самый значимый релиз как featured
+    const bestByDay = new Map<number, Omit<GameReleaseItemDto, 'libraryEntry'>>();
+    for (const item of ranked) {
+      const prev = bestByDay.get(item.releaseDay);
+      if (!prev || releaseImportanceScore(item) > releaseImportanceScore(prev)) {
+        bestByDay.set(item.releaseDay, item);
+      }
+    }
+    for (const best of bestByDay.values()) {
+      best.featured = true;
+    }
+
+    ranked.sort((a, b) => {
+      if (a.releaseDay !== b.releaseDay) return a.releaseDay - b.releaseDay;
+      return releaseImportanceScore(b) - releaseImportanceScore(a);
+    });
+
+    await cacheWrite(cacheId, ranked, 30 * 60 * 1000).catch(() => undefined);
+    return ranked;
   });
 }
 

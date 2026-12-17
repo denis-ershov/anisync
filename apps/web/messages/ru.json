@@ -305,6 +305,18 @@
       "anime": "Аниме",
       "releases": "Релизы",
       "games": "Игры"
+    },
+    "statusFilter": {
+      "all": "Все",
+      "inProgress": "В процессе",
+      "watching": "Смотрю",
+      "playing": "Играю",
+      "planned": "В планах",
+      "finished": "Завершено",
+      "completed": "Просмотрено",
+      "gamesCompleted": "Пройдено",
+      "onHold": "На паузе",
+      "dropped": "Брошено"
     }
   },
   "SettingsLayout": {
@@ -953,7 +965,65 @@
     "title": "Игры",
     "tabs": {
       "catalog": "Каталог",
+      "releases": "Релизы",
       "library": "Мои игры"
+    },
+    "releases": {
+      "heroPrefix": "Новые",
+      "heroSuffix": "игры",
+      "countReleases": "{count, plural, one {# релиз} few {# релиза} many {# релизов} other {# релизов}}",
+      "inYourList": "{count} в вашем списке",
+      "prevMonth": "Предыдущий месяц",
+      "nextMonth": "Следующий месяц",
+      "todayMonth": "Сегодня",
+      "filterOnlyMine": "Только из моего списка",
+      "filterNoPorts": "Только новые релизы (без портов)",
+      "legendRelease": "Релиз месяца",
+      "legendInList": "Есть в вашем списке",
+      "quickAddPlan": "Добавить в «Хочу сыграть»",
+      "details": "Подробнее",
+      "gameFallback": "Игра",
+      "portOn": "Теперь на {platforms}",
+      "portGeneric": "Порт / переиздание",
+      "openDayFocus": "Раскрыть подробный вид дня",
+      "expandDay": "Раскрыть витрину дня",
+      "collapseDay": "Свернуть день",
+      "collapseShort": "Свернуть",
+      "hideDayDrawer": "Скрыть витрину дня",
+      "moreCount": "ещё {count}",
+      "showAllDay": "Показать все {count}",
+      "allShownBelow": "Все {count} показаны ниже",
+      "dayShowcaseHint": "подробная витрина дня",
+      "weekTitle": "Неделя {num} · {from}–{to}",
+      "noMajorReleases": "Крупных релизов на эти дни пока не заявлено",
+      "miniMapAria": "Быстрый переход по дням месяца",
+      "loadError": "Не удалось загрузить календарь релизов",
+      "emptyTitle": "Нет релизов по выбранным фильтрам",
+      "emptyDescription": "Попробуйте выбрать другой месяц или сбросить активные фильтры.",
+      "resetFilters": "Сбросить фильтры",
+      "sort": {
+        "date": "По дате выхода",
+        "rating": "По рейтингу IGDB",
+        "mine": "Сначала из списка"
+      },
+      "views": {
+        "ariaLabel": "Режим отображения релизов",
+        "mosaic": "Мозаичный календарь",
+        "bento": "Бенто-недели",
+        "weeks": "Постерные недели",
+        "frames": "Кадры",
+        "portraits": "Постеры",
+        "list": "Список"
+      },
+      "criteriaAria": "Принципы календаря релизов",
+      "criteria": {
+        "qualityTitle": "Значимые релизы месяца",
+        "qualityText": "Отбор по ожиданиям и оценкам IGDB без информационного шума.",
+        "libraryTitle": "Связь с вашей библиотекой",
+        "libraryText": "Игры из вашего списка подсвечиваются мятным акцентом и попадают в «Мою неделю».",
+        "portsTitle": "Полные релизы и порты",
+        "portsText": "Выходы на новые платформы помечаются отдельно и скрываются одним фильтром."
+      }
     },
     "spotlight": "В центре внимания",
     "allGames": "Все игры",

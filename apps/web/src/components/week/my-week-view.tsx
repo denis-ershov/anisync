@@ -305,7 +305,11 @@ function WeekContent() {
     queryFn: async () => {
       const res = await fetch('/api/games/library?scope=week', { credentials: 'include' });
       if (!res.ok) throw new Error('Failed to load games schedule');
-      const data = (await res.json()) as { entries?: GameLibraryEntryDto[] };
+      const data = (await res.json()) as {
+        items?: GameLibraryEntryDto[];
+        entries?: GameLibraryEntryDto[];
+      };
+      if (Array.isArray(data.items)) return data.items;
       return Array.isArray(data.entries) ? data.entries : [];
     },
     staleTime: 60_000,

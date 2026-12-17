@@ -14,6 +14,8 @@ import type {
   GameDetailDto,
   GameLibraryEntryDto,
   GamePlatformRef,
+  GameReleaseItemDto,
+  GameReleasesMonthResponseDto,
   IgdbConnectionStatusDto,
 } from '@/lib/games/types';
 import {
@@ -21,6 +23,7 @@ import {
   IgdbApiError,
   invalidateIgdbTokenCache,
   listIgdbGames,
+  listIgdbMonthlyReleases,
   listIgdbSpotlightGames,
   verifyIgdbCredentials,
   type IgdbCredentials,
@@ -318,6 +321,129 @@ export class GameService {
     }));
   }
 
+  /**
+   * Календарь релизов игр за выбранный месяц (`year`, `month` 1..12).
+   * Гарантированно включает игры из библиотеки пользователя, выходящие в этом месяце.
+   */
+  static async listMonthlyReleases(
+    userId: number,
+    params: { year: number; month: number }
+  ): Promise<GameReleasesMonthResponseDto> {
+    const creds = await this.resolveUserCredentials(userId);
+    if (!creds) {
+      throw new IgdbApiError('Интеграция IGDB не подключена', 403, 'AUTH_INVALID');
+    }
+
+    const year = Math.max(1980, Math.min(2035, Math.floor(params.year)));
+    const month = Math.max(1, Math.min(12, Math.floor(params.month)));
+    const mm = String(month).padStart(2, '0');
+    const monthPrefix = `${year}-${mm}-`;
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+    const [igdbItems, monthLibraryRows] = await Promise.all([
+      listIgdbMonthlyReleases(creds, { year, month }),
+      db
+        .select()
+        .from(gameLibraryEntries)
+        .where(
+          and(
+            eq(gameLibraryEntries.userId, userId),
+            ilike(gameLibraryEntries.firstReleaseDate, `${monthPrefix}%`)
+          )
+        ),
+    ]);
+
+    const igdbIds = Array.from(
+      new Set([...igdbItems.map((i) => i.igdbId), ...monthLibraryRows.map((r) => r.igdbId)])
+    );
+
+    const [matchedLibraryRows, ratingsMap] = await Promise.all([
+      igdbIds.length > 0
+        ? db
+            .select()
+            .from(gameLibraryEntries)
+            .where(
+              and(
+                eq(gameLibraryEntries.userId, userId),
+                inArray(gameLibraryEntries.igdbId, igdbIds)
+              )
+            )
+        : Promise.resolve([]),
+      this.communityRatings(igdbIds),
+    ]);
+
+    const libByIgdbId = new Map<number, GameLibraryEntryDto>();
+    for (const row of matchedLibraryRows) {
+      libByIgdbId.set(row.igdbId, {
+        ...mapLibraryRow(row),
+        community: ratingsMap.get(row.igdbId) ?? null,
+      });
+    }
+
+    const resultById = new Map<number, GameReleaseItemDto>();
+    for (const item of igdbItems) {
+      resultById.set(item.igdbId, {
+        ...item,
+        community: ratingsMap.get(item.igdbId) ?? null,
+        libraryEntry: libByIgdbId.get(item.igdbId) ?? null,
+      });
+    }
+
+    for (const row of monthLibraryRows) {
+      if (resultById.has(row.igdbId) || !row.firstReleaseDate) continue;
+      const day = Number(row.firstReleaseDate.slice(8, 10));
+      if (!Number.isInteger(day) || day < 1 || day > daysInMonth) continue;
+      const mappedLib = libByIgdbId.get(row.igdbId) ?? mapLibraryRow(row);
+      resultById.set(row.igdbId, {
+        igdbId: row.igdbId,
+        slug: row.slug ?? null,
+        title: row.title,
+        summary: null,
+        coverUrl: row.coverUrl ?? null,
+        backdropUrl: row.backdropUrl ?? null,
+        releaseYear: row.releaseYear ?? year,
+        firstReleaseDate: row.firstReleaseDate,
+        genres: Array.isArray(row.genres) ? row.genres : [],
+        platforms: Array.isArray(row.platforms) ? row.platforms : [],
+        igdbRating: row.igdbRating != null ? Number(row.igdbRating) : null,
+        igdbRatingCount: null,
+        community: ratingsMap.get(row.igdbId) ?? null,
+        libraryEntry: mappedLib,
+        releaseDate: row.firstReleaseDate,
+        releaseDay: day,
+        isPort: false,
+        portPlatforms: [],
+        studio: null,
+        hypes: null,
+        featured: false,
+      });
+    }
+
+    const items = Array.from(resultById.values()).sort((a, b) => {
+      if (a.releaseDay !== b.releaseDay) return a.releaseDay - b.releaseDay;
+      const scoreA = (a.hypes ?? 0) * 3 + (a.igdbRatingCount ?? 0) * 2 + (a.igdbRating ?? 0);
+      const scoreB = (b.hypes ?? 0) * 3 + (b.igdbRatingCount ?? 0) * 2 + (b.igdbRating ?? 0);
+      return scoreB - scoreA;
+    });
+
+    const heroCandidate =
+      items
+        .filter((item) => Boolean(item.backdropUrl))
+        .sort((a, b) => {
+          const sa = (a.hypes ?? 0) * 3 + (a.igdbRatingCount ?? 0) * 2 + (a.igdbRating ?? 0);
+          const sb = (b.hypes ?? 0) * 3 + (b.igdbRatingCount ?? 0) * 2 + (b.igdbRating ?? 0);
+          return sb - sa;
+        })[0] ?? items[0] ?? null;
+
+    return {
+      month: `${year}-${mm}`,
+      year,
+      monthNumber: month,
+      items,
+      heroGameId: heroCandidate?.igdbId ?? null,
+    };
+  }
+
   static async getGameDetail(
     userId: number,
     igdbId: number,
@@ -419,7 +545,7 @@ export class GameService {
     await this.assertEnabledForUser(userId);
 
     const page = Math.max(1, Math.min(1000000, Math.floor(filter?.page ?? 1)));
-    const pageSize = Math.max(6, Math.min(60, Math.floor(filter?.pageSize ?? 24)));
+    const pageSize = Math.max(6, Math.min(200, Math.floor(filter?.pageSize ?? 24)));
     const offset = (page - 1) * pageSize;
 
     const conditions: SQL[] = [eq(gameLibraryEntries.userId, userId)];

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-17 · feat/games-releases-and-profile-unification · Календарь релизов игр (`/games/releases`) со всеми 6 режимами, фикс загрузки игр и объединённая коллекция `/profile`
+
+- **Страница «Игры → Релизы» (`/games/releases`, `/api/games/releases`, `listIgdbMonthlyReleases`, `GameService.listMonthlyReleases`, `games-releases-view.tsx`, `games-subnav.tsx`):** добавлен календарь игровых релизов месяца на данных IGDB (новые игры + крупные порты на новые платформы + гарантированное включение игр из библиотеки пользователя) с переключением месяцев, фильтрами (платформа, «Только из моего списка», «Без портов») и **единым иконочным переключателем всех 6 режимов**: Мозаичный календарь, Бенто-недели (по умолчанию, с раскрытием витрины дня), Постерные недели, Кадры (`16:9`), Постеры (`2:3`) и Список.
+- **Фикс загрузки игр на «Моей неделе» и `/profile` (`my-week-view.tsx`, `profile-collection-section.tsx`, `/api/games/library`, `game-service.ts`):** исправлено чтение поля `items` из ответа `/api/games/library` (ранее ожидалось `entries`, из-за чего игры в статусе «Играю» не попадали в «Мою неделю», а `/profile?media=games` выглядел пустым); лимит `pageSize` поднят до 200; устранён сброс `?media=games` во время инициализации авторизации.
+- **Объединение списков и статусов на `/profile` (`profile-collection-section.tsx`, `ru.json`, `en.json`):** аниме, фильмы/сериалы и игры объединены в единую общую сетку/список с живыми счётчиками по типам медиа, бейджами типа контента и унифицированными статусами (`В процессе`, `В планах`, `Завершено`, `На паузе`, `Брошено`).
+- **Тесты (`games-releases.test.ts`):** покрыты разбор/сдвиг месяцев, построение календарной матрицы, дедупликация платформ и расчёт пропорций колонок `mosaic` и `bento`. Миграций БД и breaking changes нет.
+
 ## 2026-12-17 · feat/profile-avatar-and-games-week-profile · Аватар пользователя, игры в «Моей неделе» и на `/profile`
 
 - **Аватар пользователя (`0019_user_avatar.sql`, `avatar.ts`, `user-service.ts`, `/api/user/profile/avatar`, `/api/user/avatar/[userId]`, `user-avatar.tsx`, `platform-shell.tsx`, `settings/profile/page.tsx`):** добавлена загрузка, обрезка до квадрата 256×256 на клиенте, серверная валидация по magic bytes (PNG/JPEG/WebP ≤ 256 КиБ, отклонение SVG/HTML), хранение в PostgreSQL (`users.avatar_data`, `avatar_mime`, `avatar_updated_at`), раздача с `X-Content-Type-Options: nosniff` и отображение в шапке, профиле и настройках.

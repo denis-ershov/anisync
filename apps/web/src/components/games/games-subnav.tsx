@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { SubNav } from '@/components/shared';
@@ -7,9 +8,11 @@ import { usePathname } from '@/navigation';
 
 type GamesSubnavProps = {
   libraryCount?: number;
+  releasesCount?: number;
+  rightSlot?: ReactNode;
 };
 
-export function GamesSubnav({ libraryCount }: GamesSubnavProps) {
+export function GamesSubnav({ libraryCount, releasesCount, rightSlot }: GamesSubnavProps) {
   const t = useTranslations('Games');
   const pathname = usePathname() || '/games/catalog';
 
@@ -19,7 +22,7 @@ export function GamesSubnav({ libraryCount }: GamesSubnavProps) {
         {t('title')}
       </h1>
       <SubNav
-        className="border-b-0 pt-0"
+        className="mt-0 border-b-0 pt-0"
         items={[
           {
             href: '/games/catalog',
@@ -27,6 +30,14 @@ export function GamesSubnav({ libraryCount }: GamesSubnavProps) {
             active:
               pathname.startsWith('/games/catalog') ||
               pathname === '/games',
+          },
+          {
+            href: '/games/releases',
+            label:
+              typeof releasesCount === 'number' && releasesCount > 0
+                ? `${t('tabs.releases')} · ${releasesCount}`
+                : t('tabs.releases'),
+            active: pathname.startsWith('/games/releases'),
           },
           {
             href: '/games/library',
@@ -38,6 +49,7 @@ export function GamesSubnav({ libraryCount }: GamesSubnavProps) {
           },
         ]}
       />
+      {rightSlot ? <div className="ml-auto pb-2.5">{rightSlot}</div> : null}
     </div>
   );
 }

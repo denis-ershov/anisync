@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Heart, Snowflake, Star } from 'lucide-react';
+import { ArrowUpRight, Film, Gamepad2, Heart, MonitorPlay, Snowflake, Star, Tv } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { useMarkEpisode } from '@/hooks/use-mark-episode';
@@ -12,9 +12,9 @@ import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
 import { ReleaseScope } from '@/components/releases/release-scope';
 import { useReleasesModule } from '@/components/releases/releases-module-context';
-import { ReleaseContentCard } from '@/components/releases/release-content-card';
 import { useReleaseWatchlist, useUpdateReleaseWatchlistItem } from '@/lib/releases/hooks';
 import { watchlistItemToCatalogItem } from '@/lib/releases/utils';
+import type { ReleaseWatchlistItem, ReleaseWatchlistStatus } from '@/lib/releases/types';
 import { isClientFeatureEnabled } from '@/lib/feature-flags';
 import { AnimeDetailModal } from '@/components/anime-detail-modal';
 import { GameDetailModal } from '@/components/games/game-detail-modal';
@@ -42,6 +42,31 @@ import { cn } from '@/lib/utils';
 type CollectionFilter = 'all' | 'watching' | 'planned' | 'completed' | 'on_hold' | 'dropped';
 type MediaTypeFilter = 'all' | 'anime' | 'releases' | 'games';
 
+type UnifiedStatusBucket = Exclude<CollectionFilter, 'all'>;
+
+type UnifiedCollectionItem = {
+  key: string;
+  kind: 'anime' | 'release' | 'game';
+  status: UnifiedStatusBucket;
+  sortRank: number;
+  updatedTs: number;
+  rating: number;
+  title: string;
+  anime?: Anime;
+  release?: ReleaseWatchlistItem;
+  game?: GameLibraryEntryDto;
+};
+
+const STATUS_SORT_RANK: Record<UnifiedStatusBucket, number> = {
+  watching: 0,
+  planned: 1,
+  on_hold: 2,
+  completed: 3,
+  dropped: 4,
+};
+
+const TMDB_POSTER_BASE = 'https://image.tmdb.org/t/p/w342';
+
 const SEASON_LABELS_RU = {
   winter: 'Зима',
   spring: 'Весна',
@@ -56,6 +81,29 @@ const SEASON_LABELS_EN = {
   fall: 'Fall',
 } as const;
 
+function mapAnimeStatusToUnified(status: Anime['watchStatus']): UnifiedStatusBucket {
+  if (status === 'watching' || status === 'rewatching') return 'watching';
+  if (status === 'planned') return 'planned';
+  if (status === 'completed') return 'completed';
+  if (status === 'on_hold') return 'on_hold';
+  if (status === 'dropped') return 'dropped';
+  return 'planned';
+}
+
+function mapReleaseStatusToUnified(status: ReleaseWatchlistStatus): UnifiedStatusBucket {
+  if (status === 'watching') return 'watching';
+  if (status === 'plan') return 'planned';
+  if (status === 'watched') return 'completed';
+  if (status === 'on_hold') return 'on_hold';
+  return 'dropped';
+}
+
+function toTimestamp(value: string | null | undefined): number {
+  if (!value) return 0;
+  const ts = Date.parse(value);
+  return Number.isFinite(ts) ? ts : 0;
+}
+
 export function ProfileCollectionSection() {
   return <ReleaseScope><ProfileCollection /></ReleaseScope>;
 }
@@ -63,7 +111,7 @@ export function ProfileCollectionSection() {
 function ProfileCollection() {
   const { handleMarkEpisode, markingId } = useMarkEpisode();
   const { openDetail } = useReleasesModule();
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const queryClient = useQueryClient();
   const t = useTranslations('Profile');
   const locale = useLocale();
@@ -71,9 +119,11 @@ function ProfileCollection() {
   const lang = isRu ? 'ru' : 'en';
   const searchParams = useSearchParams();
   const releasesEnabled = isClientFeatureEnabled('releases');
-  const gamesEnabled = isClientFeatureEnabled('games') && Boolean(user?.settings?.igdbEnabled);
+  const gamesModuleEnabled = isClientFeatureEnabled('games');
+  const gamesEnabled = gamesModuleEnabled && Boolean(user?.settings?.igdbEnabled);
   const releases = useReleaseWatchlist(lang, releasesEnabled);
-  const update = useUpdateReleaseWatchlistItem();
+  const updateRelease = useUpdateReleaseWatchlistItem();
+
   const [filter, setFilter] = useState<CollectionFilter>(() =>
     parseEnumParam(
       searchParams.get('filter'),
@@ -94,8 +144,9 @@ function ProfileCollection() {
   const [selectedAnime, setSelectedAnime] = useState<Anime | null>(null);
   const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
 
+  // Не сбрасываем ?media=games пока загружается пользователь
   const effectiveMediaFilter: MediaTypeFilter =
-    mediaFilter === 'games' && !gamesEnabled
+    !authLoading && mediaFilter === 'games' && !gamesEnabled
       ? 'all'
       : mediaFilter === 'releases' && !releasesEnabled
         ? 'all'
@@ -121,119 +172,264 @@ function ProfileCollection() {
     queryKey: ['profile', 'games'],
     enabled: gamesEnabled,
     queryFn: async () => {
-      const res = await fetch('/api/games/library?pageSize=60', { credentials: 'include' });
+      const res = await fetch('/api/games/library?pageSize=200', { credentials: 'include' });
       if (!res.ok) throw new Error('Failed to load games library');
-      const data = (await res.json()) as { entries?: GameLibraryEntryDto[] };
+      const data = (await res.json()) as {
+        items?: GameLibraryEntryDto[];
+        entries?: GameLibraryEntryDto[];
+      };
+      if (Array.isArray(data.items)) return data.items;
       return Array.isArray(data.entries) ? data.entries : [];
     },
     staleTime: 60_000,
   });
 
-  const allItems = useMemo(() => animeQuery.data ?? [], [animeQuery.data]);
+  const allAnime = useMemo(() => animeQuery.data ?? [], [animeQuery.data]);
+  const allReleases = useMemo(() => releases.data ?? [], [releases.data]);
   const allGames = useMemo(() => gamesQuery.data ?? [], [gamesQuery.data]);
 
   const showAnime = effectiveMediaFilter === 'all' || effectiveMediaFilter === 'anime';
   const showReleases =
     releasesEnabled && (effectiveMediaFilter === 'all' || effectiveMediaFilter === 'releases');
   const showGames =
-    gamesEnabled && (effectiveMediaFilter === 'all' || effectiveMediaFilter === 'games');
+    (gamesEnabled || (authLoading && effectiveMediaFilter === 'games')) &&
+    (effectiveMediaFilter === 'all' || effectiveMediaFilter === 'games');
 
-  const counts = useMemo(() => {
-    const map = { all: 0, watching: 0, planned: 0, completed: 0, on_hold: 0, dropped: 0 };
-    if (showAnime) {
-      for (const item of allItems) {
-        map.all += 1;
-        if (item.watchStatus === 'watching' || item.watchStatus === 'rewatching') map.watching += 1;
-        else if (item.watchStatus === 'planned') map.planned += 1;
-        else if (item.watchStatus === 'completed') map.completed += 1;
-        else if (item.watchStatus === 'on_hold') map.on_hold += 1;
-        else if (item.watchStatus === 'dropped') map.dropped += 1;
+  // Собираем единый объединённый список аниме, релизов и игр
+  const unifiedAll = useMemo<UnifiedCollectionItem[]>(() => {
+    const list: UnifiedCollectionItem[] = [];
+
+    for (const item of allAnime) {
+      const status = mapAnimeStatusToUnified(item.watchStatus);
+      const displayTitle = isRu
+        ? item.titleRussian || item.titleRomaji
+        : item.titleRomaji || item.titleRussian;
+      list.push({
+        key: `anime:${item.id}`,
+        kind: 'anime',
+        status,
+        sortRank: STATUS_SORT_RANK[status],
+        updatedTs: 0,
+        rating: item.personalRating || item.rating || 0,
+        title: displayTitle,
+        anime: item,
+      });
+    }
+
+    if (releasesEnabled) {
+      for (const rel of allReleases) {
+        const status = mapReleaseStatusToUnified(rel.status);
+        const displayTitle = isRu && rel.titleRu ? rel.titleRu : rel.title;
+        list.push({
+          key: `release:${rel.id}`,
+          kind: 'release',
+          status,
+          sortRank: STATUS_SORT_RANK[status],
+          updatedTs: toTimestamp(rel.addedAt),
+          rating: rel.rating ?? 0,
+          title: displayTitle,
+          release: rel,
+        });
       }
     }
-    if (showReleases) {
-      for (const release of releases.data ?? []) {
-        map.all += 1;
-        const key = release.status === 'plan' ? 'planned' : release.status === 'watched' ? 'completed' : release.status;
-        map[key] += 1;
-      }
-    }
-    if (showGames) {
+
+    if (gamesEnabled) {
       for (const game of allGames) {
-        map.all += 1;
-        const key = mapGameStatusToProfileFilter(game.status);
-        map[key] += 1;
+        const status = mapGameStatusToProfileFilter(game.status);
+        list.push({
+          key: `game:${game.igdbId}`,
+          kind: 'game',
+          status,
+          sortRank: STATUS_SORT_RANK[status],
+          updatedTs: toTimestamp(game.updatedAt || game.addedAt),
+          rating: game.personalRating || (game.igdbRating != null ? game.igdbRating / 10 : 0),
+          title: game.title,
+          game,
+        });
       }
+    }
+
+    return list;
+  }, [allAnime, allReleases, allGames, releasesEnabled, gamesEnabled, isRu]);
+
+  // Счётчики по типам медиа
+  const mediaCounts = useMemo(() => {
+    const anime = allAnime.length;
+    const rel = releasesEnabled ? allReleases.length : 0;
+    const games = gamesEnabled ? allGames.length : 0;
+    return {
+      all: anime + rel + games,
+      anime,
+      releases: rel,
+      games,
+    };
+  }, [allAnime.length, allReleases.length, allGames.length, releasesEnabled, gamesEnabled]);
+
+  // Отфильтрованный по типу медиа массив (для подсчёта статусов)
+  const mediaScopedItems = useMemo(() => {
+    return unifiedAll.filter((item) => {
+      if (effectiveMediaFilter === 'all') return true;
+      if (effectiveMediaFilter === 'anime') return item.kind === 'anime';
+      if (effectiveMediaFilter === 'releases') return item.kind === 'release';
+      return item.kind === 'game';
+    });
+  }, [unifiedAll, effectiveMediaFilter]);
+
+  const statusCounts = useMemo(() => {
+    const map = { all: mediaScopedItems.length, watching: 0, planned: 0, completed: 0, on_hold: 0, dropped: 0 };
+    for (const item of mediaScopedItems) {
+      map[item.status] += 1;
     }
     return map;
-  }, [allItems, releases.data, allGames, showAnime, showReleases, showGames]);
+  }, [mediaScopedItems]);
 
   const visibleItems = useMemo(() => {
-    if (!showAnime) return [];
-    return allItems.filter((item) => {
-      if (filter === 'all') return true;
-      if (filter === 'watching') {
-        return item.watchStatus === 'watching' || item.watchStatus === 'rewatching';
-      }
-      return item.watchStatus === filter;
+    const filtered =
+      filter === 'all'
+        ? mediaScopedItems
+        : mediaScopedItems.filter((item) => item.status === filter);
+    return [...filtered].sort((a, b) => {
+      if (a.sortRank !== b.sortRank) return a.sortRank - b.sortRank;
+      if (a.updatedTs !== b.updatedTs) return b.updatedTs - a.updatedTs;
+      if (a.rating !== b.rating) return b.rating - a.rating;
+      return a.title.localeCompare(b.title);
     });
-  }, [allItems, filter, showAnime]);
+  }, [mediaScopedItems, filter]);
 
-  const releaseStatus = filter === 'planned' ? 'plan' : filter === 'completed' ? 'watched' : filter;
-  const visibleReleases = useMemo(() => {
-    if (!showReleases) return [];
-    return (releases.data ?? []).filter((r) => filter === 'all' || r.status === releaseStatus);
-  }, [releases.data, filter, releaseStatus, showReleases]);
-
-  const visibleGames = useMemo(() => {
-    if (!showGames) return [];
-    return allGames.filter(
-      (game) => filter === 'all' || mapGameStatusToProfileFilter(game.status) === filter,
-    );
-  }, [allGames, filter, showGames]);
-
-  const totalVisibleCount = visibleItems.length + visibleReleases.length + visibleGames.length;
   const anyLoading =
     (showAnime && animeQuery.isLoading) ||
     (showReleases && releases.isLoading) ||
-    (showGames && gamesQuery.isLoading);
-  const anyError =
-    (showAnime && Boolean(animeQuery.error)) ||
-    (showReleases && Boolean(releases.error)) ||
-    (showGames && Boolean(gamesQuery.error));
+    (showGames && (authLoading || gamesQuery.isLoading));
+  const allErrored =
+    (!showAnime || Boolean(animeQuery.error)) &&
+    (!showReleases || Boolean(releases.error)) &&
+    (!showGames || Boolean(gamesQuery.error));
 
-  const plans = allItems.filter(item => item.watchStatus === 'planned');
+  const plans = allAnime.filter((item) => item.watchStatus === 'planned');
   const currentSeason = useMemo(() => getCurrentAnimeSeason(), []);
   const nextSeason = useMemo(() => getNextAnimeSeason(currentSeason), [currentSeason]);
   const seasonNames = isRu ? SEASON_LABELS_RU : SEASON_LABELS_EN;
 
-  const mediaChips: Array<[MediaTypeFilter, string]> = [
-    ['all', t('mediaFilter.all')],
-    ['anime', t('mediaFilter.anime')],
-    ...(releasesEnabled ? ([['releases', t('mediaFilter.releases')]] as Array<[MediaTypeFilter, string]>) : []),
-    ...(gamesEnabled ? ([['games', t('mediaFilter.games')]] as Array<[MediaTypeFilter, string]>) : []),
-  ];
+  // Умные подписи статусов: объединяем «Смотрю / Играю» -> «В процессе» и «Просмотрено / Пройдено» -> «Завершено» в общем режиме
+  const statusLabels = useMemo<Record<CollectionFilter, string>>(() => {
+    if (effectiveMediaFilter === 'games') {
+      return {
+        all: t('statusFilter.all'),
+        watching: t('statusFilter.playing'),
+        planned: t('statusFilter.planned'),
+        completed: t('statusFilter.gamesCompleted'),
+        on_hold: t('statusFilter.onHold'),
+        dropped: t('statusFilter.dropped'),
+      };
+    }
+    if (effectiveMediaFilter === 'all' && gamesEnabled) {
+      return {
+        all: t('statusFilter.all'),
+        watching: t('statusFilter.inProgress'),
+        planned: t('statusFilter.planned'),
+        completed: t('statusFilter.finished'),
+        on_hold: t('statusFilter.onHold'),
+        dropped: t('statusFilter.dropped'),
+      };
+    }
+    return {
+      all: t('statusFilter.all'),
+      watching: t('statusFilter.watching'),
+      planned: t('statusFilter.planned'),
+      completed: t('statusFilter.completed'),
+      on_hold: t('statusFilter.onHold'),
+      dropped: t('statusFilter.dropped'),
+    };
+  }, [effectiveMediaFilter, gamesEnabled, t]);
 
   const filterChips: Array<[CollectionFilter, string, number]> = [
-    ['all', isRu ? 'Все' : 'All', counts.all],
-    ['watching', isRu ? 'Смотрю' : 'Watching', counts.watching],
-    ['planned', isRu ? 'В планах' : 'Planned', counts.planned],
-    ['completed', isRu ? 'Просмотрено' : 'Completed', counts.completed],
-    ['on_hold', isRu ? 'Отложено' : 'On hold', counts.on_hold],
-    ['dropped', isRu ? 'Брошено' : 'Dropped', counts.dropped],
+    ['all', statusLabels.all, statusCounts.all],
+    ['watching', statusLabels.watching, statusCounts.watching],
+    ['planned', statusLabels.planned, statusCounts.planned],
+    ['completed', statusLabels.completed, statusCounts.completed],
+    ['on_hold', statusLabels.on_hold, statusCounts.on_hold],
+    ['dropped', statusLabels.dropped, statusCounts.dropped],
   ];
+
+  const mediaChips: Array<[MediaTypeFilter, string, number]> = [
+    ['all', t('mediaFilter.all'), mediaCounts.all],
+    ['anime', t('mediaFilter.anime'), mediaCounts.anime],
+    ...(releasesEnabled
+      ? ([['releases', t('mediaFilter.releases'), mediaCounts.releases]] as Array<[MediaTypeFilter, string, number]>)
+      : []),
+    ...(gamesEnabled || (authLoading && mediaFilter === 'games')
+      ? ([['games', t('mediaFilter.games'), mediaCounts.games]] as Array<[MediaTypeFilter, string, number]>)
+      : []),
+  ];
+
+  const renderKindPill = (item: UnifiedCollectionItem) => {
+    if (effectiveMediaFilter !== 'all') return null;
+    if (item.kind === 'anime') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-[var(--radius-label)] bg-accent/80 px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--iris)]">
+          <MonitorPlay className="h-3 w-3" aria-hidden />
+          {t('mediaFilter.anime')}
+        </span>
+      );
+    }
+    if (item.kind === 'game') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-[var(--radius-label)] bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-300">
+          <Gamepad2 className="h-3 w-3" aria-hidden />
+          {isRu ? 'Игра' : 'Game'}
+        </span>
+      );
+    }
+    const isMovie = item.release?.type === 'movie';
+    return (
+      <span className="inline-flex items-center gap-1 rounded-[var(--radius-label)] bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--mint)]">
+        {isMovie ? <Film className="h-3 w-3" aria-hidden /> : <Tv className="h-3 w-3" aria-hidden />}
+        {isMovie ? (isRu ? 'Фильм' : 'Movie') : (isRu ? 'Сериал' : 'Show')}
+      </span>
+    );
+  };
+
+  const renderStatusPill = (status: UnifiedStatusBucket, kind: UnifiedCollectionItem['kind']) => {
+    const label =
+      kind === 'game'
+        ? status === 'watching'
+          ? t('statusFilter.playing')
+          : status === 'completed'
+            ? t('statusFilter.gamesCompleted')
+            : statusLabels[status]
+        : status === 'watching'
+          ? t('statusFilter.watching')
+          : status === 'completed'
+            ? t('statusFilter.completed')
+            : statusLabels[status];
+    return (
+      <span className="rounded-[var(--radius-label)] bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
+        {label}
+      </span>
+    );
+  };
 
   return (
     <div className="space-y-8">
-      {/* Секция «Моя коллекция» */}
+      {/* Единая секция «Моя коллекция» (аниме + релизы + игры) */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-xl font-extrabold tracking-tight">
               {isRu ? 'Моя коллекция' : 'My collection'}
             </h2>
             <span className="rounded-[var(--radius-label)] bg-card px-2 py-0.5 text-xs font-bold text-muted-foreground">
-              {totalVisibleCount}
+              {visibleItems.length}
             </span>
+            {effectiveMediaFilter === 'games' && gamesEnabled ? (
+              <Link
+                href="/games/library"
+                className="inline-flex items-center gap-1 text-xs font-bold text-[var(--iris)] hover:underline"
+              >
+                <span>{t('allGamesLink')}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+              </Link>
+            ) : null}
           </div>
 
           <ViewModeSwitch
@@ -249,9 +445,10 @@ function ProfileCollection() {
           />
         </div>
 
+        {/* Фильтр по типу медиа */}
         {mediaChips.length > 2 ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            {mediaChips.map(([key, label]) => (
+            {mediaChips.map(([key, label, count]) => (
               <button
                 key={key}
                 type="button"
@@ -264,12 +461,13 @@ function ProfileCollection() {
                     : 'border-border bg-card text-muted-foreground hover:text-foreground',
                 )}
               >
-                {label}
+                {label} · {count}
               </button>
             ))}
           </div>
         ) : null}
 
+        {/* Единый фильтр по статусам */}
         <div className="flex flex-wrap items-center gap-1.5">
           {filterChips.map(([key, label, count]) => (
             <button
@@ -289,193 +487,125 @@ function ProfileCollection() {
           ))}
         </div>
 
-        {showAnime && animeQuery.isLoading ? (
+        {/* Точечные ошибки отдельных источников, если остальное загрузилось */}
+        {!allErrored && (showReleases && releases.isError || showGames && gamesQuery.isError) ? (
+          <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-muted-foreground">
+            {showReleases && releases.isError ? (
+              <button
+                type="button"
+                className="min-h-9 text-primary hover:underline"
+                onClick={() => void releases.refetch()}
+              >
+                {isRu ? 'Не удалось загрузить релизы · Повторить' : 'Could not load releases · Retry'}
+              </button>
+            ) : null}
+            {showGames && gamesQuery.isError ? (
+              <button
+                type="button"
+                className="min-h-9 text-primary hover:underline"
+                onClick={() => void gamesQuery.refetch()}
+              >
+                {isRu ? 'Не удалось загрузить игры · Повторить' : 'Could not load games · Retry'}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {anyLoading && visibleItems.length === 0 ? (
           <StateBlock variant={viewMode === 'list' ? 'loading-rows' : 'loading-deck'} skeletonCount={8} />
-        ) : showAnime && animeQuery.error ? (
+        ) : allErrored && visibleItems.length === 0 ? (
           <StateBlock
             variant="error"
             title={isRu ? 'Не удалось загрузить коллекцию' : 'Failed to load collection'}
+            actionLabel={isRu ? 'Повторить' : 'Retry'}
+            onAction={() => {
+              if (showAnime) void animeQuery.refetch();
+              if (showReleases) void releases.refetch();
+              if (showGames) void gamesQuery.refetch();
+            }}
           />
         ) : visibleItems.length === 0 ? (
-          totalVisibleCount > 0 || anyLoading || anyError ? null : (
-            <StateBlock
-              variant="empty"
-              title={isRu ? 'В этом разделе пока пусто' : 'Nothing here yet'}
-              description={
-                isRu
+          <StateBlock
+            variant="empty"
+            title={isRu ? 'В этом разделе пока пусто' : 'Nothing here yet'}
+            description={
+              effectiveMediaFilter === 'games'
+                ? isRu
+                  ? 'Добавьте игры в каталоге или выберите другой статус.'
+                  : 'Add games from the catalog or try another status filter.'
+                : isRu
                   ? 'Подключите Shikimori, AniList, MyAnimeList или IGDB в настройках интеграций или выберите другой фильтр.'
                   : 'Connect Shikimori, AniList, MyAnimeList, or IGDB in integrations or try another filter.'
-              }
-            />
-          )
+            }
+          />
         ) : viewMode === 'list' ? (
           <div className="rounded-[var(--radius-panel)] border border-border bg-card px-4 sm:px-5">
-            {visibleItems.map((item) => {
-              const displayTitle = isRu
-                ? item.titleRussian || item.titleRomaji
-                : item.titleRomaji || item.titleRussian;
-              return (
-                <MediaRow
-                  key={item.id}
-                  title={displayTitle}
-                  subtitle={[
-                    item.releaseYear ? String(item.releaseYear) : null,
-                    item.genres?.[0]?.name,
-                    item.personalRating ? `★ ${item.personalRating}/10` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  posterUrl={item.coverImage}
-                  kind="anime"
-                  onOpen={() => setSelectedAnime(item)}
-                  stat={
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-xs font-bold text-foreground">
-                        <span>
-                          {item.watchedEpisodes} / {item.totalEpisodes || '?'}
-                        </span>
-                        {item.rating > 0 ? (
-                          <span className="text-amber-400">★ {item.rating.toFixed(1)}</span>
-                        ) : null}
-                      </div>
-                      <EpisodeProgressMeter
-                        watchedEpisodes={item.watchedEpisodes}
-                        totalEpisodes={item.totalEpisodes}
-                        episodesAired={item.episodesAired}
-                        status={item.status}
-                      />
-                    </div>
-                  }
-                />
-              );
-            })}
-          </div>
-        ) : (
-          <div
-            className={cn(
-              'grid gap-2 sm:gap-4',
-              viewMode === 'portraits'
-                ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-                : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
-            )}
-          >
-            {visibleItems.map((item) => {
-              const displayTitle = isRu
-                ? item.titleRussian || item.titleRomaji
-                : item.titleRomaji || item.titleRussian;
-              return (
-                <MediaCard
-                  key={item.id}
-                  title={displayTitle}
-                  posterUrl={item.coverImage}
-                  backdropQuery={{
-                    title: item.titleRomaji || item.titleRussian,
-                    altTitle: item.titleRussian,
-                    year: item.releaseYear || null,
-                    mediaType: 'tv',
-                    isAnime: true,
-                  }}
-                  kind="anime"
-                  mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
-                  onOpen={() => setSelectedAnime(item)}
-                  footer={['watching', 'rewatching'].includes(item.watchStatus ?? '') &&
-                    item.watchedEpisodes < (item.episodesAired ?? item.totalEpisodes) ? (
-                      <Button type="button" className="min-h-11 w-full" disabled={markingId !== null}
-                        onClick={() => handleMarkEpisode(item, item.watchedEpisodes + 1, item.watchedEpisodes)}>
-                        {isRu ? 'Серия' : 'Episode'} {item.watchedEpisodes + 1} ✓
-                      </Button>
-                    ) : undefined}
-                  stamp={
-                    item.personalRating ? (
-                      <>
-                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden />
-                        <span>{item.personalRating}/10</span>
-                      </>
-                    ) : item.rating > 0 ? (
-                      <>
-                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden />
-                        <span>{item.rating.toFixed(1)}</span>
-                      </>
-                    ) : undefined
-                  }
-                  metaLine={
-                    <>
-                      <span className="truncate">
-                        {item.genres?.[0]?.name || (item.releaseYear ? String(item.releaseYear) : 'TV')}
-                      </span>
-                      <span>
-                        {item.watchedEpisodes} / {item.totalEpisodes || '?'}
-                      </span>
-                    </>
-                  }
-                >
-                  <EpisodeProgressMeter
-                    watchedEpisodes={item.watchedEpisodes}
-                    totalEpisodes={item.totalEpisodes}
-                    episodesAired={item.episodesAired}
-                    status={item.status}
-                  />
-                </MediaCard>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {showReleases && releases.isLoading && <StateBlock variant="loading-deck" skeletonCount={2} />}
-      {showReleases && releases.isError && <button type="button" className="min-h-11 text-primary" onClick={() => void releases.refetch()}>
-        {isRu ? 'Не удалось загрузить релизы · Повторить' : 'Could not load releases · Retry'}
-      </button>}
-      {showReleases && visibleReleases.length > 0 && <section className="space-y-4">
-        <h2 className="text-xl font-extrabold">{isRu ? 'Релизы' : 'Releases'} · {visibleReleases.length}</h2>
-        <div className={cn('grid gap-2 sm:gap-4', viewMode === 'list' ? 'grid-cols-1' : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4')}>
-          {visibleReleases.map(item => <ReleaseContentCard key={item.id} item={watchlistItemToCatalogItem(item)}
-            layout={viewMode === 'list' ? 'list' : viewMode === 'portraits' ? 'portraits' : 'frames'}
-            watchlistStatus={item.status} onOpen={openDetail}
-            onStatusChange={(_, status) => update.mutate({ id: item.id, status })} />)}
-        </div>
-      </section>}
-
-      {showGames && gamesQuery.isLoading && <StateBlock variant={viewMode === 'list' ? 'loading-rows' : 'loading-deck'} skeletonCount={4} />}
-      {showGames && gamesQuery.isError && (
-        <button type="button" className="min-h-11 text-primary" onClick={() => void gamesQuery.refetch()}>
-          {isRu ? 'Не удалось загрузить игры · Повторить' : 'Could not load games · Retry'}
-        </button>
-      )}
-      {showGames && visibleGames.length > 0 && (
-        <section className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xl font-extrabold tracking-tight">
-              {t('gamesStatsTitle')} · {visibleGames.length}
-            </h2>
-            <Link
-              href="/games/library"
-              className="inline-flex items-center gap-1 text-sm font-bold text-[var(--iris)] hover:underline"
-            >
-              <span>{t('allGamesLink')}</span>
-              <ArrowUpRight className="h-4 w-4" aria-hidden />
-            </Link>
-          </div>
-
-          {viewMode === 'list' ? (
-            <div className="rounded-[var(--radius-panel)] border border-border bg-card px-4 sm:px-5">
-              {visibleGames.map((game) => {
-                const genre = game.genres?.[0] ? localizeGameGenre(game.genres[0], lang) : null;
-                const platform =
-                  game.platformName ||
-                  game.platforms?.[0]?.name ||
-                  null;
+            {visibleItems.map((entry) => {
+              if (entry.kind === 'anime' && entry.anime) {
+                const item = entry.anime;
                 return (
                   <MediaRow
-                    key={game.igdbId}
+                    key={entry.key}
+                    title={entry.title}
+                    subtitle={
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        {renderKindPill(entry)}
+                        {filter === 'all' ? renderStatusPill(entry.status, 'anime') : null}
+                        <span>
+                          {[
+                            item.releaseYear ? String(item.releaseYear) : null,
+                            item.genres?.[0]?.name,
+                            item.personalRating ? `★ ${item.personalRating}/10` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </span>
+                    }
+                    posterUrl={item.coverImage}
+                    kind="anime"
+                    onOpen={() => setSelectedAnime(item)}
+                    stat={
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-xs font-bold text-foreground">
+                          <span>
+                            {item.watchedEpisodes} / {item.totalEpisodes || '?'}
+                          </span>
+                          {item.rating > 0 ? (
+                            <span className="text-amber-400">★ {item.rating.toFixed(1)}</span>
+                          ) : null}
+                        </div>
+                        <EpisodeProgressMeter
+                          watchedEpisodes={item.watchedEpisodes}
+                          totalEpisodes={item.totalEpisodes}
+                          episodesAired={item.episodesAired}
+                          status={item.status}
+                        />
+                      </div>
+                    }
+                  />
+                );
+              }
+
+              if (entry.kind === 'game' && entry.game) {
+                const game = entry.game;
+                const genre = game.genres?.[0] ? localizeGameGenre(game.genres[0], lang) : null;
+                const platform = game.platformName || game.platforms?.[0]?.name || null;
+                return (
+                  <MediaRow
+                    key={entry.key}
                     title={game.title}
-                    subtitle={[
-                      game.releaseYear ? String(game.releaseYear) : null,
-                      genre,
-                      platform,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                    subtitle={
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        {renderKindPill(entry)}
+                        {filter === 'all' ? renderStatusPill(entry.status, 'game') : null}
+                        <span>
+                          {[game.releaseYear ? String(game.releaseYear) : null, genre, platform]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </span>
+                    }
                     posterUrl={game.coverUrl}
                     kind="game"
                     onOpen={() => setSelectedGameId(game.igdbId)}
@@ -498,32 +628,129 @@ function ProfileCollection() {
                     }
                   />
                 );
-              })}
-            </div>
-          ) : (
-            <div
-              className={cn(
-                'grid gap-2 sm:gap-4',
-                viewMode === 'portraits'
-                  ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-                  : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
-              )}
-            >
-              {visibleGames.map((game) => {
-                const genre = game.genres?.[0] ? localizeGameGenre(game.genres[0], lang) : null;
-                const platform =
-                  game.platformName ||
-                  game.platforms?.[0]?.name ||
-                  null;
+              }
+
+              if (entry.kind === 'release' && entry.release) {
+                const rel = entry.release;
+                const genre = (isRu && rel.genreRu ? rel.genreRu : rel.genre) || null;
+                const year = rel.releaseDate?.slice(0, 4) || null;
+                return (
+                  <MediaRow
+                    key={entry.key}
+                    title={entry.title}
+                    subtitle={
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        {renderKindPill(entry)}
+                        {filter === 'all' ? renderStatusPill(entry.status, 'release') : null}
+                        <span>{[year, genre].filter(Boolean).join(' · ')}</span>
+                      </span>
+                    }
+                    posterUrl={rel.posterPath ? `${TMDB_POSTER_BASE}${rel.posterPath}` : null}
+                    kind={rel.type === 'movie' ? 'movie' : 'show'}
+                    onOpen={() => openDetail(watchlistItemToCatalogItem(rel))}
+                    stat={
+                      <div className="flex items-center justify-end gap-2 text-xs font-bold">
+                        {rel.rating ? (
+                          <span className="text-amber-400">★ {rel.rating.toFixed(1)}</span>
+                        ) : null}
+                      </div>
+                    }
+                  />
+                );
+              }
+
+              return null;
+            })}
+          </div>
+        ) : (
+          <div
+            className={cn(
+              'grid gap-2 sm:gap-4',
+              viewMode === 'portraits'
+                ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+                : 'grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
+            )}
+          >
+            {visibleItems.map((entry) => {
+              if (entry.kind === 'anime' && entry.anime) {
+                const item = entry.anime;
                 return (
                   <MediaCard
-                    key={game.igdbId}
+                    key={entry.key}
+                    title={entry.title}
+                    posterUrl={item.coverImage}
+                    backdropQuery={{
+                      title: item.titleRomaji || item.titleRussian,
+                      altTitle: item.titleRussian,
+                      year: item.releaseYear || null,
+                      mediaType: 'tv',
+                      isAnime: true,
+                    }}
+                    kind="anime"
+                    mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
+                    onOpen={() => setSelectedAnime(item)}
+                    corner={renderKindPill(entry)}
+                    footer={
+                      ['watching', 'rewatching'].includes(item.watchStatus ?? '') &&
+                      item.watchedEpisodes < (item.episodesAired ?? item.totalEpisodes) ? (
+                        <Button
+                          type="button"
+                          className="min-h-11 w-full"
+                          disabled={markingId !== null}
+                          onClick={() => handleMarkEpisode(item, item.watchedEpisodes + 1, item.watchedEpisodes)}
+                        >
+                          {isRu ? 'Серия' : 'Episode'} {item.watchedEpisodes + 1} ✓
+                        </Button>
+                      ) : undefined
+                    }
+                    stamp={
+                      item.personalRating ? (
+                        <>
+                          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden />
+                          <span>{item.personalRating}/10</span>
+                        </>
+                      ) : item.rating > 0 ? (
+                        <>
+                          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden />
+                          <span>{item.rating.toFixed(1)}</span>
+                        </>
+                      ) : undefined
+                    }
+                    metaLine={
+                      <>
+                        <span className="truncate">
+                          {item.genres?.[0]?.name || (item.releaseYear ? String(item.releaseYear) : 'TV')}
+                        </span>
+                        <span>
+                          {item.watchedEpisodes} / {item.totalEpisodes || '?'}
+                        </span>
+                      </>
+                    }
+                  >
+                    <EpisodeProgressMeter
+                      watchedEpisodes={item.watchedEpisodes}
+                      totalEpisodes={item.totalEpisodes}
+                      episodesAired={item.episodesAired}
+                      status={item.status}
+                    />
+                  </MediaCard>
+                );
+              }
+
+              if (entry.kind === 'game' && entry.game) {
+                const game = entry.game;
+                const genre = game.genres?.[0] ? localizeGameGenre(game.genres[0], lang) : null;
+                const platform = game.platformName || game.platforms?.[0]?.name || null;
+                return (
+                  <MediaCard
+                    key={entry.key}
                     title={game.title}
                     posterUrl={game.coverUrl}
                     backdropUrl={game.backdropUrl}
                     kind="game"
                     mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
                     onOpen={() => setSelectedGameId(game.igdbId)}
+                    corner={renderKindPill(entry)}
                     stamp={
                       game.personalRating ? (
                         <>
@@ -552,14 +779,83 @@ function ProfileCollection() {
                         </span>
                       </>
                     }
-                  />
+                  >
+                    {filter === 'all' ? (
+                      <div className="flex items-center justify-between gap-2">
+                        {renderStatusPill(entry.status, 'game')}
+                        {platform && game.hoursPlayed != null && game.hoursPlayed > 0 ? (
+                          <span className="truncate text-[11px] font-semibold text-muted-foreground">
+                            {platform}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </MediaCard>
                 );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-      {/* Секция «В планах на сезоны» (как plannedSeasons() в демо) */}
+              }
+
+              if (entry.kind === 'release' && entry.release) {
+                const rel = entry.release;
+                const genre = (isRu && rel.genreRu ? rel.genreRu : rel.genre) || null;
+                const year = rel.releaseDate?.slice(0, 4) || null;
+                return (
+                  <MediaCard
+                    key={entry.key}
+                    title={entry.title}
+                    posterUrl={rel.posterPath ? `${TMDB_POSTER_BASE}${rel.posterPath}` : null}
+                    backdropQuery={{
+                      tmdbId: rel.tmdbId,
+                      title: rel.title,
+                      altTitle: rel.titleRu,
+                      mediaType: rel.type === 'movie' ? 'movie' : 'tv',
+                      isAnime: false,
+                    }}
+                    kind={rel.type === 'movie' ? 'movie' : 'show'}
+                    mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
+                    onOpen={() => openDetail(watchlistItemToCatalogItem(rel))}
+                    corner={renderKindPill(entry)}
+                    stamp={
+                      rel.rating ? (
+                        <>
+                          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden />
+                          <span>{rel.rating.toFixed(1)}</span>
+                        </>
+                      ) : undefined
+                    }
+                    metaLine={
+                      <>
+                        <span className="truncate">{genre || year || 'TMDB'}</span>
+                        <span>{year || (rel.type === 'movie' ? (isRu ? 'Фильм' : 'Movie') : (isRu ? 'Сериал' : 'Show'))}</span>
+                      </>
+                    }
+                    footer={
+                      rel.status === 'watching' ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          className="min-h-10 w-full text-xs font-bold"
+                          onClick={() => updateRelease.mutate({ id: rel.id, status: 'watched' })}
+                        >
+                          {isRu ? 'Отметить просмотренным' : 'Mark completed'}
+                        </Button>
+                      ) : undefined
+                    }
+                  >
+                    {filter === 'all' ? (
+                      <div>{renderStatusPill(entry.status, 'release')}</div>
+                    ) : null}
+                  </MediaCard>
+                );
+              }
+
+              return null;
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Секция «В планах на сезоны» */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xl font-extrabold tracking-tight">
@@ -574,11 +870,21 @@ function ProfileCollection() {
           </Link>
         </div>
 
-        {plans.length > 0 && <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {plans.map(item => <MediaCard key={item.id} kind="anime" title={(isRu && item.titleRussian) || item.titleRomaji || item.titleRussian}
-            posterUrl={item.coverImage} onOpen={() => setSelectedAnime(item)} mode="frames"
-            metaLine={<span>{item.releaseYear ?? '—'}</span>} />)}
-        </div>}
+        {plans.length > 0 && (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {plans.map((item) => (
+              <MediaCard
+                key={item.id}
+                kind="anime"
+                title={(isRu && item.titleRussian) || item.titleRomaji || item.titleRussian}
+                posterUrl={item.coverImage}
+                onOpen={() => setSelectedAnime(item)}
+                mode="frames"
+                metaLine={<span>{item.releaseYear ?? '—'}</span>}
+              />
+            ))}
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
           {[
             {
@@ -620,7 +926,10 @@ function ProfileCollection() {
           anime={selectedAnime}
           open={Boolean(selectedAnime)}
           onOpenChange={(open) => {
-            if (!open) { setSelectedAnime(null); void animeQuery.refetch(); }
+            if (!open) {
+              setSelectedAnime(null);
+              void animeQuery.refetch();
+            }
           }}
         />
       ) : null}

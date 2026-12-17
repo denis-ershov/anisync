@@ -305,6 +305,18 @@
       "anime": "Anime",
       "releases": "Releases",
       "games": "Games"
+    },
+    "statusFilter": {
+      "all": "All",
+      "inProgress": "In progress",
+      "watching": "Watching",
+      "playing": "Playing",
+      "planned": "Planned",
+      "finished": "Completed",
+      "completed": "Completed",
+      "gamesCompleted": "Completed",
+      "onHold": "On hold",
+      "dropped": "Dropped"
     }
   },
   "SettingsLayout": {
@@ -953,7 +965,65 @@
     "title": "Games",
     "tabs": {
       "catalog": "Catalog",
+      "releases": "Releases",
       "library": "My Games"
+    },
+    "releases": {
+      "heroPrefix": "New",
+      "heroSuffix": "games",
+      "countReleases": "{count, plural, one {# release} other {# releases}}",
+      "inYourList": "{count} in your list",
+      "prevMonth": "Previous month",
+      "nextMonth": "Next month",
+      "todayMonth": "Today",
+      "filterOnlyMine": "In my list only",
+      "filterNoPorts": "New releases only (no ports)",
+      "legendRelease": "Monthly release",
+      "legendInList": "In your list",
+      "quickAddPlan": "Add to Want to Play",
+      "details": "Details",
+      "gameFallback": "Game",
+      "portOn": "Now on {platforms}",
+      "portGeneric": "Port / edition",
+      "openDayFocus": "Expand detailed day view",
+      "expandDay": "Expand day showcase",
+      "collapseDay": "Collapse day",
+      "collapseShort": "Collapse",
+      "hideDayDrawer": "Hide day showcase",
+      "moreCount": "{count} more",
+      "showAllDay": "Show all {count}",
+      "allShownBelow": "All {count} shown below",
+      "dayShowcaseHint": "day showcase",
+      "weekTitle": "Week {num} · {from}–{to}",
+      "noMajorReleases": "No major releases announced for these dates yet",
+      "miniMapAria": "Jump to day of month",
+      "loadError": "Failed to load release calendar",
+      "emptyTitle": "No releases match your filters",
+      "emptyDescription": "Try another month or clear active filters.",
+      "resetFilters": "Reset filters",
+      "sort": {
+        "date": "Release date",
+        "rating": "IGDB Rating",
+        "mine": "My list first"
+      },
+      "views": {
+        "ariaLabel": "Releases display mode",
+        "mosaic": "Mosaic calendar",
+        "bento": "Bento weeks",
+        "weeks": "Editorial weeks",
+        "frames": "Frames",
+        "portraits": "Posters",
+        "list": "List"
+      },
+      "criteriaAria": "Release calendar principles",
+      "criteria": {
+        "qualityTitle": "Notable monthly releases",
+        "qualityText": "Curated by IGDB hype and ratings without catalog clutter.",
+        "libraryTitle": "Synced with your library",
+        "libraryText": "Games from your list highlight in mint and appear in My Week.",
+        "portsTitle": "Full releases & ports",
+        "portsText": "New-platform ports are tagged separately and toggleable with one filter."
+      }
     },
     "spotlight": "In the Spotlight",
     "allGames": "All Games",

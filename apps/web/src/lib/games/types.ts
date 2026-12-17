@@ -50,6 +50,24 @@ export interface GameCatalogCardDto {
   libraryEntry: GameLibraryEntryDto | null;
 }
 
+export interface GameReleaseItemDto extends GameCatalogCardDto {
+  releaseDate: string;
+  releaseDay: number;
+  isPort: boolean;
+  portPlatforms: string[];
+  studio: string | null;
+  hypes: number | null;
+  featured: boolean;
+}
+
+export interface GameReleasesMonthResponseDto {
+  month: string;
+  year: number;
+  monthNumber: number;
+  items: GameReleaseItemDto[];
+  heroGameId: number | null;
+}
+
 export interface GameTimeToBeatDto {
   hastilyHours: number | null;
   normallyHours: number | null;
