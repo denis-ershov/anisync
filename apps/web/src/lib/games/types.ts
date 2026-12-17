@@ -67,10 +67,14 @@ export interface GameRelatedItemDto {
   igdbRating: number | null;
 }
 
+export type GameReleaseDatePrecision = 'day' | 'month' | 'quarter' | 'year' | 'tba';
+
 export interface GamePlatformReleaseDateDto {
   platformName: string;
   date: string | null;
   human: string | null;
+  precision: GameReleaseDatePrecision;
+  region: string | null;
 }
 
 export interface GameLanguageBreakdownDto {

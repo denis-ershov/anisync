@@ -2,9 +2,10 @@
 
 import Image from 'next/image';
 import { Gamepad2, Star } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { GameStatusButton } from '@/components/games/game-status-button';
+import { localizeGameGenre } from '@/lib/games/dictionaries';
 import type { GameLibraryStatus } from '@/lib/games/types';
 import { cn } from '@/lib/utils';
 
@@ -30,8 +31,10 @@ type GameCardProps = {
 
 export function GameCard({ game, busy, onOpen, onSelectStatus, onRemove }: GameCardProps) {
   const t = useTranslations('Games');
+  const locale = useLocale();
+  const primaryGenre = game.genres[0] ? localizeGameGenre(game.genres[0], locale) : null;
   const subtitleParts = [
-    game.platformName || game.genres[0] || null,
+    game.platformName || primaryGenre,
     game.releaseYear ? String(game.releaseYear) : null,
     game.personalRating ? t('myRatingShort', { rating: game.personalRating }) : null,
   ].filter(Boolean);
@@ -95,6 +98,7 @@ export function GameCard({ game, busy, onOpen, onSelectStatus, onRemove }: GameC
         <div className="mt-auto pt-0.5">
           <GameStatusButton
             status={game.status}
+            gameTitle={game.title}
             disabled={busy}
             onSelectStatus={onSelectStatus}
             onRemove={onRemove}

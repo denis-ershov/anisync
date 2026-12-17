@@ -372,13 +372,22 @@ export class GameService {
       platform?: string;
       genre?: string;
       sort?: 'updated' | 'rating' | 'personal' | 'year';
+      page?: number;
+      pageSize?: number;
     }
   ): Promise<{
     items: GameLibraryEntryDto[];
     counts: Record<GameLibraryStatus | 'all', number>;
     facets: { platforms: string[]; genres: string[] };
+    page: number;
+    pageSize: number;
+    hasMore: boolean;
   }> {
     await this.assertEnabledForUser(userId);
+
+    const page = Math.max(1, Math.min(100, Math.floor(filter?.page ?? 1)));
+    const pageSize = Math.max(6, Math.min(60, Math.floor(filter?.pageSize ?? 24)));
+    const offset = (page - 1) * pageSize;
 
     const conditions: SQL[] = [eq(gameLibraryEntries.userId, userId)];
     if (filter?.status && filter.status !== 'all') {
@@ -405,40 +414,43 @@ export class GameService {
             ? [sql`${gameLibraryEntries.releaseYear} DESC NULLS LAST`, desc(gameLibraryEntries.updatedAt)]
             : [desc(gameLibraryEntries.updatedAt)];
 
-    const [rows, counts, facetRows] = await Promise.all([
+    const [rows, counts, platformFacetRows, genreFacetRows] = await Promise.all([
       db
         .select()
         .from(gameLibraryEntries)
         .where(and(...conditions))
-        .orderBy(...orderByClause),
+        .orderBy(...orderByClause)
+        .limit(pageSize + 1)
+        .offset(offset),
       this.getLibraryCounts(userId),
-      db
-        .select({
-          platformName: gameLibraryEntries.platformName,
-          genres: gameLibraryEntries.genres,
-        })
-        .from(gameLibraryEntries)
-        .where(eq(gameLibraryEntries.userId, userId)),
+      db.execute(
+        sql`SELECT DISTINCT platform_name AS name FROM game_library_entries WHERE user_id = ${userId} AND platform_name IS NOT NULL ORDER BY name ASC`
+      ),
+      db.execute(
+        sql`SELECT DISTINCT g AS name FROM game_library_entries, jsonb_array_elements_text(genres) AS g WHERE user_id = ${userId} ORDER BY name ASC`
+      ),
     ]);
 
-    const platformsSet = new Set<string>();
-    const genresSet = new Set<string>();
-    for (const row of facetRows) {
-      if (row.platformName) platformsSet.add(row.platformName);
-      if (Array.isArray(row.genres)) {
-        for (const g of row.genres) {
-          if (g) genresSet.add(g);
-        }
-      }
-    }
+    const hasMore = rows.length > pageSize;
+    const slicedRows = hasMore ? rows.slice(0, pageSize) : rows;
+
+    const extractNames = (res: unknown): string[] => {
+      const list = Array.isArray(res) ? res : ((res as { rows?: unknown[] })?.rows ?? []);
+      return list
+        .map((r) => (r && typeof r === 'object' ? String((r as { name?: unknown }).name ?? '') : ''))
+        .filter(Boolean);
+    };
 
     return {
-      items: rows.map(mapLibraryRow),
+      items: slicedRows.map(mapLibraryRow),
       counts,
       facets: {
-        platforms: Array.from(platformsSet).sort(),
-        genres: Array.from(genresSet).sort(),
+        platforms: extractNames(platformFacetRows),
+        genres: extractNames(genreFacetRows),
       },
+      page,
+      pageSize,
+      hasMore,
     };
   }
 

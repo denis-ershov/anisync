@@ -12,15 +12,7 @@ const CURRENT_VERSION = 'v1';
 
 let warnedFallbackKey = false;
 
-function deriveKey(purpose: string): Buffer {
-  const dedicatedKey = process.env.IGDB_ENCRYPTION_KEY?.trim();
-  if (!dedicatedKey && process.env.NODE_ENV === 'production' && !warnedFallbackKey) {
-    warnedFallbackKey = true;
-    log.warn(
-      'IGDB_ENCRYPTION_KEY is not set; falling back to JWT_SECRET. Set a dedicated IGDB_ENCRYPTION_KEY so rotating JWT_SECRET does not invalidate encrypted IGDB credentials.'
-    );
-  }
-  const master = dedicatedKey || env.JWT_SECRET;
+function deriveKeyFromMaster(master: string, purpose: string): Buffer {
   const derived = crypto.hkdfSync(
     'sha256',
     Buffer.from(master, 'utf8'),
@@ -31,12 +23,32 @@ function deriveKey(purpose: string): Buffer {
   return Buffer.from(derived);
 }
 
+function getPrimaryMasterKey(): string {
+  const dedicatedKey = process.env.IGDB_ENCRYPTION_KEY?.trim();
+  if (!dedicatedKey && process.env.NODE_ENV === 'production' && !warnedFallbackKey) {
+    warnedFallbackKey = true;
+    log.warn(
+      'IGDB_ENCRYPTION_KEY is not set; falling back to JWT_SECRET. Set IGDB_ENCRYPTION_KEY (and IGDB_ENCRYPTION_KEY_PREVIOUS during rotation) for independent key lifecycle.'
+    );
+  }
+  return dedicatedKey || env.JWT_SECRET;
+}
+
+function getDecryptionCandidateMasterKeys(): string[] {
+  const candidates = [
+    process.env.IGDB_ENCRYPTION_KEY?.trim(),
+    process.env.IGDB_ENCRYPTION_KEY_PREVIOUS?.trim(),
+    env.JWT_SECRET,
+  ].filter((v): v is string => Boolean(v));
+  return Array.from(new Set(candidates));
+}
+
 /**
  * Шифрует пользовательский секрет с помощью AES-256-GCM и AAD-привязкой к владельцу.
  * Формат: v1:<iv_b64>:<authTag_b64>:<ciphertext_b64>
  */
 export function encryptSecret(plaintext: string, aad: string, purpose = 'igdb-credentials'): string {
-  const key = deriveKey(purpose);
+  const key = deriveKeyFromMaster(getPrimaryMasterKey(), purpose);
   const iv = crypto.randomBytes(IV_LENGTH);
   const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
   cipher.setAAD(Buffer.from(aad, 'utf8'));
@@ -53,7 +65,8 @@ export function encryptSecret(plaintext: string, aad: string, purpose = 'igdb-cr
 }
 
 /**
- * Расшифровывает секрет, проверяя тег аутентификации и AAD (привязку к userId).
+ * Расшифровывает секрет с проверкой GCM auth tag и AAD.
+ * Поддерживает плавную ротацию ключей (IGDB_ENCRYPTION_KEY -> IGDB_ENCRYPTION_KEY_PREVIOUS -> JWT_SECRET).
  */
 export function decryptSecret(payload: string, aad: string, purpose = 'igdb-credentials'): string {
   const parts = payload.split(':');
@@ -66,11 +79,22 @@ export function decryptSecret(payload: string, aad: string, purpose = 'igdb-cred
   const authTag = Buffer.from(tagB64, 'base64');
   const encrypted = Buffer.from(dataB64, 'base64');
 
-  const key = deriveKey(purpose);
-  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
-  decipher.setAAD(Buffer.from(aad, 'utf8'));
-  decipher.setAuthTag(authTag);
+  const masters = getDecryptionCandidateMasterKeys();
+  let lastError: unknown;
 
-  const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
-  return decrypted.toString('utf8');
+  for (const master of masters) {
+    try {
+      const key = deriveKeyFromMaster(master, purpose);
+      const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
+      decipher.setAAD(Buffer.from(aad, 'utf8'));
+      decipher.setAuthTag(authTag);
+
+      const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+      return decrypted.toString('utf8');
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('Failed to decrypt secret');
 }

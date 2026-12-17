@@ -33,6 +33,14 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
+import {
+  localizeGameGenre,
+  localizeGameLanguage,
+  localizeGameMode,
+  localizeGamePerspective,
+  localizeGameRegion,
+  localizeGameTheme,
+} from '@/lib/games/dictionaries';
 import type {
   GameDetailDto,
   GameLibraryEntryDto,
@@ -213,7 +221,10 @@ export function GameDetailModal({
 
   const tags = [
     game?.releaseYear,
-    game?.genres.slice(0, 2).join(', '),
+    game?.genres
+      .slice(0, 2)
+      .map((g) => localizeGameGenre(g, locale))
+      .join(', '),
     game?.developers[0],
   ].filter(Boolean);
 
@@ -274,7 +285,7 @@ export function GameDetailModal({
                 {td('mode')}
               </div>
               <div className="mt-1 truncate text-xs font-bold text-foreground">
-                {game.gameModes[0] || '—'}
+                {game.gameModes[0] ? localizeGameMode(game.gameModes[0], locale) : '—'}
               </div>
             </div>
 
@@ -451,13 +462,17 @@ export function GameDetailModal({
               {game.gameModes.length > 0 ? (
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-muted-foreground">{td('gameModes')}</dt>
-                  <dd className="text-right font-bold">{game.gameModes.join(', ')}</dd>
+                  <dd className="text-right font-bold">
+                    {game.gameModes.map((m) => localizeGameMode(m, locale)).join(', ')}
+                  </dd>
                 </div>
               ) : null}
               {game.playerPerspectives.length > 0 ? (
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-muted-foreground">{td('perspectives')}</dt>
-                  <dd className="text-right font-bold">{game.playerPerspectives.join(', ')}</dd>
+                  <dd className="text-right font-bold">
+                    {game.playerPerspectives.map((p) => localizeGamePerspective(p, locale)).join(', ')}
+                  </dd>
                 </div>
               ) : null}
               {game.engines.length > 0 ? (
@@ -481,7 +496,9 @@ export function GameDetailModal({
               {game.themes.length > 0 ? (
                 <div className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-muted-foreground">{td('themes')}</dt>
-                  <dd className="text-right font-bold">{game.themes.join(', ')}</dd>
+                  <dd className="text-right font-bold">
+                    {game.themes.map((th) => localizeGameTheme(th, locale)).join(', ')}
+                  </dd>
                 </div>
               ) : null}
             </dl>
@@ -494,11 +511,16 @@ export function GameDetailModal({
               <div className="grid grid-cols-1 gap-1.5 rounded-[var(--radius-control)] border border-border bg-card px-4 py-2.5 text-xs sm:grid-cols-2">
                 {game.releaseDatesByPlatform.map((item) => (
                   <div
-                    key={`${item.platformName}-${item.date || item.human}`}
+                    key={`${item.platformName}-${item.region ?? ''}-${item.date || item.human}`}
                     className="flex items-center justify-between gap-2 py-1"
                   >
-                    <span className="font-semibold text-muted-foreground">{item.platformName}</span>
-                    <span className="font-bold text-foreground">{item.date || item.human || 'TBA'}</span>
+                    <span className="truncate font-semibold text-muted-foreground">
+                      {item.platformName}
+                      {item.region ? ` · ${localizeGameRegion(item.region, locale)}` : ''}
+                    </span>
+                    <span className="shrink-0 font-bold text-foreground">
+                      {item.precision === 'day' ? item.date || item.human || 'TBA' : item.human || 'TBA'}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -515,13 +537,17 @@ export function GameDetailModal({
                 {game.languages.audio.length > 0 ? (
                   <div>
                     <span className="font-bold text-muted-foreground">{td('audioLanguages')}: </span>
-                    <span className="text-foreground/90">{game.languages.audio.join(', ')}</span>
+                    <span className="text-foreground/90">
+                      {game.languages.audio.map((l) => localizeGameLanguage(l, locale)).join(', ')}
+                    </span>
                   </div>
                 ) : null}
                 {game.languages.subtitles.length > 0 ? (
                   <div>
                     <span className="font-bold text-muted-foreground">{td('subtitleLanguages')}: </span>
-                    <span className="text-foreground/90">{game.languages.subtitles.join(', ')}</span>
+                    <span className="text-foreground/90">
+                      {game.languages.subtitles.map((l) => localizeGameLanguage(l, locale)).join(', ')}
+                    </span>
                   </div>
                 ) : null}
                 {game.languages.steamLanguagesText ? (

@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Search } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { Loader2, Search } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 
 import { GameCard } from '@/components/games/game-card';
 import { GameDetailModal } from '@/components/games/game-detail-modal';
 import { GamesSubnav } from '@/components/games/games-subnav';
 import { StateBlock } from '@/components/shared';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -20,6 +21,7 @@ import {
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import { localizeGameGenre } from '@/lib/games/dictionaries';
 import type { GameLibraryEntryDto, GameLibraryStatus } from '@/lib/games/types';
 import { cn } from '@/lib/utils';
 import { useRouter } from '@/navigation';
@@ -39,6 +41,7 @@ const DEFAULT_QUERY = {
 
 export function GamesLibraryView() {
   const t = useTranslations('Games');
+  const locale = useLocale();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, isLoading: authLoading } = useAuth();
@@ -71,6 +74,9 @@ export function GamesLibraryView() {
     genres: [],
   });
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
@@ -90,53 +96,71 @@ export function GamesLibraryView() {
     DEFAULT_QUERY
   );
 
-  const loadLibrary = useCallback(async () => {
-    if (!igdbEnabled) {
-      setLoading(false);
-      return;
-    }
-
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setLoading(true);
-    setError(null);
-    try {
-      const qs = new URLSearchParams();
-      if (statusTab !== 'all') qs.set('status', statusTab);
-      if (debouncedQuery) qs.set('q', debouncedQuery);
-      if (platformFilter !== 'all') qs.set('platform', platformFilter);
-      if (genreFilter !== 'all') qs.set('genre', genreFilter);
-      qs.set('sort', sort);
-
-      const res = await fetch(`/api/games/library?${qs.toString()}`, {
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to load library');
+  const loadLibrary = useCallback(
+    async (targetPage = 1, append = false) => {
+      if (!igdbEnabled) {
+        setLoading(false);
+        return;
       }
 
-      setItems((data.items ?? []) as GameLibraryEntryDto[]);
-      if (data.counts) {
-        setCounts(data.counts);
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+        setError(null);
       }
-      if (data.facets) {
-        setFacets(data.facets);
+
+      try {
+        const qs = new URLSearchParams();
+        if (statusTab !== 'all') qs.set('status', statusTab);
+        if (debouncedQuery) qs.set('q', debouncedQuery);
+        if (platformFilter !== 'all') qs.set('platform', platformFilter);
+        if (genreFilter !== 'all') qs.set('genre', genreFilter);
+        qs.set('sort', sort);
+        qs.set('page', String(targetPage));
+        qs.set('pageSize', '24');
+
+        const res = await fetch(`/api/games/library?${qs.toString()}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to load library');
+        }
+
+        const fetched = (data.items ?? []) as GameLibraryEntryDto[];
+        setItems((prev) => {
+          if (!append) return fetched;
+          const seen = new Set(prev.map((g) => g.igdbId));
+          return [...prev, ...fetched.filter((g) => !seen.has(g.igdbId))];
+        });
+        setPage(targetPage);
+        setHasMore(Boolean(data.hasMore));
+        if (data.counts) {
+          setCounts(data.counts);
+        }
+        if (data.facets) {
+          setFacets(data.facets);
+        }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Failed to load library');
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
       }
-    } catch (err) {
-      if ((err as Error)?.name === 'AbortError') return;
-      setError(err instanceof Error ? err.message : 'Failed to load library');
-    } finally {
-      setLoading(false);
-    }
-  }, [igdbEnabled, statusTab, debouncedQuery, platformFilter, genreFilter, sort]);
+    },
+    [igdbEnabled, statusTab, debouncedQuery, platformFilter, genreFilter, sort]
+  );
 
   useEffect(() => {
     if (authLoading) return;
-    void loadLibrary();
+    void loadLibrary(1, false);
   }, [authLoading, loadLibrary]);
 
   const handleStatusChange = async (item: GameLibraryEntryDto, nextStatus: GameLibraryStatus) => {
@@ -260,7 +284,7 @@ export function GamesLibraryView() {
                   <SelectItem value="all">{t('allGenres')}</SelectItem>
                   {facets.genres.map((g) => (
                     <SelectItem key={g} value={g}>
-                      {g}
+                      {localizeGameGenre(g, locale)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -307,28 +331,44 @@ export function GamesLibraryView() {
             onAction={() => router.push('/games/catalog')}
           />
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {items.map((item) => (
-              <GameCard
-                key={item.igdbId}
-                game={{
-                  igdbId: item.igdbId,
-                  title: item.title,
-                  coverUrl: item.coverUrl,
-                  releaseYear: item.releaseYear,
-                  genres: item.genres,
-                  igdbRating: item.igdbRating,
-                  status: item.status,
-                  platformName: item.platformName,
-                  personalRating: item.personalRating,
-                }}
-                busy={busyId === item.igdbId}
-                onOpen={() => setSelectedGameId(item.igdbId)}
-                onSelectStatus={(nextStatus) => handleStatusChange(item, nextStatus)}
-                onRemove={() => handleRemove(item.igdbId)}
-              />
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+              {items.map((item) => (
+                <GameCard
+                  key={item.igdbId}
+                  game={{
+                    igdbId: item.igdbId,
+                    title: item.title,
+                    coverUrl: item.coverUrl,
+                    releaseYear: item.releaseYear,
+                    genres: item.genres,
+                    igdbRating: item.igdbRating,
+                    status: item.status,
+                    platformName: item.platformName,
+                    personalRating: item.personalRating,
+                  }}
+                  busy={busyId === item.igdbId}
+                  onOpen={() => setSelectedGameId(item.igdbId)}
+                  onSelectStatus={(nextStatus) => handleStatusChange(item, nextStatus)}
+                  onRemove={() => handleRemove(item.igdbId)}
+                />
+              ))}
+            </div>
+
+            {hasMore ? (
+              <div className="flex justify-center pt-2">
+                <Button
+                  variant="secondary"
+                  className="min-h-11 px-6 font-bold"
+                  disabled={loadingMore}
+                  onClick={() => void loadLibrary(page + 1, true)}
+                >
+                  {loadingMore ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  {t('loadMore')}
+                </Button>
+              </div>
+            ) : null}
+          </>
         )}
       </div>
 

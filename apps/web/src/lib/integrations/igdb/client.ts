@@ -10,6 +10,7 @@ import type {
   GamePlatformRef,
   GamePlatformReleaseDateDto,
   GameRelatedItemDto,
+  GameReleaseDatePrecision,
   GameSystemRequirementsDto,
   GameTimeToBeatDto,
 } from '@/lib/games/types';
@@ -100,15 +101,35 @@ function setBoundedTokenCache(key: string, value: CachedToken) {
   tokenCache.set(key, value);
 }
 
-/** Распределённый (Redis) + локальный ограничитель 4 req/s на конкретное приложение IGDB. */
-async function enforceIgdbRateLimit(scope: string): Promise<void> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const rate = await checkRateLimit(`igdb:${scope}`, 4, 1);
+/**
+ * Строгий распределённый (Redis) + локальный ограничитель 4 req/s на конкретное приложение IGDB.
+ * Гарантирует получение разрешения до отправки; при исчерпании бюджета ожидания бросает 429.
+ */
+export async function enforceIgdbRateLimit(
+  scope: string,
+  options?: { maxWaitMs?: number; limitPerSecond?: number }
+): Promise<void> {
+  const maxWaitMs = options?.maxWaitMs ?? 4_000;
+  const limitPerSecond = options?.limitPerSecond ?? 4;
+  const deadline = Date.now() + maxWaitMs;
+
+  while (true) {
+    const rate = await checkRateLimit(`igdb:${scope}`, limitPerSecond, 1);
     if (rate.allowed) {
       return;
     }
-    const waitMs = 280 * (attempt + 1);
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
+
+    const nowMs = Date.now();
+    const remainingBudget = deadline - nowMs;
+    if (remainingBudget <= 0) {
+      throw new IgdbApiError('Превышен лимит запросов IGDB (4 req/s)', 429, 'RATE_LIMITED');
+    }
+
+    // Ждём до конца текущего 1-секундного окна с небольшим джиттером, чтобы избежать стадного эффекта
+    const resetMs = Math.max(150, rate.resetAtSeconds * 1000 - nowMs);
+    const jitterMs = Math.floor(Math.random() * 60);
+    const sleepMs = Math.min(remainingBudget, Math.min(1_050, resetMs) + jitterMs);
+    await new Promise((resolve) => setTimeout(resolve, sleepMs));
   }
 }
 
@@ -635,40 +656,83 @@ export function buildLanguageBreakdown(
   };
 }
 
+const IGDB_DATE_CATEGORY_PRECISION: Record<number, GameReleaseDatePrecision> = {
+  0: 'day', // YYYYMMMMDD
+  1: 'month', // YYYYMMMM
+  2: 'year', // YYYY
+  3: 'quarter', // YYYYQ1
+  4: 'quarter', // YYYYQ2
+  5: 'quarter', // YYYYQ3
+  6: 'quarter', // YYYYQ4
+  7: 'tba', // TBD
+};
+
+const IGDB_REGION_LABELS: Record<number, string> = {
+  1: 'Europe',
+  2: 'North America',
+  3: 'Australia',
+  4: 'New Zealand',
+  5: 'Japan',
+  6: 'China',
+  7: 'Asia',
+  8: 'Worldwide',
+  9: 'Korea',
+  10: 'Brazil',
+};
+
 export function mapReleaseDatesByPlatform(
   rawDates:
     | Array<{
         date?: number;
         human?: string;
+        category?: number;
+        region?: number;
         platform?: { name?: string; abbreviation?: string };
       }>
     | undefined
 ): GamePlatformReleaseDateDto[] {
   if (!Array.isArray(rawDates)) return [];
-  const byPlatform = new Map<string, { ts: number; dto: GamePlatformReleaseDateDto }>();
+  const seen = new Map<string, { ts: number; dto: GamePlatformReleaseDateDto }>();
 
   for (const item of rawDates) {
     const rawName = item?.platform?.abbreviation || item?.platform?.name;
     if (!rawName) continue;
     const platformName = normalizePlatformName(rawName);
+    const precision: GameReleaseDatePrecision =
+      typeof item.category === 'number' && IGDB_DATE_CATEGORY_PRECISION[item.category]
+        ? IGDB_DATE_CATEGORY_PRECISION[item.category]
+        : item.date
+          ? 'day'
+          : 'tba';
+    const region =
+      typeof item.region === 'number' && IGDB_REGION_LABELS[item.region]
+        ? IGDB_REGION_LABELS[item.region]
+        : null;
+    const isoDate = precision === 'day' ? unixToIsoDate(item.date) : null;
+    const human = item.human?.trim() || isoDate || null;
     const ts = typeof item.date === 'number' && Number.isFinite(item.date) ? item.date : Number.MAX_SAFE_INTEGER;
-    const existing = byPlatform.get(platformName);
+
+    // Дедуплицируем по (платформа, регион, дата/human), сохраняя региональные релизы и точность
+    const dedupKey = `${platformName}::${region ?? ''}::${isoDate ?? human ?? 'tba'}`;
+    const existing = seen.get(dedupKey);
     if (!existing || ts < existing.ts) {
-      byPlatform.set(platformName, {
+      seen.set(dedupKey, {
         ts,
         dto: {
           platformName,
-          date: unixToIsoDate(item.date),
-          human: item.human?.trim() || null,
+          date: isoDate,
+          human,
+          precision,
+          region,
         },
       });
     }
   }
 
-  return Array.from(byPlatform.values())
+  return Array.from(seen.values())
     .sort((a, b) => a.ts - b.ts)
     .map((x) => x.dto)
-    .slice(0, 10);
+    .slice(0, 24);
 }
 
 function secToHours(seconds: number | undefined | null): number | null {
@@ -694,7 +758,7 @@ export async function getIgdbGameDetails(
       'cover.image_id,artworks.image_id,screenshots.image_id',
       'genres.name,themes.name,game_modes.name,player_perspectives.name,game_engines.name',
       'platforms.name,platforms.abbreviation',
-      'release_dates.date,release_dates.human,release_dates.platform.name,release_dates.platform.abbreviation',
+      'release_dates.date,release_dates.human,release_dates.category,release_dates.region,release_dates.platform.name,release_dates.platform.abbreviation',
       'involved_companies.developer,involved_companies.publisher,involved_companies.company.name',
       'language_supports.language.name,language_supports.language_support_type.name',
       'videos.name,videos.video_id',

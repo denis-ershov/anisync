@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-17 · fix/games-igdb-final · Финальная доводка модуля «Игры · IGDB» (rate-limit, подтверждение удаления, словари, пагинация, тесты)
+
+- **Строгий ограничитель IGDB (`igdb/client.ts`):** `enforceIgdbRateLimit` гарантирует получение разрешения (4 req/s) до отправки запроса и бросает `429 RATE_LIMITED` при исчерпании бюджета ожидания вместо обхода лимита.
+- **Единое подтверждение удаления (`game-status-button.tsx`):** добавлен `AlertDialog` подтверждения удаления игры из меню карточки в каталоге и библиотеке (исключено случайное удаление оценок/часов/заметок).
+- **Локализация и даты релизов (`dictionaries.ts`, `igdb/client.ts`, `game-detail-modal.tsx`):** добавлены словари перевода жанров, тематик, режимов, перспектив, языков и регионов IGDB для русской локали; в `releaseDatesByPlatform` сохраняются регион и точность даты (`day` / `month` / `quarter` / `year` / `tba`).
+- **Пагинация и фасеты библиотеки (`game-service.ts`, `/api/games/library`, `games-library-view.tsx`):** добавлена серверная пагинация (`page`, `pageSize`, `hasMore`) и SQL-агрегация фасетов (`DISTINCT platform_name` и `jsonb_array_elements_text(genres)`).
+- **Ротация ключей (`secret-box.ts`):** поддержана плавная ротация через `IGDB_ENCRYPTION_KEY_PREVIOUS` + fallback на `JWT_SECRET` при расшифровке.
+- **Тесты (`games-igdb.test.ts`):** добавлены unit-тесты строгого rate-limiter, ротации ключей, словарей, дат с точностью/регионом и интеграционный PostgreSQL-тест (6 параллельных upsert, изоляция пользователей, 403 после отключения, сохранение библиотеки и пагинация). Миграций БД и breaking changes нет.
+
 ## 2026-12-17 · fix/games-igdb-hardening · Доработки модуля «Игры · IGDB» (P1 + P2)
 
 - **Атомарное сохранение (`game-service.ts`):** `upsertLibraryEntry` переведён на `INSERT ... ON CONFLICT (user_id, igdb_id) DO UPDATE`, что полностью устраняет ошибку уникальности `23505` при параллельных запросах.
