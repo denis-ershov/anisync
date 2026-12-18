@@ -32,7 +32,8 @@
 
 - `apps/web/src/lib/ui/url-query.ts` — чистые парсеры и валидаторы (`parseEnumParam`, `parseMultiParam`, `parseMultiIntParam`, `serializeMultiParam`, `toggleMultiValue`, `buildSyncedQueryString`, `readEntryId`, `isValidDateKey`, `diffDateKeys`, `parseDateDayInMonth`, `internalReturnPath`, `withQuery`).
 - `apps/web/src/hooks/use-url-query-sync.ts`:
-  - `updateUrl(values, push, modal)` — читает актуальный `window.location.href` в момент записи (не затирая соседние фильтры), сохраняет существующий `window.history.state` (не ломая Next.js App Router) и диспатчит событие `anisync:url`.
+  - `updateUrl(values, push, modal)` — читает актуальный `window.location.href` в момент записи (не затирая соседние фильтры), передаёт чистый state `{ aniModal }` **без** внутренних полей Next.js (`__NA`, `_N`, `__PRIVATE_NEXTJS_INTERNALS_TREE`), чтобы патч App Router сам скопировал их и немедленно обновил `useSearchParams()`, и диспатчит событие `anisync:url`.
+  - `clearModalParams(except?)` — очищает все модальные query-параметры (`entry`, `game`, `tab`, `selected`, `seasonItem`, `torrent`, `panel`) при открытии другой модалки, смене даты/секции/месяца/страницы, исключая наложение параметров.
   - `useUrlDetail(key)` / `useGameUrl()` — управляют открытием модалок (`pushState` при открытии, `history.back()` только если текущая запись истории была создана открытием этой модалки, иначе `replaceState` при закрытии прямой ссылки). Возвращают `clearInvalid` (всегда `replaceState`) для очистки 404/битых параметров.
   - `useSyncUrlQuery(values, defaults)` — дифф-синхронизация фильтров (`replaceState` для фильтров/поиска, `pushState` для пагинации/смены месяца).
 - `apps/web/src/components/platform-shell.tsx` — слушает `popstate` и перечитывает фильтры списка только при изменении не-модальных и не-дневных параметров, сохраняя позицию прокрутки при открытии/закрытии модалок и смене дней.

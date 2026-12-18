@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-18 · fix/url-navigation-reactivity-and-modal-cleanup · Исправление реактивности кликов по модалкам/вкладкам/датам и исключение наложения query-параметров
+
+- **Реактивность `useSearchParams()` в Next.js 15 (`use-url-query-sync.ts`):** убрано копирование внутренних ключей Next.js (`__NA`, `_N`, `__PRIVATE_NEXTJS_INTERNALS_TREE`) в `history.pushState`/`replaceState` внутри `updateUrl` — ранее наличие `__NA: true` заставляло патч App Router пропускать `applyUrlFromHistoryPushReplace`, из-за чего модалки, вкладки и переключения дней реагировали только после F5.
+- **Исключение наложения query-параметров (`use-url-query-sync.ts`, `my-week-view.tsx`, `schedule-view.tsx`, `releases-dashboard-view.tsx`, `games-releases-view.tsx`):** добавлен хелпер `clearModalParams`, который очищает все остальные модальные параметры (`entry`, `game`, `tab`, `selected`, `seasonItem`, `torrent`, `panel`) при открытии другой модалки, выборе другой даты/секции/месяца или переключении страницы.
+- **Тесты и документация (`url-query.test.ts`, `docs/NAVIGATION_ARCHITECTURE.md`):** добавлен регрессионный тест отсутствия наложения параметров при смене даты и переключении модалок. Миграций БД и breaking changes нет.
+
 ## 2026-12-18 · feat/navigation-url-state-and-anime-sync · Согласованное обновление аниме и единая навигация по URL во всех 23 маршрутах
 
 - **Исправление сохранения аниме и гонок (`anime-entry-queue.ts`, `use-anime-entry.ts`, `anime-detail-modal.tsx`, `anime-card.tsx`, `use-mark-episode.tsx`, `schedule-view.tsx`, `my-week-view.tsx`, `profile-collection-section.tsx`):**

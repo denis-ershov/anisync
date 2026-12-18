@@ -145,3 +145,35 @@ test('buildSyncedQueryString preserves unknown params and CSV filters while remo
     view: 'portraits',
   });
 });
+
+test('changing date or opening another modal never stacks modal query parameters', () => {
+  const modalClear = {
+    entry: null,
+    game: null,
+    tab: null,
+    selected: null,
+    seasonItem: null,
+    torrent: null,
+    panel: null,
+  };
+
+  // Открыли фильм, затем выбрали другую дату -> selected очищается, остаётся только новая дата и вид
+  const afterDateClick = buildSyncedQueryString(
+    'selected=movie:550&view=list&date=2026-12-18',
+    { ...modalClear, date: '2026-12-22', event: null },
+  );
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(afterDateClick)), {
+    view: 'list',
+    date: '2026-12-22',
+  });
+
+  // Открыли игру с вкладкой gallery поверх открытой записи аниме -> entry и tab сбрасываются
+  const afterOpenGame = buildSyncedQueryString(
+    'date=2026-12-22&entry=314&tab=gallery',
+    { ...modalClear, game: '119133' },
+  );
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(afterOpenGame)), {
+    date: '2026-12-22',
+    game: '119133',
+  });
+});

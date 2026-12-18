@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { updateUrl } from '@/hooks/use-url-query-sync';
+import { clearModalParams, updateUrl } from '@/hooks/use-url-query-sync';
 import { isValidDateKey, parseEnumParam } from '@/lib/ui/url-query';
 import { CalendarDays, RefreshCw, Search } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -65,7 +65,8 @@ export function ReleasesDashboardView() {
       updateUrl({ date: null }, false);
     }
   }, [rawDate, validDate]);
-  const setSelectedDay = (day: string) => updateUrl({ date: day === 'all' ? null : day }, true);
+  const setSelectedDay = (day: string) =>
+    updateUrl({ ...clearModalParams(), date: day === 'all' ? null : day }, true);
 
   const { data: items = [], isLoading, error, refetch, isFetching } = useReleaseWatchlist(lang);
   const updateMutation = useUpdateReleaseWatchlistItem();
@@ -158,7 +159,7 @@ export function ReleasesDashboardView() {
             variant="secondary"
             size="sm"
             className="min-h-9 font-bold"
-            onClick={() => updateUrl({ date: null }, false)}
+            onClick={() => updateUrl({ ...clearModalParams(), date: null }, false)}
           >
             {isRu ? 'К текущей неделе' : 'Go to this week'}
           </Button>

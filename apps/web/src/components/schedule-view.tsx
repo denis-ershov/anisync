@@ -24,7 +24,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAnimeEntry, usePublishAnime } from '@/hooks/use-anime-entry';
 import { mapLibraryEntryToAnime } from '@/lib/anime-api-mapper';
 import { isValidDateKey, parseEnumParam, parseMultiParam } from '@/lib/ui/url-query';
-import { updateUrl, loginUrl } from '@/hooks/use-url-query-sync';
+import { clearModalParams, updateUrl, loginUrl } from '@/hooks/use-url-query-sync';
 import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
 import type { Anime } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -155,7 +155,11 @@ export function ScheduleView() {
   }, [rawDate, validDate]);
   const selectedDate = validDate ? dates.indexOf(validDate) : searchParams.get('section') === 'catchup' ? -2 : -1;
   const dateOutsideWindow = Boolean(validDate && selectedDate === -1);
-  const setSelectedDate = (i: number) => updateUrl({ date: dates[i] ?? null, section: i === -2 ? 'catchup' : null }, true);
+  const setSelectedDate = (i: number) =>
+    updateUrl(
+      { ...clearModalParams(), date: dates[i] ?? null, section: i === -2 ? 'catchup' : null },
+      true,
+    );
   const urlSearch = searchParams.get('search') || '';
   const [localQuery, setLocalQuery] = useState(urlSearch);
   const searchMountedRef = useRef(false);
@@ -1011,7 +1015,7 @@ export function ScheduleView() {
             variant="secondary"
             size="sm"
             className="min-h-9 font-bold"
-            onClick={() => updateUrl({ date: null }, false)}
+            onClick={() => updateUrl({ ...clearModalParams(), date: null }, false)}
           >
             {locale === 'ru' ? 'К текущей неделе' : 'Go to this week'}
           </Button>

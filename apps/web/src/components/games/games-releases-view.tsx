@@ -40,7 +40,7 @@ import {
 } from '@/components/ui/select';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
-import { useSyncUrlQuery, useGameUrl, updateUrl } from '@/hooks/use-url-query-sync';
+import { clearModalParams, useSyncUrlQuery, useGameUrl, updateUrl } from '@/hooks/use-url-query-sync';
 import {
   isValidDateKey,
   parseDateDayInMonth,
@@ -165,7 +165,10 @@ export function GamesReleasesView() {
     }
   }, [rawDate]);
   const setExpandedDay = (day: number | null) =>
-    updateUrl({ date: day ? `${monthKey}-${String(day).padStart(2, '0')}` : null }, true);
+    updateUrl(
+      { ...clearModalParams(), date: day ? `${monthKey}-${String(day).padStart(2, '0')}` : null },
+      true,
+    );
 
   const [payload, setPayload] = useState<GameReleasesMonthResponseDto | null>(null);
   const [loading, setLoading] = useState(true);

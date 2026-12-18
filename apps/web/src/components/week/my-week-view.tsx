@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { diffDateKeys, isValidDateKey, parseEnumParam } from '@/lib/ui/url-query';
 import { addDaysToDateKey, resolveTimeZone, zonedDateKey } from '@/lib/timezone';
 import { useAnimeEntry } from '@/hooks/use-anime-entry';
-import { updateUrl, useGameUrl } from '@/hooks/use-url-query-sync';
+import { clearModalParams, updateUrl, useGameUrl } from '@/hooks/use-url-query-sync';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Check, CheckCircle2, Clock3, Ellipsis, Star } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -704,7 +704,7 @@ function WeekContent() {
             variant="secondary"
             size="sm"
             className="min-h-9 font-bold"
-            onClick={() => updateUrl({ date: null, event: null }, false)}
+            onClick={() => updateUrl({ ...clearModalParams(), date: null, event: null }, false)}
           >
             {locale === 'ru' ? 'К текущей неделе' : 'Go to this week'}
           </Button>
@@ -723,7 +723,10 @@ function WeekContent() {
               aria-pressed={active}
               aria-label={`${d.weekdayLong}, ${d.fullLabel}`}
               onClick={() => {
-                updateUrl({ date: addDaysToDateKey(todayKey, d.offset), event: null }, true);
+                updateUrl(
+                  { ...clearModalParams(), date: addDaysToDateKey(todayKey, d.offset), event: null },
+                  true,
+                );
               }}
               className={cn(
                 'flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-[var(--radius-control)] border px-1 py-2 text-xs font-bold transition-colors xl:flex-row xl:justify-between xl:px-3.5 sm:text-sm',
@@ -824,7 +827,7 @@ function WeekContent() {
                     key={ev.key}
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() => updateUrl({ event: ev.key })}
+                    onClick={() => updateUrl({ ...clearModalParams(), event: ev.key })}
                     className={cn(
                       'grid min-h-[68px] w-full grid-cols-[44px_12px_40px_1fr] items-center gap-3 rounded-[var(--radius-control)] px-2.5 py-2 text-left transition-colors',
                       isSelected ? 'bg-accent' : 'hover:bg-muted/70',

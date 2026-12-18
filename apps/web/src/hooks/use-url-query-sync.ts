@@ -6,7 +6,34 @@ import { buildSyncedQueryString, readEntryId, type QueryParamValue } from '@/lib
 
 type Params = Record<string, QueryParamValue>;
 
-// Читаем текущий адрес в момент записи, чтобы независимые фильтры не затирали друг друга.
+export const MODAL_QUERY_KEYS = [
+  'entry',
+  'game',
+  'tab',
+  'selected',
+  'seasonItem',
+  'torrent',
+  'panel',
+] as const;
+
+/**
+ * Возвращает патч для очистки всех модальных query-параметров (кроме `except`, если задан),
+ * чтобы параметры разных модалок и навигации по датам не накладывались друг на друга.
+ */
+export function clearModalParams(except?: string): Params {
+  const patch: Params = {};
+  for (const key of MODAL_QUERY_KEYS) {
+    if (key !== except) patch[key] = null;
+  }
+  return patch;
+}
+
+/**
+ * Читаем текущий адрес в момент записи, чтобы независимые фильтры не затирали друг друга.
+ * ВАЖНО: в `history.pushState`/`replaceState` нельзя передавать внутренние ключи Next.js
+ * (`__NA`, `_N`, `__PRIVATE_NEXTJS_INTERNALS_TREE`), иначе патч App Router считает вызов
+ * внутренним и НЕ обновляет `useSearchParams()`. Next.js сам копирует эти поля в новый state.
+ */
 export function updateUrl(values: Params, push = false, modal?: string) {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
@@ -17,12 +44,12 @@ export function updateUrl(values: Params, push = false, modal?: string) {
     if (typeof raw === 'string' && raw.length) url.searchParams.set(name, raw);
   }
   if (before === url.href) return;
-  const prevState =
+  const prevModal =
     window.history.state && typeof window.history.state === 'object'
-      ? (window.history.state as Record<string, unknown>)
-      : {};
-  const marker = modal ?? (push ? undefined : prevState.aniModal);
-  const nextState = { ...prevState, aniModal: marker };
+      ? (window.history.state as { aniModal?: string }).aniModal
+      : undefined;
+  const marker = modal ?? (push ? undefined : prevModal);
+  const nextState: { aniModal?: string } = marker ? { aniModal: marker } : {};
   window.history[push ? 'pushState' : 'replaceState'](nextState, '', url.href);
   window.dispatchEvent(new Event('anisync:url'));
 }
@@ -43,9 +70,11 @@ export function useUrlDetail(key: string) {
       history.back();
       return;
     }
-    const change: Params = { [key]: next };
+    const change: Params = next
+      ? { ...clearModalParams(key), [key]: next }
+      : { [key]: null };
     if (key === 'game') change.tab = null;
-    updateUrl(change, !!next && !current, next && !current ? key : undefined);
+    updateUrl(change, Boolean(next && !current), next && !current ? key : undefined);
   }, [key]);
   const clearInvalid = useCallback(() => {
     const change: Params = { [key]: null };
@@ -79,9 +108,17 @@ export function useSyncUrlQuery(values: Params, defaults: Params) {
       if (previous && previous[name] === value) continue;
       patch[name] = value === defaults[name] ? null : value;
     }
-    if ('month' in patch && previous) patch.date = null;
-    const changesPage = previous && ('month' in patch || ('page' in patch && Object.keys(patch).length === 1));
-    updateUrl(patch, Boolean(changesPage));
+    if ('month' in patch && previous) {
+      patch.date = null;
+      Object.assign(patch, clearModalParams());
+    }
+    const changesPage = Boolean(
+      previous && ('month' in patch || ('page' in patch && Object.keys(patch).length === 1)),
+    );
+    if (changesPage) {
+      Object.assign(patch, clearModalParams());
+    }
+    updateUrl(patch, changesPage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 }
