@@ -466,7 +466,11 @@ export default function IntegrationsPage() {
             const isConnected = !!integration;
 
             return (
-              <div key={service.name} className="space-y-3 py-4 first:pt-1 last:pb-0">
+              <div
+                key={service.name}
+                id={service.name}
+                className="scroll-mt-20 space-y-3 py-4 first:pt-1 last:pb-0"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3.5">
                     <IntegrationServiceIcon service={service.name} size={36} />
@@ -546,7 +550,9 @@ export default function IntegrationsPage() {
       <IgdbIntegrationCard />
 
       {/* Панель 4: Очередь синхронизации */}
-      <SyncQueuePanel />
+      <div id="sync-queue" className="scroll-mt-20">
+        <SyncQueuePanel />
+      </div>
     </div>
   );
 }

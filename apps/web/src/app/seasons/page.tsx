@@ -1,5 +1,6 @@
 'use client';
 
+import { loginUrl } from '@/hooks/use-url-query-sync';
 import { useEffect, useState } from 'react';
 
 import { PlatformShell } from '@/components/platform-shell';
@@ -22,11 +23,11 @@ export default function AnimeSeasonsPage() {
         fetch('/api/auth/me', { credentials: 'include' })
           .then((res) => {
             if (!res.ok) {
-              window.location.href = '/login';
+              window.location.replace(loginUrl());
             }
           })
           .catch(() => {
-            window.location.href = '/login';
+            window.location.replace(loginUrl());
           });
       }, 500);
       return () => clearTimeout(timeoutId);

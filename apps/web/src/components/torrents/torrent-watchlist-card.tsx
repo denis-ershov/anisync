@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import {
   Calendar,
   Loader2,
@@ -20,7 +19,6 @@ import {
   SourceChip,
 } from '@/components/shared';
 import { TorrentPreferencesDialog } from '@/components/torrents/torrent-preferences-dialog';
-import { TorrentWatchlistDetailModal } from '@/components/torrents/torrent-watchlist-detail-modal';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/auth-context';
 import { useUndoToast } from '@/hooks/use-undo-toast';
@@ -41,16 +39,20 @@ import { torrentMetadataRefreshFields } from '@/lib/types';
 type TorrentWatchlistCardProps = {
   item: TorrentWatchlistItem;
   mode?: 'frames' | 'portraits' | 'list';
+  onOpenDetail?: () => void;
 };
 
-export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlistCardProps) {
+export function TorrentWatchlistCard({
+  item,
+  mode = 'frames',
+  onOpenDetail,
+}: TorrentWatchlistCardProps) {
   const t = useTranslations('Torrents');
   const locale = useLocale();
   const { user } = useAuth();
   const { toast } = useToast();
   const notify = useUndoToast();
   const invalidate = useInvalidateTorrentWatchlist();
-  const [detailOpen, setDetailOpen] = useState(false);
 
   const toggleMutation = useToggleTorrentWatchlistItem();
   const deleteMutation = useDeleteTorrentWatchlistItem();
@@ -186,7 +188,7 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
           }
           posterUrl={item.posterUrl}
           kind={kind}
-          onOpen={() => setDetailOpen(true)}
+          onOpen={() => onOpenDetail?.()}
           stat={
             <div className="space-y-1.5">
               {episodeProgress ? (
@@ -226,11 +228,6 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
           }
           actions={actionsBar}
         />
-        <TorrentWatchlistDetailModal
-          item={item}
-          open={detailOpen}
-          onOpenChange={setDetailOpen}
-        />
       </>
     );
   }
@@ -248,7 +245,7 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
         }}
         kind={kind}
         mode={mode === 'portraits' ? 'portraits' : 'frames'}
-        onOpen={() => setDetailOpen(true)}
+        onOpen={() => onOpenDetail?.()}
         stamp={
           <>
             <span
@@ -333,12 +330,6 @@ export function TorrentWatchlistCard({ item, mode = 'frames' }: TorrentWatchlist
           </p>
         ) : null}
       </MediaCard>
-
-      <TorrentWatchlistDetailModal
-        item={item}
-        open={detailOpen}
-        onOpenChange={setDetailOpen}
-      />
     </>
   );
 }

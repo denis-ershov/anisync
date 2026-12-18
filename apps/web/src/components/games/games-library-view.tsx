@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/select';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
-import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import { useSyncUrlQuery, useGameUrl, updateUrl } from '@/hooks/use-url-query-sync';
 import { localizeGameGenre } from '@/lib/games/dictionaries';
 import type { GameLibraryEntryDto, GameLibraryStatus } from '@/lib/games/types';
 import { parseMultiParam, serializeMultiParam, toggleMultiValue } from '@/lib/ui/url-query';
@@ -93,10 +93,11 @@ export function GamesLibraryView() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [page, setPage] = useState(1);
+  const restorePage = useRef(Math.min(1000000, Math.max(1, Number.parseInt(searchParams.get('page') ?? '', 10) || 1)));
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
+  const [selectedGameId, setSelectedGameId] = useGameUrl();
 
   const abortRef = useRef<AbortController | null>(null);
   const igdbEnabled = Boolean(user?.settings?.igdbEnabled);
@@ -158,13 +159,17 @@ export function GamesLibraryView() {
           throw new Error(data.error || 'Failed to load library');
         }
 
+        if (controller.signal.aborted) return;
+        restorePage.current = 1;
         const fetched = (data.items ?? []) as GameLibraryEntryDto[];
         setItems((prev) => {
           if (!append) return fetched;
           const seen = new Set(prev.map((g) => g.igdbId));
           return [...prev, ...fetched.filter((g) => !seen.has(g.igdbId))];
         });
+        if (controller.signal.aborted) return;
         setPage(targetPage);
+        updateUrl({ page: targetPage > 1 ? targetPage : null });
         setHasMore(Boolean(data.hasMore));
         if (data.counts) {
           setCounts(data.counts);
@@ -172,6 +177,7 @@ export function GamesLibraryView() {
         if (data.facets) {
           setFacets(data.facets);
         }
+        return Boolean(data.hasMore);
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Failed to load library');
@@ -187,7 +193,18 @@ export function GamesLibraryView() {
 
   useEffect(() => {
     if (authLoading) return;
-    void loadLibrary(1, false);
+    const target = restorePage.current;
+    let cancelled = false;
+    // Восстанавливаем до четырёх страниц. Для глубокой ссылки сразу запрашиваем её страницу.
+    void (async () => {
+      const first = target > 4 ? target : 1;
+      for (let n = first; n <= target && !cancelled; n++) {
+        const more = await loadLibrary(n, n !== first);
+        if (!more) break;
+      }
+    })();
+    
+    return () => { cancelled = true; abortRef.current?.abort(); };
   }, [authLoading, loadLibrary]);
 
   const handleStatusChange = async (item: GameLibraryEntryDto, nextStatus: GameLibraryStatus) => {

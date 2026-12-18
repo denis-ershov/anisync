@@ -1,12 +1,24 @@
 import { BrandLogo } from "@/components/brand-logo";
 import { RegisterForm } from "@/components/auth/register-form";
+import { internalReturnPath } from "@/lib/ui/url-query";
 import Link from "next/link";
 import { isFeatureEnabled } from "@/lib/feature-flags.server";
 import { getTranslations } from "next-intl/server";
 
-export default async function RegisterPage() {
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const t = await getTranslations('Auth');
   const registrationOpen = isFeatureEnabled('registration');
+  const resolved = await searchParams;
+  const rawReturnTo = Array.isArray(resolved.returnTo) ? resolved.returnTo[0] : resolved.returnTo;
+  const safeReturnTo = rawReturnTo ? internalReturnPath(rawReturnTo) : null;
+  const loginHref =
+    safeReturnTo && safeReturnTo !== '/'
+      ? `/login?returnTo=${encodeURIComponent(safeReturnTo)}`
+      : '/login';
 
   if (!registrationOpen) {
     return (
@@ -16,7 +28,7 @@ export default async function RegisterPage() {
             {t('registrationClosedTitle')}
           </h1>
           <p className="text-muted-foreground">{t('registrationClosedDescription')}</p>
-          <Link href="/login" className="text-primary underline-offset-4 hover:underline">
+          <Link href={loginHref} className="text-primary underline-offset-4 hover:underline">
             {t('signIn')}
           </Link>
         </div>
@@ -42,7 +54,7 @@ export default async function RegisterPage() {
         <div className="mt-6 text-center">
           <p className="text-sm text-muted-foreground">
             {t('haveAccount')}{' '}
-            <Link href="/login" className="text-primary hover:underline">
+            <Link href={loginHref} className="text-primary hover:underline">
               {t('signIn')}
             </Link>
           </p>

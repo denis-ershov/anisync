@@ -1,35 +1,87 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { buildSyncedQueryString, readEntryId, type QueryParamValue } from '@/lib/ui/url-query';
 
-import { buildSyncedQueryString, type QueryParamValue } from '@/lib/ui/url-query';
+type Params = Record<string, QueryParamValue>;
 
-/**
- * Синхронизирует состояние фильтров/поиска/пагинации с query-параметрами URL
- * через `router.replace(..., { scroll: false })`, сохраняя чистые URL без дефолтных значений.
- */
-export function useSyncUrlQuery(
-  values: Record<string, QueryParamValue>,
-  defaults: Record<string, QueryParamValue>,
-) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const lastWrittenRef = useRef<string | null>(null);
+// Читаем текущий адрес в момент записи, чтобы независимые фильтры не затирали друг друга.
+export function updateUrl(values: Params, push = false, modal?: string) {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  const before = url.href;
+  url.search = buildSyncedQueryString(url.search, values);
+  for (const name of ['q', 'search']) {
+    const raw = values[name];
+    if (typeof raw === 'string' && raw.length) url.searchParams.set(name, raw);
+  }
+  if (before === url.href) return;
+  const prevState =
+    window.history.state && typeof window.history.state === 'object'
+      ? (window.history.state as Record<string, unknown>)
+      : {};
+  const marker = modal ?? (push ? undefined : prevState.aniModal);
+  const nextState = { ...prevState, aniModal: marker };
+  window.history[push ? 'pushState' : 'replaceState'](nextState, '', url.href);
+  window.dispatchEvent(new Event('anisync:url'));
+}
 
-  const valuesKey = JSON.stringify(values);
-  const defaultsKey = JSON.stringify(defaults);
-  const currentSearch = searchParams.toString();
+export function loginUrl(message?: string) {
+  const params = new URLSearchParams({ returnTo: location.pathname + location.search + location.hash });
+  if (message) params.set('message', message);
+  return '/login?' + params;
+}
 
-  useEffect(() => {
-    const nextSearch = buildSyncedQueryString(currentSearch, values, defaults);
-    if (nextSearch === currentSearch || nextSearch === lastWrittenRef.current) {
+export function useUrlDetail(key: string) {
+  const params = useSearchParams();
+  const value = params.get(key);
+  const select = useCallback((next: string | null) => {
+    const current = new URLSearchParams(location.search).get(key);
+    if (current === next) return;
+    if (!next && history.state?.aniModal === key) {
+      history.back();
       return;
     }
-    lastWrittenRef.current = nextSearch;
-    const target = nextSearch ? `${pathname}?${nextSearch}` : pathname;
-    router.replace(target, { scroll: false });
+    const change: Params = { [key]: next };
+    if (key === 'game') change.tab = null;
+    updateUrl(change, !!next && !current, next && !current ? key : undefined);
+  }, [key]);
+  const clearInvalid = useCallback(() => {
+    const change: Params = { [key]: null };
+    if (key === 'game') change.tab = null;
+    updateUrl(change, false);
+  }, [key]);
+  return [value, select, clearInvalid] as const;
+}
+
+export function useGameUrl() {
+  const [value, select, clearInvalid] = useUrlDetail('game');
+  const id = readEntryId(value);
+  useEffect(() => {
+    if (value && id === null) clearInvalid();
+  }, [value, id, clearInvalid]);
+  return [
+    id,
+    useCallback((nextId: number | null) => select(nextId ? String(nextId) : null), [select]),
+    clearInvalid,
+  ] as const;
+}
+
+export function useSyncUrlQuery(values: Params, defaults: Params) {
+  const key = JSON.stringify([values, defaults]);
+  const last = useRef<Params | null>(null);
+  useEffect(() => {
+    const previous = last.current;
+    last.current = values;
+    const patch: Params = {};
+    for (const [name, value] of Object.entries(values)) {
+      if (previous && previous[name] === value) continue;
+      patch[name] = value === defaults[name] ? null : value;
+    }
+    if ('month' in patch && previous) patch.date = null;
+    const changesPage = previous && ('month' in patch || ('page' in patch && Object.keys(patch).length === 1));
+    updateUrl(patch, Boolean(changesPage));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valuesKey, defaultsKey, pathname, router]);
+  }, [key]);
 }

@@ -1,7 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { updateUrl } from '@/hooks/use-url-query-sync';
+import { isValidDateKey, parseEnumParam } from '@/lib/ui/url-query';
+import { CalendarDays, RefreshCw, Search } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { ReleaseContentCard } from '@/components/releases/release-content-card';
@@ -10,7 +13,6 @@ import {
   PageHeading,
   StateBlock,
   ViewModeSwitch,
-  type CatalogViewMode,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,9 +40,32 @@ export function ReleasesDashboardView() {
   const timeZone = user?.settings?.timezone;
   const { openDetail } = useReleasesModule();
 
-  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
-  const [selectedDay, setSelectedDay] = useState<string>('all');
-  const [query, setQuery] = useState('');
+  const params = useSearchParams();
+  const viewMode = parseEnumParam(params.get('view'), ['frames','portraits','list'] as const, 'frames');
+  const urlQuery = params.get('q') ?? '';
+  const [query, setQuery] = useState(urlQuery);
+  const searchMountedRef = useRef(false);
+  useEffect(() => setQuery(urlQuery), [urlQuery]);
+  useEffect(() => {
+    if (!searchMountedRef.current) {
+      searchMountedRef.current = true;
+      return;
+    }
+    if (query === urlQuery) return;
+    const timer = window.setTimeout(() => {
+      updateUrl({ q: query.trim() ? query : null }, false);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [query, urlQuery]);
+
+  const rawDate = params.get('date');
+  const validDate = isValidDateKey(rawDate) ? rawDate : null;
+  useEffect(() => {
+    if (rawDate && !validDate) {
+      updateUrl({ date: null }, false);
+    }
+  }, [rawDate, validDate]);
+  const setSelectedDay = (day: string) => updateUrl({ date: day === 'all' ? null : day }, true);
 
   const { data: items = [], isLoading, error, refetch, isFetching } = useReleaseWatchlist(lang);
   const updateMutation = useUpdateReleaseWatchlistItem();
@@ -49,6 +74,9 @@ export function ReleasesDashboardView() {
     () => buildWeekSchedule(items, new Date(), timeZone),
     [items, timeZone],
   );
+  const matchedDay = validDate ? schedule.days.find((day) => day.dateKey === validDate)?.dateKey : undefined;
+  const dateOutsideWindow = Boolean(validDate && !matchedDay);
+  const selectedDay = matchedDay ?? 'all';
   const errorMessage =
     error instanceof Error ? error.message : error ? t('errors.loadFailed') : null;
 
@@ -103,7 +131,7 @@ export function ReleasesDashboardView() {
           <ViewModeSwitch
             value={viewMode}
             modes={['frames', 'portraits', 'list']}
-            onChange={setViewMode}
+            onChange={(view) => updateUrl({ view: view === 'frames' ? null : view })}
             labels={{
               focus: isRu ? 'В фокусе' : 'Focus',
               list: isRu ? 'Список' : 'List',
@@ -113,6 +141,29 @@ export function ReleasesDashboardView() {
           />
         }
       />
+
+      {dateOutsideWindow ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-panel)] border border-[var(--iris)]/30 bg-accent/40 px-4 py-3 text-sm"
+        >
+          <span className="inline-flex items-center gap-2 font-semibold text-foreground">
+            <CalendarDays className="h-4 w-4 shrink-0 text-[var(--iris)]" aria-hidden />
+            {isRu
+              ? `Дата ${validDate} вне текущей 7-дневной недели. Показаны все дни недели.`
+              : `Date ${validDate} is outside the current 7-day window. Showing all days.`}
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="min-h-9 font-bold"
+            onClick={() => updateUrl({ date: null }, false)}
+          >
+            {isRu ? 'К текущей неделе' : 'Go to this week'}
+          </Button>
+        </div>
+      ) : null}
 
       {/* Тулбар: поиск + обновить */}
       <div className="flex flex-wrap items-center gap-2.5">

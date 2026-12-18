@@ -14,7 +14,10 @@ import { LibraryService } from '@/lib/services/library-service';
 import { GameService } from '@/lib/services/game-service';
 import { buildUserAvatarUrl } from '@/lib/avatar';
 
-export default async function ProfilePage() {
+import { withQuery } from '@/lib/ui/url-query';
+
+export default async function ProfilePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+    const back = withQuery('/profile', await searchParams);
     const t = await getTranslations('Profile');
     const locale = await getLocale();
     
@@ -23,17 +26,17 @@ export default async function ProfilePage() {
     const token = cookieStore.get('auth-token')?.value;
     
     if (!token) {
-        redirect('/login');
+        redirect('/login?returnTo=' + encodeURIComponent(back));
     }
     
     const decoded = await UserService.verifySessionToken(token);
     if (!decoded) {
-        redirect('/login');
+        redirect('/login?returnTo=' + encodeURIComponent(back));
     }
     
     const user = await UserService.getUserById(decoded.userId);
     if (!user) {
-        redirect('/login');
+        redirect('/login?returnTo=' + encodeURIComponent(back));
     }
 
     await SyncService.ensurePrimaryLibraryLoaded(decoded.userId);

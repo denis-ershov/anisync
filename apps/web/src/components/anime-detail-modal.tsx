@@ -1,5 +1,8 @@
 'use client';
 
+import { usePublishAnime } from '@/hooks/use-anime-entry';
+import { EntryPatchQueue } from '@/lib/anime-entry-queue';
+import { mapLibraryEntryToAnime } from '@/lib/anime-api-mapper';
 import React from 'react';
 import { parseISO } from 'date-fns';
 import {
@@ -34,6 +37,7 @@ import {
 } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { Textarea } from '@/components/ui/textarea';
+import { ToastAction } from '@/components/ui/toast';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
@@ -46,7 +50,7 @@ interface AnimeDetailModalProps {
   children?: React.ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  onEpisodesUpdate?: (episodes: number) => void;
+  onEntryChanged?: (entry: Anime) => void;
   onRemoved?: () => void;
 }
 
@@ -75,7 +79,7 @@ export function AnimeDetailModal({
   children,
   open: controlledOpen,
   onOpenChange,
-  onEpisodesUpdate,
+  onEntryChanged,
   onRemoved,
 }: AnimeDetailModalProps) {
   const t = useTranslations('AnimeDetailModal');
@@ -109,16 +113,91 @@ export function AnimeDetailModal({
     [controlledOpen, onOpenChange],
   );
 
+  const publish = usePublishAnime();
+  const activeIdRef = React.useRef<string | undefined>(anime.userRateId);
+  activeIdRef.current = anime.userRateId;
+  const dirtyNotes = React.useRef(false);
+  const onEntryChangedRef = React.useRef(onEntryChanged);
+  onEntryChangedRef.current = onEntryChanged;
+  const publishRef = React.useRef(publish);
+  publishRef.current = publish;
+  const toastRef = React.useRef(toast);
+  toastRef.current = toast;
+  const localeRef = React.useRef(locale);
+  localeRef.current = locale;
+
+  const applyEntry = React.useCallback((entry: Anime, options?: { keepDraftNotes?: boolean }) => {
+    setWatchedEpisodes(entry.watchedEpisodes);
+    setManualEpisodeInput(String(entry.watchedEpisodes));
+    setWatchStatus(entry.watchStatus);
+    setPersonalRating([entry.personalRating || 0]);
+    if (!dirtyNotes.current && !options?.keepDraftNotes) {
+      setNotes(entry.userNotes || '');
+    }
+    setIsFavorite(Boolean(entry.isFavorite));
+    setOutOfSync(Boolean(entry.outOfSync));
+    setSyncState(entry.syncState || (entry.outOfSync ? 'failed' : 'synced'));
+  }, []);
+
+  const queueRef = React.useRef<EntryPatchQueue<Anime> | null>(null);
+  if (!queueRef.current) {
+    queueRef.current = new EntryPatchQueue<Anime>({
+      send: async (entryId, payload) => {
+        const response = await fetch(`/api/user/library/${entryId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!response.ok) throw new Error('Failed to save changes');
+        const result = await response.json();
+        if (!result.entry) throw new Error('Empty response');
+        return mapLibraryEntryToAnime(result.entry);
+      },
+      onConfirmed: (entryId, updated, appliedPayload) => {
+        publishRef.current(entryId, updated);
+        onEntryChangedRef.current?.(updated);
+        if (activeIdRef.current !== entryId) return;
+        if ('notes' in appliedPayload) dirtyNotes.current = false;
+        applyEntry(updated);
+      },
+      onError: (entryId, failedPayload, confirmedEntry, retry) => {
+        if (activeIdRef.current === entryId && confirmedEntry) {
+          applyEntry(confirmedEntry, { keepDraftNotes: 'notes' in failedPayload });
+        }
+        const isRu = localeRef.current === 'ru';
+        toastRef.current({
+          variant: 'destructive',
+          title: isRu ? 'Не удалось сохранить изменения' : 'Could not save changes',
+          action: (
+            <ToastAction altText={isRu ? 'Повторить' : 'Retry'} onClick={() => void retry()}>
+              {isRu ? 'Повторить' : 'Retry'}
+            </ToastAction>
+          ),
+        });
+      },
+      onBusyChange: (entryId, busy) => {
+        if (activeIdRef.current === entryId) {
+          setIsUpdating(busy);
+        }
+      },
+    });
+  }
+
+  const prevEntryIdRef = React.useRef<string | undefined>(anime.userRateId);
   React.useEffect(() => {
-    setWatchedEpisodes(anime.watchedEpisodes);
-    setManualEpisodeInput(String(anime.watchedEpisodes));
-    setWatchStatus(anime.watchStatus);
-    setPersonalRating([anime.personalRating || 0]);
-    setNotes(anime.userNotes || '');
-    setIsFavorite(Boolean(anime.isFavorite));
-    setOutOfSync(Boolean(anime.outOfSync));
-    setSyncState(anime.syncState || (anime.outOfSync ? 'failed' : 'synced'));
-  }, [anime]);
+    const id = anime.userRateId;
+    const switchedEntry = id !== prevEntryIdRef.current;
+    prevEntryIdRef.current = id;
+    if (id) {
+      queueRef.current?.seed(id, anime);
+    }
+    if (switchedEntry || !open) {
+      dirtyNotes.current = false;
+      if (!id || !queueRef.current?.isBusy(id)) {
+        applyEntry(anime);
+      }
+    }
+  }, [anime, open, applyEntry]);
 
   const cleanBackdrop = useCleanBackdrop({
     enabled: open,
@@ -163,67 +242,60 @@ export function AnimeDetailModal({
             : 'Synced';
 
   React.useEffect(() => {
-    if (!anime.userRateId || (syncState !== 'pending' && syncState !== 'processing')) {
-      return;
-    }
-
+    const id = anime.userRateId;
+    if (!open || !id || (syncState !== 'pending' && syncState !== 'processing')) return;
+    const controller = new AbortController();
+    let reading = false;
     const intervalId = window.setInterval(async () => {
+      const queue = queueRef.current;
+      if (!queue || queue.isBusy(id) || reading) return;
+      const before = queue.getVersion(id);
+      reading = true;
       try {
-        const response = await fetch(`/api/user/library/${anime.userRateId}`, {
+        const response = await fetch(`/api/user/library/${id}`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
         if (!response.ok) return;
-        const result = await response.json();
-        if (result.entry) {
-          setWatchedEpisodes(result.entry.watched_episodes);
-          setManualEpisodeInput(String(result.entry.watched_episodes));
-          setWatchStatus(result.entry.watch_status);
-          setPersonalRating([result.entry.personal_rating || 0]);
-          setNotes(result.entry.user_notes || '');
-          setIsFavorite(Boolean(result.entry.is_favorite));
-          setOutOfSync(Boolean(result.entry.out_of_sync));
-          setSyncState(result.entry.sync_state || 'synced');
-          onEpisodesUpdate?.(result.entry.watched_episodes);
+        const { entry } = await response.json();
+        if (
+          !entry ||
+          controller.signal.aborted ||
+          activeIdRef.current !== id ||
+          !queue.canApplyBackgroundRead(id, before)
+        ) {
+          return;
+        }
+        setOutOfSync(Boolean(entry.out_of_sync));
+        setSyncState(entry.sync_state || 'synced');
+        if (entry.sync_state !== syncState) {
+          const base = queue.getConfirmed(id) ?? anime;
+          const updated: Anime = {
+            ...base,
+            outOfSync: Boolean(entry.out_of_sync),
+            syncState: entry.sync_state || 'synced',
+          };
+          queue.seed(id, updated);
+          publishRef.current(id, updated);
+          onEntryChangedRef.current?.(updated);
         }
       } catch {
-        // best-effort polling
+        /* Повторяем при следующем опросе. */
+      } finally {
+        reading = false;
       }
     }, 3000);
-
-    return () => window.clearInterval(intervalId);
-  }, [anime.userRateId, onEpisodesUpdate, syncState]);
+    return () => {
+      controller.abort();
+      window.clearInterval(intervalId);
+    };
+  }, [anime, open, syncState]);
 
   const patchEntry = async (payload: Record<string, unknown>) => {
-    if (!anime.userRateId || isUpdating) return;
-    setIsUpdating(true);
-    try {
-      const response = await fetch(`/api/user/library/${anime.userRateId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) throw new Error('Failed to update entry');
-      const result = await response.json();
-      if (result.entry) {
-        setWatchedEpisodes(result.entry.watched_episodes);
-        setManualEpisodeInput(String(result.entry.watched_episodes));
-        setWatchStatus(result.entry.watch_status);
-        setPersonalRating([result.entry.personal_rating || 0]);
-        setNotes(result.entry.user_notes || '');
-        setIsFavorite(Boolean(result.entry.is_favorite));
-        setOutOfSync(Boolean(result.entry.out_of_sync));
-        setSyncState(result.entry.sync_state || 'pending');
-        onEpisodesUpdate?.(result.entry.watched_episodes);
-      }
-    } catch (error) {
-      toast({
-        variant: 'destructive',
-        title: 'Update failed',
-        description: error instanceof Error ? error.message : 'Please try again.',
-      });
-    } finally {
-      setIsUpdating(false);
-    }
+    const id = anime.userRateId;
+    if (!id || !queueRef.current) return;
+    queueRef.current.seed(id, anime);
+    await queueRef.current.enqueue(id, payload);
   };
 
   const updateEpisodes = async (newValue: number) => {
@@ -231,14 +303,17 @@ export function AnimeDetailModal({
       0,
       anime.totalEpisodes > 0 ? Math.min(anime.totalEpisodes, newValue) : newValue,
     );
+    setWatchedEpisodes(clamped);
+    setManualEpisodeInput(String(clamped));
     await patchEntry({ watchedEpisodes: clamped });
   };
 
   const retrySync = async () => {
-    if (!anime.userRateId || isUpdating) return;
+    const id = anime.userRateId;
+    if (!id || isUpdating) return;
     setIsUpdating(true);
     try {
-      const response = await fetch(`/api/user/library/${anime.userRateId}`, {
+      const response = await fetch(`/api/user/library/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ retrySync: true }),
@@ -246,8 +321,14 @@ export function AnimeDetailModal({
       if (!response.ok) throw new Error('Failed to retry sync');
       const result = await response.json();
       if (result.entry) {
-        setOutOfSync(Boolean(result.entry.out_of_sync));
-        setSyncState(result.entry.sync_state || 'pending');
+        const updated = mapLibraryEntryToAnime(result.entry);
+        queueRef.current?.seed(id, updated);
+        if (activeIdRef.current === id) {
+          setOutOfSync(Boolean(updated.outOfSync));
+          setSyncState(updated.syncState || 'pending');
+        }
+        publishRef.current(id, updated);
+        onEntryChangedRef.current?.(updated);
       }
       toast({ title: tAnimeCard('syncRetried') });
     } catch (error) {
@@ -272,6 +353,7 @@ export function AnimeDetailModal({
       });
       if (!response.ok) throw new Error('Failed to remove entry');
       toast({ title: tAnimeCard('removeSuccess') });
+      publish(anime.userRateId, null);
       setOpen(false);
       onRemoved?.();
     } catch (error) {
@@ -408,7 +490,6 @@ export function AnimeDetailModal({
                   setWatchStatus(next);
                   void patchEntry({ watchStatus: next });
                 }}
-                disabled={isUpdating}
               >
                 <SelectTrigger id={`status-${anime.id}`} className="min-h-11 bg-background">
                   <SelectValue />
@@ -494,7 +575,6 @@ export function AnimeDetailModal({
                           <button
                             key={ep}
                             type="button"
-                            disabled={isUpdating}
                             onClick={() => void updateEpisodes(ep === watchedEpisodes ? ep - 1 : ep)}
                             className={cn(
                               'min-h-10 rounded-[var(--radius-control)] text-xs font-extrabold transition-colors',
@@ -521,7 +601,6 @@ export function AnimeDetailModal({
                       <Button
                         type="button"
                         variant="secondary"
-                        disabled={isUpdating}
                         onClick={() => {
                           const parsed = Number.parseInt(manualEpisodeInput, 10);
                           if (Number.isFinite(parsed)) void updateEpisodes(parsed);
@@ -549,7 +628,6 @@ export function AnimeDetailModal({
                 value={personalRating}
                 max={10}
                 step={1}
-                disabled={isUpdating}
                 onValueChange={setPersonalRating}
                 onValueCommit={(val) => {
                   setPersonalRating(val);
@@ -567,9 +645,8 @@ export function AnimeDetailModal({
                 id={`notes-${anime.id}`}
                 rows={2}
                 value={notes}
-                disabled={isUpdating}
-                onChange={(e) => setNotes(e.target.value)}
-                onBlur={() => void patchEntry({ notes })}
+                onChange={(e) => { dirtyNotes.current = true; setNotes(e.target.value); }}
+                onBlur={() => { if (dirtyNotes.current) void patchEntry({ notes }); }}
                 placeholder={t('notesPlaceholder')}
                 className="bg-background text-sm"
               />
@@ -594,7 +671,6 @@ export function AnimeDetailModal({
             <Button
               type="button"
               variant="ghost"
-              disabled={isUpdating}
               onClick={() => {
                 const next = !isFavorite;
                 setIsFavorite(next);
@@ -613,7 +689,7 @@ export function AnimeDetailModal({
             <div className="inline-flex items-center rounded-[var(--radius-control)] border border-border bg-background">
               <button
                 type="button"
-                disabled={isUpdating || watchedEpisodes <= 0}
+                disabled={watchedEpisodes <= 0}
                 onClick={() => void updateEpisodes(watchedEpisodes - 1)}
                 aria-label={locale === 'ru' ? 'На серию меньше' : 'Decrease episode'}
                 className="inline-flex h-11 w-11 items-center justify-center text-[var(--iris)] disabled:opacity-35"
@@ -625,9 +701,7 @@ export function AnimeDetailModal({
               </b>
               <button
                 type="button"
-                disabled={
-                  isUpdating || (anime.totalEpisodes > 0 && watchedEpisodes >= anime.totalEpisodes)
-                }
+                disabled={anime.totalEpisodes > 0 && watchedEpisodes >= anime.totalEpisodes}
                 onClick={() => void updateEpisodes(watchedEpisodes + 1)}
                 aria-label={locale === 'ru' ? 'На серию больше' : 'Increase episode'}
                 className="inline-flex h-11 w-11 items-center justify-center text-[var(--iris)] disabled:opacity-35"

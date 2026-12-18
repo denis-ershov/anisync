@@ -1,5 +1,6 @@
 "use client";
 
+import { internalReturnPath } from "@/lib/ui/url-query";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -65,8 +66,13 @@ export function RegisterForm() {
           title: t('registerSuccess'),
           description: t('accountCreated'),
         });
-        const locale = window.location.pathname.split('/')[1] || 'en';
-        router.push('/login');
+        const rawReturnTo = new URLSearchParams(window.location.search).get('returnTo');
+        const safeReturnTo = rawReturnTo ? internalReturnPath(rawReturnTo) : null;
+        router.push(
+          safeReturnTo && safeReturnTo !== '/'
+            ? `/login?returnTo=${encodeURIComponent(safeReturnTo)}`
+            : '/login',
+        );
       } else {
         toast({
           variant: "destructive",

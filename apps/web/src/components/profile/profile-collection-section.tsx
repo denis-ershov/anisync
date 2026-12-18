@@ -1,5 +1,7 @@
 'use client';
 
+import { useAnimeEntry } from '@/hooks/use-anime-entry';
+import { useGameUrl } from '@/hooks/use-url-query-sync';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -145,8 +147,7 @@ function ProfileCollection() {
   const [viewMode, setViewMode] = useState<CatalogViewMode>(() =>
     parseEnumParam(searchParams.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
   );
-  const [selectedAnime, setSelectedAnime] = useState<Anime | null>(null);
-  const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
+  const [selectedGameId, setSelectedGameId] = useGameUrl();
 
   // Не сбрасываем ?media=games пока загружается пользователь
   const effectiveMedia = useMemo<MediaTypeKey[]>(
@@ -187,6 +188,7 @@ function ProfileCollection() {
     },
     staleTime: 60_000,
   });
+  const [selectedAnime, setSelectedAnime, setSnapshot] = useAnimeEntry(animeQuery.data);
 
   const gamesQuery = useQuery<GameLibraryEntryDto[]>({
     queryKey: ['profile', 'games'],
@@ -1036,12 +1038,14 @@ function ProfileCollection() {
 
       {selectedAnime ? (
         <AnimeDetailModal
+          key={selectedAnime.userRateId}
+          onEntryChanged={(entry) => setSnapshot(prev => prev?.userRateId === entry.userRateId ? entry : prev)}
           anime={selectedAnime}
           open={Boolean(selectedAnime)}
           onOpenChange={(open) => {
             if (!open) {
               setSelectedAnime(null);
-              void animeQuery.refetch();
+
             }
           }}
         />

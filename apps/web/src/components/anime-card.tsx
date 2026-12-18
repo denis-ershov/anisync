@@ -29,7 +29,9 @@ interface AnimeCardProps {
   onRemoved?: () => void;
 }
 
-export function AnimeCard({ anime, onRemoved }: AnimeCardProps) {
+export function AnimeCard({ anime: initial, onRemoved }: AnimeCardProps) {
+  const [anime, setAnime] = useState(initial);
+  useEffect(() => setAnime(initial), [initial]);
   const t = useTranslations('AnimeCard');
   const locale = useLocale();
   const { user } = useAuth();
@@ -238,7 +240,13 @@ export function AnimeCard({ anime, onRemoved }: AnimeCardProps) {
   return (
     <AnimeDetailModal
       anime={{...anime, watchedEpisodes: watchedEpisodes}}
-      onEpisodesUpdate={setWatchedEpisodes}
+      onEntryChanged={(entry) => {
+        setAnime(entry);
+        setWatchedEpisodes(entry.watchedEpisodes);
+        setIsFavorite(Boolean(entry.isFavorite));
+        setOutOfSync(Boolean(entry.outOfSync));
+        setSyncState(entry.syncState || 'synced');
+      }}
       onRemoved={onRemoved}
     >
       <Card className="group flex h-full cursor-pointer flex-col overflow-hidden border border-border/60 transition-colors duration-200 hover:border-primary sm:border-2 sm:border-transparent sm:transition-all sm:duration-300 sm:hover:shadow-lg sm:hover:shadow-primary/20">

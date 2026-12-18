@@ -176,7 +176,7 @@ export function IgdbIntegrationCard() {
 
   if (status.serverCredentialsAvailable) {
     return (
-      <section className="space-y-4 rounded-[var(--radius-panel)] border border-border bg-card p-5">
+      <section id="igdb" className="space-y-4 rounded-[var(--radius-panel)] border border-border bg-card p-5">
         <div className="flex items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 font-bold">
             <Gamepad2 className="size-5 text-[var(--iris)]" />
@@ -197,7 +197,7 @@ export function IgdbIntegrationCard() {
   }
   if (!isConnected && !status.hasCustomCredentials) {
     return (
-      <section className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-card p-5">
+      <section id="igdb" className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-card p-5">
         <h2 className="font-bold">{games('sharedTitle')}</h2>
         <p className="text-sm text-muted-foreground">{games('serverMissing')}</p>
       </section>
@@ -206,7 +206,7 @@ export function IgdbIntegrationCard() {
   const showForm = !isConnected || editingKeys;
 
   return (
-    <section className="rounded-[var(--radius-panel)] border border-border bg-card p-6 space-y-5">
+    <section id="igdb" className="rounded-[var(--radius-panel)] border border-border bg-card p-6 space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3.5">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-accent text-[var(--iris)]">

@@ -1,6 +1,7 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { useUrlDetail } from '@/hooks/use-url-query-sync';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { useInvalidateReleaseWatchlist } from '@/lib/releases/hooks';
 import type { ReleaseCatalogItem } from '@/lib/releases/types';
@@ -15,16 +16,34 @@ type ReleasesModuleContextValue = {
 const ReleasesModuleContext = createContext<ReleasesModuleContextValue | null>(null);
 
 export function ReleasesModuleProvider({ children }: { children: React.ReactNode }) {
-  const [selectedItem, setSelectedItem] = useState<ReleaseCatalogItem | null>(null);
+  const [raw, select, clearInvalid] = useUrlDetail('selected');
+  const [snapshot, setSelectedItem] = useState<ReleaseCatalogItem | null>(null);
+  const selectedItem = useMemo<ReleaseCatalogItem | null>(() => {
+    const match = /^(movie|show):([1-9]\d{0,8})$/.exec(raw ?? '');
+    if (!match) return null;
+    if (snapshot && raw === `${snapshot.type}:${snapshot.tmdbId}`) return snapshot;
+    return {
+      type: match[1] === 'movie' ? 'movie' : 'show', tmdbId: Number(match[2]),
+      title: '', titleRu: null, rating: 0, popularity: 0, posterPath: null,
+      genre: null, genreRu: null, year: null, releaseDate: null,
+    };
+  }, [raw, snapshot]);
+
+  useEffect(() => {
+    if (raw && !selectedItem) {
+      clearInvalid();
+    }
+  }, [raw, selectedItem, clearInvalid]);
   const invalidateWatchlist = useInvalidateReleaseWatchlist();
 
   const openDetail = useCallback((item: ReleaseCatalogItem) => {
     setSelectedItem(item);
-  }, []);
+    select(`${item.type}:${item.tmdbId}`);
+  }, [select]);
 
   const closeDetail = useCallback(() => {
-    setSelectedItem(null);
-  }, []);
+    select(null);
+  }, [select]);
 
   const notifyWatchlistChanged = useCallback(() => {
     invalidateWatchlist();

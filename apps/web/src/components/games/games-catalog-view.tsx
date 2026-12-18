@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/select';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
-import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import { useSyncUrlQuery, useGameUrl, updateUrl } from '@/hooks/use-url-query-sync';
 import { parseMultiParam, serializeMultiParam } from '@/lib/ui/url-query';
 import {
   GAME_GENRES_FILTER,
@@ -74,6 +74,7 @@ export function GamesCatalogView() {
   const [items, setItems] = useState<GameCatalogCardDto[]>([]);
   const [spotlightItems, setSpotlightItems] = useState<GameCatalogCardDto[]>([]);
   const [page, setPage] = useState(1);
+  const restorePage = useRef(Math.min(20, Math.max(1, Number.parseInt(searchParams.get('page') ?? '', 10) || 1)));
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -82,7 +83,7 @@ export function GamesCatalogView() {
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const [spotlightIndex, setSpotlightIndex] = useState(0);
-  const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
+  const [selectedGameId, setSelectedGameId] = useGameUrl();
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -153,6 +154,8 @@ export function GamesCatalogView() {
           throw new Error(data.error || 'Failed to load catalog');
         }
 
+        if (controller.signal.aborted) return;
+        restorePage.current = 1;
         const fetched = (data.items ?? []) as GameCatalogCardDto[];
         setItems((prev) => {
           if (!append) return fetched;
@@ -163,8 +166,11 @@ export function GamesCatalogView() {
           setSpotlightItems(data.spotlight as GameCatalogCardDto[]);
           setSpotlightIndex(0);
         }
+        if (controller.signal.aborted) return;
         setPage(targetPage);
+        updateUrl({ page: targetPage > 1 ? targetPage : null });
         setHasMore(Boolean(data.hasMore));
+        return Boolean(data.hasMore);
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Failed to load catalog');
@@ -182,8 +188,18 @@ export function GamesCatalogView() {
       setLoading(false);
       return;
     }
-    void fetchCatalog(1, false);
+    const target = restorePage.current;
+    let cancelled = false;
+    // Восстанавливаем до четырёх страниц. Для глубокой ссылки сразу запрашиваем её страницу.
+    void (async () => {
+      const first = target > 4 ? target : 1;
+      for (let n = first; n <= target && !cancelled; n++) {
+        const more = await fetchCatalog(n, n !== first);
+        if (!more) break;
+      }
+    })();
     void loadLibraryCount();
+    return () => { cancelled = true; abortRef.current?.abort(); };
   }, [authLoading, igdbEnabled, fetchCatalog, loadLibraryCount]);
 
   const isFiltered = Boolean(

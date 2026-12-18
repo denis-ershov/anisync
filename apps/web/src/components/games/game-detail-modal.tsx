@@ -1,5 +1,6 @@
 'use client';
 
+import { updateUrl } from '@/hooks/use-url-query-sync';
 import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import {
@@ -20,6 +21,8 @@ import {
   Users,
   ZoomIn,
 } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { parseEnumParam } from '@/lib/ui/url-query';
 import { useLocale, useTranslations } from 'next-intl';
 
 import {
@@ -98,7 +101,9 @@ export function GameDetailModal({
   const [game, setGame] = useState<GameDetailDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<DetailTab>('overview');
+  const params = useSearchParams();
+  const activeTab = parseEnumParam(params.get('tab'), ['overview','gallery','requirements','similar'] as const, 'overview');
+  const setActiveTab = (tab: DetailTab) => updateUrl({ tab: tab === 'overview' ? null : tab });
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [activeVideoIndex, setActiveVideoIndex] = useState<number | null>(null);
 
@@ -126,7 +131,7 @@ export function GameDetailModal({
     setGame(null);
     setLoading(true);
     setError(null);
-    setActiveTab('overview');
+
     setLightboxIndex(null);
     setActiveVideoIndex(null);
     setConfirmDelete(false);
@@ -134,11 +139,22 @@ export function GameDetailModal({
     fetch(`/api/games/${igdbId}?locale=${locale === 'en' ? 'en' : 'ru'}`, { cache: 'no-store' })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
+        if (res.status === 404 || res.status === 403) {
+          if (!cancelled) {
+            updateUrl({ game: null, tab: null }, false);
+            toast({
+              variant: 'destructive',
+              title: locale === 'ru' ? 'Игра недоступна' : 'Game unavailable',
+              description: data.error || undefined,
+            });
+          }
+          return null;
+        }
         if (!res.ok) throw new Error(data.error || 'Failed to load game');
         return data.game as GameDetailDto;
       })
       .then((loaded) => {
-        if (cancelled) return;
+        if (cancelled || !loaded) return;
         setGame(loaded);
         const entry = loaded.libraryEntry;
         setFavorite(entry?.favorite ?? false);
@@ -161,7 +177,7 @@ export function GameDetailModal({
     return () => {
       cancelled = true;
     };
-  }, [open, igdbId, locale]);
+  }, [open, igdbId, locale, toast]);
 
   const handleSave = async () => {
     if (!game || loading || game.igdbId !== igdbId) return;

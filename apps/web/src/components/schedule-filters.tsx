@@ -1,16 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { SlidersHorizontal } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { updateUrl } from '@/hooks/use-url-query-sync';
 import {
   parseMultiParam,
   serializeMultiParam,
   toggleMultiValue,
+  type QueryParamValue,
 } from '@/lib/ui/url-query';
 import { cn } from '@/lib/utils';
 
@@ -56,7 +58,7 @@ export function ScheduleFilters() {
   const genre = useTranslations('Genres');
   const ru = useLocale() === 'ru';
   const params = useSearchParams();
-  const router = useRouter();
+
   const [error, setError] = useState(false);
   const title = ru ? 'Фильтры' : 'Filters';
 
@@ -99,7 +101,16 @@ export function ScheduleFilters() {
     );
 
   const apply = (reset = false) => {
-    const next = new URLSearchParams();
+    const patch: Record<string, QueryParamValue> = {
+      genres: null,
+      types: null,
+      status: null,
+      studio: null,
+    };
+    for (const [key] of RANGES) {
+      patch['min' + key] = null;
+      patch['max' + key] = null;
+    }
     if (!reset) {
       for (const [key] of RANGES) {
         const lo = rangeValues['min' + key]?.trim() ?? '';
@@ -108,20 +119,20 @@ export function ScheduleFilters() {
           setError(true);
           return;
         }
-        if (lo) next.set('min' + key, lo);
-        if (hi) next.set('max' + key, hi);
+        if (lo) patch['min' + key] = lo;
+        if (hi) patch['max' + key] = hi;
       }
 
       const genresCsv = serializeMultiParam(selectedGenres);
-      if (genresCsv) next.set('genres', genresCsv);
+      if (genresCsv) patch.genres = genresCsv;
       const typesCsv = serializeMultiParam(selectedTypes);
-      if (typesCsv) next.set('types', typesCsv);
+      if (typesCsv) patch.types = typesCsv;
       const statusesCsv = serializeMultiParam(selectedStatuses);
-      if (statusesCsv) next.set('status', statusesCsv);
-      if (studio.trim()) next.set('studio', studio.trim());
+      if (statusesCsv) patch.status = statusesCsv;
+      if (studio.trim()) patch.studio = studio.trim();
     }
     setOpen(false);
-    router.replace(next.size ? '/anime?' + next : '/anime', { scroll: false });
+    updateUrl(patch, false);
   };
 
   return (

@@ -43,7 +43,7 @@ import {
   type SeasonalAnimeItem,
 } from '@/lib/anime-seasons';
 import type { IntegrationServiceName } from '@/lib/integrations/provider-types';
-import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import { useSyncUrlQuery, useUrlDetail } from '@/hooks/use-url-query-sync';
 import {
   buildSyncedQueryString,
   parseBoolParam,
@@ -94,12 +94,15 @@ export function SeasonalCatalogView() {
 
   const router = useRouter();
   const params = useSearchParams();
-  const selected = useMemo(() => parseAnimeSeasonParams(params.get('season'), params.get('year'), nextSeason), [params, nextSeason]);
+  const season = params.get('season');
+  const year = params.get('year');
+  const selected = useMemo(() => parseAnimeSeasonParams(season, year, nextSeason), [season, year, nextSeason]);
   const setSelected = (ref: AnimeSeasonRef) => {
     if (ref.year < 1980 || ref.year > 2035) return;
     const qs = buildSyncedQueryString(params.toString(), {
       season: ref.season,
       year: ref.year,
+      seasonItem: null,
     });
     router.push(`/seasons?${qs}`, { scroll: false });
   };
@@ -132,7 +135,16 @@ export function SeasonalCatalogView() {
   const [viewMode, setViewMode] = useState<CatalogViewMode>(() =>
     parseEnumParam(params.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
   );
-  const [detailItem, setDetailItem] = useState<SeasonalAnimeItem | null>(null);
+  const [selectedId, selectId, clearInvalidSeasonItem] = useUrlDetail('seasonItem');
+  const detailItem = data?.items.find(item => `${item.service}:${item.externalAnimeId}` === selectedId) ?? null;
+  const setDetailItem = (item: SeasonalAnimeItem | null) =>
+    selectId(item ? `${item.service}:${item.externalAnimeId}` : null);
+
+  useEffect(() => {
+    if (!loading && data && selectedId && !detailItem) {
+      clearInvalidSeasonItem();
+    }
+  }, [loading, data, selectedId, detailItem, clearInvalidSeasonItem]);
 
   const serializedFilters = serializeMultiParam(selectedFilters);
   const serializedGenres = serializeMultiParam(selectedGenres);

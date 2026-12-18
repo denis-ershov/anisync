@@ -136,3 +136,74 @@ export function buildSyncedQueryString(
 
   return next.toString();
 }
+
+export function readEntryId(value: string | null) {
+  return value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+}
+
+const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Проверяет, что строка является реальной календарной датой в формате `YYYY-MM-DD`.
+ * Отклоняет несуществующие даты (например, 2026-02-29 или 2026-13-01).
+ */
+export function isValidDateKey(value: string | null | undefined): value is string {
+  if (!value) return false;
+  const match = DATE_KEY_RE.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+/**
+ * Возвращает разницу в календарных днях `targetDateKey - baseDateKey` (без влияния локального часового пояса и DST).
+ */
+export function diffDateKeys(targetDateKey: string | null | undefined, baseDateKey: string): number | null {
+  if (!isValidDateKey(targetDateKey) || !isValidDateKey(baseDateKey)) return null;
+  const [ty, tm, td] = targetDateKey.split('-').map(Number);
+  const [by, bm, bd] = baseDateKey.split('-').map(Number);
+  const targetMs = Date.UTC(ty, tm - 1, td);
+  const baseMs = Date.UTC(by, bm - 1, bd);
+  return Math.round((targetMs - baseMs) / 86_400_000);
+}
+
+/**
+ * Возвращает номер дня (1..31), если `dateKey` — валидная дата внутри `monthKey` (`YYYY-MM`).
+ */
+export function parseDateDayInMonth(
+  dateKey: string | null | undefined,
+  monthKey: string,
+): number | null {
+  if (!isValidDateKey(dateKey) || !dateKey.startsWith(`${monthKey}-`)) return null;
+  return Number(dateKey.slice(8, 10));
+}
+
+export function internalReturnPath(raw: string | null) {
+  if (!raw || !/^\/(?![\\/])/.test(raw)) return '/';
+  try {
+    const url = new URL(raw, 'https://local.invalid');
+    if (url.origin !== 'https://local.invalid' || /^\/+(?:login|register)(?:\/|$)/.test(url.pathname)) return '/';
+    const path = url.pathname.replace(/^\/(ru|en)(?=\/|$)/, '') || '/';
+    if (path.startsWith('//') || /^\/(login|register)(?:\/|$)/.test(path)) return '/';
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return '/';
+  }
+}
+
+export function withQuery(path: string, values: Record<string, string | string[] | undefined>) {
+  const params = new URLSearchParams();
+  for (const [k,v] of Object.entries(values)) {
+    if (typeof v === 'string') params.set(k,v);
+    else v?.forEach(value => params.append(k,value));
+  }
+  return params.size ? path + '?' + params : path;
+}

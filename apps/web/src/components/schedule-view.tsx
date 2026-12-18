@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Check, CheckCircle2, Clock3, RefreshCw, Search, Star } from 'lucide-react';
+import { CalendarDays, Check, CheckCircle2, Clock3, RefreshCw, Search, Star } from 'lucide-react';
 import { AnimeDetailModal } from '@/components/anime-detail-modal';
 import {
   EpisodeProgressMeter,
@@ -21,7 +21,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/hooks/use-toast';
+import { useAnimeEntry, usePublishAnime } from '@/hooks/use-anime-entry';
 import { mapLibraryEntryToAnime } from '@/lib/anime-api-mapper';
+import { isValidDateKey, parseEnumParam, parseMultiParam } from '@/lib/ui/url-query';
+import { updateUrl, loginUrl } from '@/hooks/use-url-query-sync';
 import { resolveAiredEpisodesCount } from '@/lib/anime-episodes';
 import type { Anime } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -74,6 +77,7 @@ interface AnimeData {
   watch_status: string;
   personal_rating: number | null;
   user_rate_id?: string;
+  is_favorite?: boolean;
   user_notes?: string;
   source: string;
   sourceService?: IntegrationServiceName;
@@ -139,25 +143,45 @@ export function ScheduleView() {
   const [syncStatus, setSyncStatus] = useState<'idle' | 'queued' | 'running'>('idle');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [primaryService, setPrimaryService] = useState<IntegrationServiceName | null>(null);
-  const [viewMode, setViewMode] = useState<CatalogViewMode>('frames');
-  const [selectedDate, setSelectedDate] = useState<number>(-1); // -1 = вся неделя, -2 = Догоняю, 0..6 = день
-  const [localQuery, setLocalQuery] = useState<string>(() => searchParams.get('search') || '');
-  const urlSearch = searchParams.get('search') ?? '';
-  useEffect(() => { setLocalQuery(urlSearch); }, [urlSearch]);
-  useEffect(() => { setSelectedDate(-1); }, [searchParams]);
-  const [detailAnime, setDetailAnime] = useState<Anime | null>(null);
-  const selectedEntry = Number(searchParams.get('entry'));
+  const viewMode = parseEnumParam(searchParams.get('view'), ['frames', 'list', 'portraits'] as const, 'frames');
+  const todayKey = zonedDateKey(new Date(), resolveTimeZone(user?.settings?.timezone));
+  const dates = Array.from({ length: 7 }, (_, i) => addDaysToDateKey(todayKey, i));
+  const rawDate = searchParams.get('date');
+  const validDate = isValidDateKey(rawDate) ? rawDate : null;
   useEffect(() => {
-    if (!user || !Number.isSafeInteger(selectedEntry) || selectedEntry <= 0) return;
-    const controller = new AbortController();
-    void fetch('/api/user/library/' + selectedEntry, { signal: controller.signal })
-      .then(async response => response.ok ? response.json() : null)
-      .then(data => {
-        if (data?.entry && !controller.signal.aborted) setDetailAnime(mapLibraryEntryToAnime(data.entry));
-      })
-      .catch(() => { /* При недоступной записи остаются результаты поиска по названию. */ });
-    return () => controller.abort();
-  }, [selectedEntry, user]);
+    if (rawDate && !validDate) {
+      updateUrl({ date: null }, false);
+    }
+  }, [rawDate, validDate]);
+  const selectedDate = validDate ? dates.indexOf(validDate) : searchParams.get('section') === 'catchup' ? -2 : -1;
+  const dateOutsideWindow = Boolean(validDate && selectedDate === -1);
+  const setSelectedDate = (i: number) => updateUrl({ date: dates[i] ?? null, section: i === -2 ? 'catchup' : null }, true);
+  const urlSearch = searchParams.get('search') || '';
+  const [localQuery, setLocalQuery] = useState(urlSearch);
+  const searchMountedRef = useRef(false);
+  useEffect(() => setLocalQuery(urlSearch), [urlSearch]);
+  useEffect(() => {
+    if (!searchMountedRef.current) {
+      searchMountedRef.current = true;
+      return;
+    }
+    if (localQuery === urlSearch) return;
+    const timer = window.setTimeout(() => {
+      updateUrl({ search: localQuery.trim() ? localQuery : null }, false);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [localQuery, urlSearch]);
+  const liveAnimeModels = useMemo(
+    () => animeList.map((item) => mapLibraryEntryToAnime(item as unknown as Record<string, unknown>)),
+    [animeList],
+  );
+  const [detailAnime, setDetailAnime, setSnapshot] = useAnimeEntry(liveAnimeModels);
+  const publish = usePublishAnime();
+  const filters = new URLSearchParams(searchParams.toString());
+  for (const key of ['date', 'section', 'entry', 'view', 'search']) filters.delete(key);
+  const filterKey = filters.toString();
+  const revision = React.useRef(0);
+
   const [markingId, setMarkingId] = useState<string | null>(null);
   const { toast } = useToast();
 
@@ -179,11 +203,11 @@ export function ScheduleView() {
           });
           
           if (!authCheck.ok) {
-            router.push('/login?message=please_login');
+            router.replace(loginUrl('please_login'));
           }
         } catch (error) {
           console.error('[ScheduleView] Auth check error:', error);
-          router.push('/login?message=please_login');
+          router.replace(loginUrl('please_login'));
         }
       }, 500);
       
@@ -198,7 +222,8 @@ export function ScheduleView() {
         }
         setError(null);
 
-        const query = new URLSearchParams(searchParams.toString());
+        const requestVersion = revision.current;
+        const query = new URLSearchParams(filterKey);
         query.delete('search');
         query.delete('entry');
         if (options?.force) {
@@ -215,7 +240,7 @@ export function ScheduleView() {
 
           // If unauthorized (401), redirect to login
           if (response.status === 401) {
-            router.push('/login?message=session_expired');
+            router.replace(loginUrl('session_expired'));
             return;
           }
           
@@ -245,7 +270,7 @@ export function ScheduleView() {
           // 404 might mean user/integration not found
           if (response.status === 404) {
             if (errorData.error === 'User not found') {
-              router.push('/login?message=session_expired');
+              router.replace(loginUrl('session_expired'));
               return;
             }
             if (errorData.error === 'Integration not found') {
@@ -263,6 +288,7 @@ export function ScheduleView() {
 
         const data: ApiResponse = await response.json();
         const anime = data.anime || [];
+        if (controller.signal.aborted || requestVersion !== revision.current) return;
         setAnimeList(anime);
         setSyncStatus(data.sync?.status || 'idle');
         if (data.service) {
@@ -278,7 +304,7 @@ export function ScheduleView() {
 
     void fetchAnime();
     return () => controller.abort();
-  }, [user, authLoading, router, locale, searchParams]);
+  }, [user, authLoading, router, locale, filterKey]);
 
   useEffect(() => {
     if (syncStatus !== 'queued' && syncStatus !== 'running') {
@@ -288,7 +314,8 @@ export function ScheduleView() {
     const controller = new AbortController();
     const intervalId = window.setInterval(async () => {
       try {
-        const query = new URLSearchParams(searchParams.toString());
+        const requestVersion = revision.current;
+        const query = new URLSearchParams(filterKey);
         query.delete('search');
         query.delete('entry');
         const response = await fetch(`/api/user/anime?${query.toString()}`, {
@@ -300,6 +327,7 @@ export function ScheduleView() {
           return;
         }
         const data: ApiResponse = await response.json();
+        if (requestVersion !== revision.current) return;
         setAnimeList(data.anime || []);
         setSyncStatus(data.sync?.status || 'idle');
         if (data.service) {
@@ -311,13 +339,14 @@ export function ScheduleView() {
     }, 5000);
 
     return () => { controller.abort(); window.clearInterval(intervalId); };
-  }, [syncStatus, searchParams]);
+  }, [syncStatus, filterKey]);
 
   const handleForceRefresh = async () => {
     setIsRefreshing(true);
     setSyncStatus('queued');
     try {
-      const query = new URLSearchParams(searchParams.toString());
+      const requestVersion = revision.current;
+      const query = new URLSearchParams(filterKey);
       query.delete('search');
       query.delete('entry');
       query.set('force', '1');
@@ -327,6 +356,7 @@ export function ScheduleView() {
       });
       if (response.ok) {
         const data: ApiResponse = await response.json();
+        if (requestVersion !== revision.current) return;
         setAnimeList(data.anime || []);
         setSyncStatus(data.sync?.status || 'idle');
         if (data.service) {
@@ -543,6 +573,8 @@ export function ScheduleView() {
   const catchingUpAnime = getCatchingUpAnime();
 
   const matchesLocalQuery = (anime: AnimeData) => {
+    const statuses = searchParams.get('status')?.split(',').filter(Boolean);
+    if (statuses?.length && !statuses.includes(anime.watch_status)) return false;
     const q = localQuery.trim().toLowerCase();
     if (!q) return true;
     const haystack = [
@@ -577,6 +609,7 @@ export function ScheduleView() {
     status: anime.status as Anime['status'],
     watchStatus: anime.watch_status as Anime['watchStatus'],
     personalRating: anime.personal_rating,
+    isFavorite: anime.is_favorite,
     userNotes: anime.user_notes ?? '',
     userRateId: anime.user_rate_id,
     sourceService: (anime.sourceService || anime.source) as IntegrationServiceName,
@@ -585,8 +618,34 @@ export function ScheduleView() {
     syncState: anime.sync_state,
   });
 
+  const applyServerEntryToList = (entry: Anime) => {
+    revision.current++;
+    const activeStatuses = parseMultiParam(searchParams.get('status'));
+    setAnimeList((prev) =>
+      prev.flatMap((item) => {
+        if (String(item.user_rate_id ?? item.id) !== entry.userRateId) return [item];
+        if (activeStatuses.length > 0 && !activeStatuses.includes(entry.watchStatus)) {
+          return [];
+        }
+        return [
+          {
+            ...item,
+            watched_episodes: entry.watchedEpisodes,
+            watch_status: entry.watchStatus,
+            personal_rating: entry.personalRating ?? null,
+            user_notes: entry.userNotes ?? '',
+            is_favorite: entry.isFavorite,
+            out_of_sync: entry.outOfSync,
+            sync_state: entry.syncState,
+          },
+        ];
+      }),
+    );
+  };
+
   const handleQuickMarkEpisode = async (anime: AnimeData, nextEp: number) => {
     const prevEp = anime.watched_episodes;
+    revision.current++;
     setMarkingId(anime.id);
     setAnimeList((prev) =>
       prev.map((item) => (item.id === anime.id ? { ...item, watched_episodes: nextEp } : item)),
@@ -605,12 +664,21 @@ export function ScheduleView() {
       });
       if (!res.ok) throw new Error('Failed to update episode');
 
+      if (anime.user_rate_id) {
+        const { entry } = await res.json();
+        if (entry) {
+          const mapped = mapLibraryEntryToAnime(entry);
+          applyServerEntryToList(mapped);
+          publish(anime.user_rate_id, mapped);
+        }
+      }
       toast({
         title: `${anime.title} · ${nextEp} / ${anime.episodes || '?'}`,
         action: (
           <ToastAction
             altText={locale === 'ru' ? 'Отменить' : 'Undo'}
             onClick={() => {
+              revision.current++;
               setAnimeList((prev) =>
                 prev.map((item) =>
                   item.id === anime.id ? { ...item, watched_episodes: prevEp } : item,
@@ -623,7 +691,29 @@ export function ScheduleView() {
                 body: JSON.stringify(
                   anime.user_rate_id ? { watchedEpisodes: prevEp } : { episodes: prevEp },
                 ),
-              });
+              })
+                .then(async (response) => {
+                  if (!response.ok) throw new Error();
+                  if (anime.user_rate_id) {
+                    const { entry } = await response.json();
+                    if (entry) {
+                      const mapped = mapLibraryEntryToAnime(entry);
+                      applyServerEntryToList(mapped);
+                      publish(anime.user_rate_id, mapped);
+                    }
+                  }
+                })
+                .catch(() => {
+                  setAnimeList((prev) =>
+                    prev.map((item) =>
+                      item.id === anime.id ? { ...item, watched_episodes: nextEp } : item,
+                    ),
+                  );
+                  toast({
+                    variant: 'destructive',
+                    title: locale === 'ru' ? 'Не удалось отменить' : 'Undo failed',
+                  });
+                });
             }}
           >
             {locale === 'ru' ? 'Отменить' : 'Undo'}
@@ -634,6 +724,18 @@ export function ScheduleView() {
       setAnimeList((prev) =>
         prev.map((item) => (item.id === anime.id ? { ...item, watched_episodes: prevEp } : item)),
       );
+      toast({
+        variant: 'destructive',
+        title: locale === 'ru' ? 'Не удалось сохранить прогресс' : 'Could not save progress',
+        action: (
+          <ToastAction
+            altText={locale === 'ru' ? 'Повторить' : 'Retry'}
+            onClick={() => void handleQuickMarkEpisode(anime, nextEp)}
+          >
+            {locale === 'ru' ? 'Повторить' : 'Retry'}
+          </ToastAction>
+        ),
+      });
     } finally {
       setMarkingId(null);
     }
@@ -646,8 +748,10 @@ export function ScheduleView() {
   const filteredCatchingUp = catchingUpAnime.filter(matchesLocalQuery);
 
   const allWeekItems = filteredByDay.flatMap((d) => d.animes);
-  const statusFilter = searchParams.get('status');
-  const outsideSchedule = statusFilter && ['completed', 'on_hold', 'dropped'].includes(statusFilter);
+  const selectedStatuses = parseMultiParam(searchParams.get('status'));
+  const outsideSchedule =
+    selectedStatuses.length > 0 &&
+    selectedStatuses.every((st) => ['completed', 'on_hold', 'dropped'].includes(st));
   const activeItems = outsideSchedule ? animeList.filter(matchesLocalQuery) :
     selectedDate === -2
       ? filteredCatchingUp
@@ -655,8 +759,9 @@ export function ScheduleView() {
         ? allWeekItems
         : filteredByDay[selectedDate]?.animes ?? [];
 
-  const activeSectionTitle = outsideSchedule ? watchStatusLabel(statusFilter) :
-    selectedDate === -2
+  const activeSectionTitle = outsideSchedule
+    ? selectedStatuses.map((st) => watchStatusLabel(st)).join(' · ')
+    : selectedDate === -2
       ? t('catchingUp')
       : selectedDate === -1
         ? `${filteredByDay[0]?.date ?? ''} – ${filteredByDay[6]?.date ?? ''}`
@@ -689,7 +794,7 @@ export function ScheduleView() {
               <MediaRow
                 key={anime.id}
                 title={anime.title}
-                subtitle={[anime.studios?.[0]?.name, anime.genres?.[0]?.name].filter(Boolean).join(' · ')}
+                subtitle={[watchStatusLabel(anime.watch_status), anime.personal_rating ? `★ ${anime.personal_rating}` : '', anime.studios?.[0]?.name, anime.genres?.[0]?.name].filter(Boolean).join(' · ')}
                 posterUrl={anime.cover_image}
                 kind="anime"
                 onOpen={() => setDetailAnime(toAnimeModel(anime))}
@@ -800,7 +905,7 @@ export function ScheduleView() {
               metaLine={
                 <>
                   <span className="truncate">
-                    {anime.studios?.[0]?.name || anime.genres?.[0]?.name || 'TV'}
+                    {watchStatusLabel(anime.watch_status)}{anime.personal_rating ? ` · ★ ${anime.personal_rating}` : ''} · {anime.studios?.[0]?.name || anime.genres?.[0]?.name || 'TV'}
                   </span>
                   {aired != null ? (
                     <span className="shrink-0">
@@ -878,7 +983,7 @@ export function ScheduleView() {
         actions={
           <ViewModeSwitch
             value={viewMode}
-            onChange={setViewMode}
+            onChange={(view) => updateUrl({ view: view === 'frames' ? null : view })}
             modes={['frames', 'portraits', 'list']}
             labels={{
               focus: locale === 'ru' ? 'В фокусе' : 'Focus',
@@ -890,6 +995,28 @@ export function ScheduleView() {
         }
       />
 
+      {dateOutsideWindow ? (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-panel)] border border-[var(--iris)]/30 bg-accent/40 px-4 py-3 text-sm"
+        >
+          <span className="inline-flex items-center gap-2 font-semibold text-foreground">
+            <CalendarDays className="h-4 w-4 shrink-0 text-[var(--iris)]" aria-hidden />
+            {locale === 'ru'
+              ? `Дата ${validDate} вне текущей 7-дневной недели. Показана актуальная неделя.`
+              : `Date ${validDate} is outside the current 7-day window. Showing this week.`}
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="min-h-9 font-bold"
+            onClick={() => updateUrl({ date: null }, false)}
+          >
+            {locale === 'ru' ? 'К текущей неделе' : 'Go to this week'}
+          </Button>
+        </div>
+      ) : null}
       {/* Панель инструментов .tools */}
       <div className="compact-tools mb-4 flex flex-wrap items-center gap-2.5">
         <div className="relative min-w-[200px] flex-1 sm:max-w-[360px]">
@@ -1023,24 +1150,19 @@ export function ScheduleView() {
 
       {detailAnime ? (
         <AnimeDetailModal
+          key={detailAnime.userRateId}
           anime={detailAnime}
           open={Boolean(detailAnime)}
           onOpenChange={(nextOpen) => {
             if (!nextOpen) setDetailAnime(null);
           }}
-          onEpisodesUpdate={(watchedEpisodes) => {
-            setAnimeList((prev) =>
-              prev.map((item) =>
-                Number(item.id) === detailAnime.id
-                  ? { ...item, watched_episodes: watchedEpisodes }
-                  : item,
-              ),
-            );
-            setDetailAnime((prev) => (prev ? { ...prev, watchedEpisodes } : prev));
+          onEntryChanged={(entry) => {
+            setSnapshot((prev) => (prev?.userRateId === entry.userRateId ? entry : prev));
+            applyServerEntryToList(entry);
           }}
           onRemoved={() => {
             setAnimeList((prev) => prev.filter((item) => Number(item.id) !== detailAnime.id));
-            setDetailAnime(null);
+            revision.current++;
           }}
         />
       ) : null}

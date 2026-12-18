@@ -3,15 +3,22 @@ import assert from 'node:assert/strict';
 
 import {
   buildSyncedQueryString,
+  diffDateKeys,
+  internalReturnPath,
+  isValidDateKey,
   parseBoolParam,
+  parseDateDayInMonth,
   parseEnumParam,
   parseMultiIntParam,
   parseMultiParam,
   parsePageSizeParam,
   parsePositiveIntParam,
+  readEntryId,
   serializeMultiParam,
   toggleMultiValue,
+  withQuery,
 } from '@/lib/ui/url-query';
+import { addDaysToDateKey, zonedDateKey } from '@/lib/timezone';
 
 test('parseEnumParam validates allowed values and falls back cleanly', () => {
   assert.equal(parseEnumParam('show', ['all', 'movie', 'show'] as const, 'all'), 'show');
@@ -69,4 +76,72 @@ test('parseMultiParam, parseMultiIntParam, serializeMultiParam and toggleMultiVa
 
   assert.deepEqual(toggleMultiValue(['a', 'b'], 'c'), ['a', 'b', 'c']);
   assert.deepEqual(toggleMultiValue(['a', 'b'], 'a'), ['b']);
+});
+
+test('При закрытии записи сохраняются дата, фильтры и вид', () => {
+  const url = withQuery('/ru/anime', { date: '2026-12-22', status: 'watching,planned', view: 'list', entry: '314' });
+  const result = new URLSearchParams(buildSyncedQueryString(url.split('?')[1], { entry: null }));
+  assert.deepEqual(Object.fromEntries(result), { date: '2026-12-22', status: 'watching,planned', view: 'list' });
+  assert.equal(readEntryId('314'), 314);
+  for (const id of ['0','-1','1.2','23bad','9007199254740992']) assert.equal(readEntryId(id), null);
+});
+
+test('После входа сохраняются только локальные адреса разделов', () => {
+  for (const path of ['//example.org', 'https://example.org', '/\\example.org', '/ru/login', '/register', '/ru/..//example.org']) {
+    assert.equal(internalReturnPath(path), '/');
+  }
+  assert.equal(internalReturnPath('/ru/anime?entry=314#week'), '/ru/anime?entry=314#week');
+});
+
+test('isValidDateKey, diffDateKeys and parseDateDayInMonth validate real calendar dates across month/year/leap boundaries', () => {
+  assert.equal(isValidDateKey('2026-12-22'), true);
+  assert.equal(isValidDateKey('2028-02-29'), true); // leap year
+  assert.equal(isValidDateKey('2026-02-29'), false); // non-leap year
+  assert.equal(isValidDateKey('2026-04-31'), false);
+  assert.equal(isValidDateKey('2026-13-01'), false);
+  assert.equal(isValidDateKey('2026-00-10'), false);
+  assert.equal(isValidDateKey('2026-12-32'), false);
+  assert.equal(isValidDateKey('invalid'), false);
+  assert.equal(isValidDateKey(null), false);
+
+  // Переход через границу года (2026-12-30 -> 2027-01-02)
+  assert.equal(diffDateKeys('2027-01-02', '2026-12-30'), 3);
+  assert.equal(diffDateKeys('2026-12-29', '2026-12-30'), -1);
+  assert.equal(diffDateKeys('2026-02-29', '2026-02-28'), null);
+
+  assert.equal(parseDateDayInMonth('2026-12-22', '2026-12'), 22);
+  assert.equal(parseDateDayInMonth('2026-11-22', '2026-12'), null);
+  assert.equal(parseDateDayInMonth('2026-02-29', '2026-02'), null);
+});
+
+test('zonedDateKey and diffDateKeys remain consistent across different profile timezones', () => {
+  // 2026-12-18 22:30 UTC: в Лос-Анджелесе ещё 18 дек, в Москве и Токио уже 19 дек
+  const instant = new Date('2026-12-18T22:30:00Z');
+  const laKey = zonedDateKey(instant, 'America/Los_Angeles');
+  const mskKey = zonedDateKey(instant, 'Europe/Moscow');
+  const tokyoKey = zonedDateKey(instant, 'Asia/Tokyo');
+
+  assert.equal(laKey, '2026-12-18');
+  assert.equal(mskKey, '2026-12-19');
+  assert.equal(tokyoKey, '2026-12-19');
+
+  assert.equal(diffDateKeys('2026-12-22', laKey), 4);
+  assert.equal(diffDateKeys('2026-12-22', mskKey), 3);
+  assert.equal(addDaysToDateKey('2026-12-30', 3), '2027-01-02');
+});
+
+test('buildSyncedQueryString preserves unknown params and CSV filters while removing modal params', () => {
+  const qs = buildSyncedQueryString(
+    'utm_source=tg&date=2026-12-22&genres=Action,Drama&entry=314&custom=keep',
+    { entry: null, view: 'portraits' },
+    { view: 'frames' },
+  );
+  const parsed = Object.fromEntries(new URLSearchParams(qs));
+  assert.deepEqual(parsed, {
+    utm_source: 'tg',
+    date: '2026-12-22',
+    genres: 'Action,Drama',
+    custom: 'keep',
+    view: 'portraits',
+  });
 });

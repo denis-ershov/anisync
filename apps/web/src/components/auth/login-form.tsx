@@ -1,5 +1,6 @@
 "use client";
 
+import { internalReturnPath } from '@/lib/ui/url-query';
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -61,7 +62,7 @@ export function LoginForm() {
           title: t('loginSuccess'),
           description: t('welcomeBack'),
         });
-        router.push('/');
+        router.replace(internalReturnPath(new URLSearchParams(location.search).get('returnTo')));
         router.refresh();
       } else {
         toast({

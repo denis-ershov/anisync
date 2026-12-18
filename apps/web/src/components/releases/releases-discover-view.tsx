@@ -131,14 +131,12 @@ export function ReleasesDiscoverView() {
   const initialQuery = params.get('q') ?? '';
   const [query, setQuery] = useState(initialQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery.trim());
-  const opened = useRef<string | null>(null);
   const prevUrlQueryRef = useRef(initialQuery);
   useEffect(() => {
     if (prevUrlQueryRef.current !== initialQuery) {
       prevUrlQueryRef.current = initialQuery;
       setQuery(initialQuery);
       setDebouncedQuery(initialQuery.trim());
-      opened.current = null;
     }
   }, [initialQuery]);
   const [type, setType] = useState<CatalogType>(() =>
@@ -272,16 +270,6 @@ export function ReleasesDiscoverView() {
   const hasNextPage = isSearchMode ? Boolean(searchHasNextPage) : (catalog?.hasNextPage ?? false);
   const hasPreviousPage = isSearchMode ? false : (catalog?.hasPreviousPage ?? false);
   const totalPages = isSearchMode ? undefined : catalog?.totalPages;
-
-  useEffect(() => {
-    const target = params.get('selected');
-    if (!target || opened.current === target || debouncedQuery !== initialQuery.trim()) return;
-    const match = searchItems.find(item => `${item.type}:${item.tmdbId}` === target);
-    if (match) {
-      opened.current = target;
-      openDetail(match);
-    }
-  }, [params, searchItems, openDetail, initialQuery, debouncedQuery]);
 
   const watchlistMap = useMemo(() => {
     const map = new Map<string, ReleaseWatchlistItem>();

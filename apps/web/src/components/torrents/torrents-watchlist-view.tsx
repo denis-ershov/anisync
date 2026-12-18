@@ -15,6 +15,7 @@ import {
 import { TorrentAddForm } from '@/components/torrents/torrent-add-form';
 import { TorrentMetadataRefreshSettings } from '@/components/torrents/torrent-metadata-refresh-settings';
 import { TorrentWatchlistCard } from '@/components/torrents/torrent-watchlist-card';
+import { TorrentWatchlistDetailModal } from '@/components/torrents/torrent-watchlist-detail-modal';
 import { TorrentsHealthBanner } from '@/components/torrents/torrents-health-banner';
 import { Button } from '@/components/ui/button';
 import { CatalogPaginationBar } from '@/components/ui/catalog-pagination-bar';
@@ -35,7 +36,7 @@ import {
   DEFAULT_CATALOG_PAGE_SIZE,
   type CatalogPageSize,
 } from '@/lib/ui/catalog-pagination';
-import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
+import { useSyncUrlQuery, useUrlDetail } from '@/hooks/use-url-query-sync';
 import {
   parseEnumParam,
   parseMultiParam,
@@ -75,9 +76,19 @@ export function TorrentsWatchlistView() {
     parseEnumParam(searchParams.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
   );
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
-  const [addOpen, setAddOpen] = useState(false);
-  const [fieldsOpen, setFieldsOpen] = useState(false);
+  const [panel, selectPanel, clearInvalidPanel] = useUrlDetail('panel');
+  const [selectedTorrentId, selectTorrent, clearInvalidTorrent] = useUrlDetail('torrent');
+  const addOpen = panel === 'add';
+  const fieldsOpen = panel === 'fields';
+  const setAddOpen = (open: boolean) => selectPanel(open ? 'add' : null);
+  const setFieldsOpen = (open: boolean) => selectPanel(open ? 'fields' : null);
   const didMountRef = useRef(false);
+
+  useEffect(() => {
+    if (panel && panel !== 'add' && panel !== 'fields') {
+      clearInvalidPanel();
+    }
+  }, [panel, clearInvalidPanel]);
 
   const serializedTypes = serializeMultiParam(selectedTypes);
   const serializedQualities = serializeMultiParam(selectedQualities);
@@ -88,6 +99,20 @@ export function TorrentsWatchlistView() {
   const refreshAllMutation = useRefreshAllTorrentWatchlist();
   const errorMessage =
     error instanceof Error ? error.message : error ? t('errors.loadFailed') : null;
+
+  const activeTorrentItem = useMemo(
+    () =>
+      selectedTorrentId
+        ? items.find((entry) => String(entry.id) === selectedTorrentId) ?? null
+        : null,
+    [items, selectedTorrentId],
+  );
+
+  useEffect(() => {
+    if (!isLoading && !error && selectedTorrentId && !activeTorrentItem) {
+      clearInvalidTorrent();
+    }
+  }, [isLoading, error, selectedTorrentId, activeTorrentItem, clearInvalidTorrent]);
 
   const selectedRefreshFields =
     user?.settings?.torrentMetadataRefreshFields ?? [...torrentMetadataRefreshFields];
@@ -470,7 +495,12 @@ export function TorrentsWatchlistView() {
           {viewMode === 'list' ? (
             <div className="rounded-[var(--radius-panel)] border border-border bg-card px-4 sm:px-5">
               {pageItems.map((item) => (
-                <TorrentWatchlistCard key={item.id} item={item} mode="list" />
+                <TorrentWatchlistCard
+                  key={item.id}
+                  item={item}
+                  mode="list"
+                  onOpenDetail={() => selectTorrent(String(item.id))}
+                />
               ))}
             </div>
           ) : (
@@ -487,6 +517,7 @@ export function TorrentsWatchlistView() {
                   key={item.id}
                   item={item}
                   mode={viewMode === 'portraits' ? 'portraits' : 'frames'}
+                  onOpenDetail={() => selectTorrent(String(item.id))}
                 />
               ))}
             </div>
@@ -503,6 +534,17 @@ export function TorrentsWatchlistView() {
           />
         </div>
       )}
+
+      {/* Модалка подробностей раздачи (работает для любой страницы, включая прямые ссылки ?torrent=ID) */}
+      {activeTorrentItem ? (
+        <TorrentWatchlistDetailModal
+          item={activeTorrentItem}
+          open={Boolean(activeTorrentItem)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) selectTorrent(null);
+          }}
+        />
+      ) : null}
 
       {/* Диалог добавления по IMDb ID */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>

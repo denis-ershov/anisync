@@ -40,8 +40,13 @@ import {
 } from '@/components/ui/select';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
-import { useSyncUrlQuery } from '@/hooks/use-url-query-sync';
-import { parseMultiParam, serializeMultiParam } from '@/lib/ui/url-query';
+import { useSyncUrlQuery, useGameUrl, updateUrl } from '@/hooks/use-url-query-sync';
+import {
+  isValidDateKey,
+  parseDateDayInMonth,
+  parseMultiParam,
+  serializeMultiParam,
+} from '@/lib/ui/url-query';
 import { localizeGameGenre } from '@/lib/games/dictionaries';
 import {
   buildMonthCalendarMatrix,
@@ -127,9 +132,14 @@ export function GamesReleasesView() {
   const { toast } = useToast();
 
   const currentMonth = useMemo(() => parseMonthParam(null), []);
-  const [monthKey, setMonthKey] = useState<string>(() =>
-    parseMonthParam(searchParams.get('month')).key
-  );
+  const [monthKey, setMonthKey] = useState<string>(() => {
+    const rawMonth = searchParams.get('month');
+    const rawDate = searchParams.get('date');
+    if (!rawMonth && isValidDateKey(rawDate)) {
+      return parseMonthParam(rawDate.slice(0, 7)).key;
+    }
+    return parseMonthParam(rawMonth).key;
+  });
   const [viewMode, setViewMode] = useState<GameReleasesViewMode>(() => {
     const fromUrl = searchParams.get('view') as GameReleasesViewMode | null;
     if (fromUrl && GAME_RELEASES_VIEW_MODES.includes(fromUrl)) return fromUrl;
@@ -147,14 +157,22 @@ export function GamesReleasesView() {
     const raw = searchParams.get('sort');
     return raw === 'rating' || raw === 'mine' ? raw : 'date';
   });
-  const [expandedDay, setExpandedDay] = useState<number | null>(null);
+  const rawDate = searchParams.get('date');
+  const expandedDay = parseDateDayInMonth(rawDate, monthKey);
+  useEffect(() => {
+    if (rawDate && !isValidDateKey(rawDate)) {
+      updateUrl({ date: null }, false);
+    }
+  }, [rawDate]);
+  const setExpandedDay = (day: number | null) =>
+    updateUrl({ date: day ? `${monthKey}-${String(day).padStart(2, '0')}` : null }, true);
 
   const [payload, setPayload] = useState<GameReleasesMonthResponseDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [libraryCount, setLibraryCount] = useState<number | undefined>(undefined);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [selectedGameId, setSelectedGameId] = useState<number | null>(null);
+  const [selectedGameId, setSelectedGameId] = useGameUrl();
 
   // Восстанавливаем предпочитаемый режим из localStorage, если в URL не задан ?view=
   useEffect(() => {
@@ -217,7 +235,6 @@ export function GamesReleasesView() {
   const loadMonth = useCallback(async () => {
     setLoading(true);
     setError(null);
-    setExpandedDay(null);
     try {
       const res = await fetch(`/api/games/releases?month=${encodeURIComponent(monthKey)}`, {
         cache: 'no-store',

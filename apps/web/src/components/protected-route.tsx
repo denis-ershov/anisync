@@ -1,5 +1,6 @@
 'use client';
 
+import { loginUrl } from '@/hooks/use-url-query-sync';
 import { ReactNode, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
@@ -15,7 +16,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
 
   useEffect(() => {
     if (!isLoading && !user) {
-      router.push('/login');
+      router.replace(loginUrl());
     }
   }, [user, isLoading, router]);
 

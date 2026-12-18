@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-18 · feat/navigation-url-state-and-anime-sync · Согласованное обновление аниме и единая навигация по URL во всех 23 маршрутах
+
+- **Исправление сохранения аниме и гонок (`anime-entry-queue.ts`, `use-anime-entry.ts`, `anime-detail-modal.tsx`, `anime-card.tsx`, `use-mark-episode.tsx`, `schedule-view.tsx`, `my-week-view.tsx`, `profile-collection-section.tsx`):**
+  - Введена очередь сериализации и объединения PATCH-изменений `EntryPatchQueue` по `userRateId` с версионированием (отбрасывание устаревших фоновых чтений), откатом к подтверждённому снимку при ошибке и кнопкой «Повторить».
+  - Заменён узкий `onEpisodesUpdate` на `onEntryChanged(entry)` + общую публикацию `usePublishAnime` в React Query кеши `['my-week', 'anime']` и `['profile', 'collection']` (сразу обновляются серии, личная оценка, статус, избранное, заметки и состояние синхронизации).
+  - Открытая модалка берёт актуальные данные из живого списка и удерживает подтверждённый снимок, если запись выпала из фильтра после смены статуса.
+- **Единый механизм URL и истории (`url-query.ts`, `use-url-query-sync.ts`, `platform-shell.tsx`, `schedule-filters.tsx`):**
+  - Добавлены валидаторы календарных дат `isValidDateKey`, `diffDateKeys` (UTC/DST-безопасно), `parseDateDayInMonth`, `readEntryId`, `internalReturnPath`, `withQuery`.
+  - В `updateUrl` сохраняется существующий `window.history.state` (совместимость с Next.js App Router), `useUrlDetail` разделяет `pushState` (открытие модалки/выбор дня/страницы) и `replaceState` (фильтры, дебаунс поиска, очистка 404/битых параметров без `history.back()`).
+- **Покрытие всех маршрутов (`my-week-view.tsx`, `schedule-view.tsx`, `seasonal-catalog-view.tsx`, `releases-dashboard-view.tsx`, `releases-discover-view.tsx`, `releases-module-context.tsx`, `games-catalog-view.tsx`, `games-library-view.tsx`, `games-releases-view.tsx`, `game-detail-modal.tsx`, `torrents-watchlist-view.tsx`, `torrent-watchlist-card.tsx`, `profile-collection-section.tsx`, `app/{games,releases,settings,profile,anime,seasons,login,register}/page.tsx`, `login-form.tsx`, `register-form.tsx`, `protected-route.tsx`, `settings/{integrations,notifications}`):**
+  - Сохранение абсолютной даты `YYYY-MM-DD` (в часовом поясе профиля), режима отображения, фильтров и баннер «К текущей неделе» для дат вне 7-дневного окна на `/`, `/anime`, `/releases/dashboard`.
+  - Прямые ссылки на модалки и вкладки (`?entry=`, `?selected=movie:ID|show:ID`, `?game=&tab=`, `?seasonItem=`, `?torrent=`, `?panel=`), подъём `TorrentWatchlistDetailModal` на уровень списка (работает для любой страницы пагинации), согласование `month` и `date` в календаре игр, якоря секций настроек (`#igdb`, `#shikimori`, `#anilist`, `#myanimelist`, `#sync-queue`, `#telegram`) и безопасное сохранение `returnTo` через `/login` и `/register`.
+- **Тесты и документация (`url-query.test.ts`, `anime-entry-state.test.ts`, `docs/NAVIGATION_ARCHITECTURE.md`):** добавлены модульные тесты валидации дат, часовых поясов, URL-сериализации, очереди PATCH/coalescing, отбрасывания устаревших фоновых чтений, отката и повтора. Миграций БД и breaking changes нет.
+
 ## 2026-12-17 · feat/multi-filters-and-game-media-modals · Гибкие мультифильтры во всех разделах, лайтбокс изображений и 80% видео-модалка в играх
 
 - **Единый мультиселект и URL-синхронизация (`multi-select-filter.tsx`, `url-query.ts`, `shared/index.ts`):** создан переиспользуемый компонент `<MultiSelectFilter>` (варианты `default` и `overlay`, встроенный поиск для длинных списков, счётчики, бейдж количества выбранных значений, быстрый сброс) и утилиты `parseMultiParam`, `parseMultiIntParam`, `serializeMultiParam`, `toggleMultiValue` с обратной совместимостью старых одиночных URL-параметров.

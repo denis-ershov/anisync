@@ -1,8 +1,13 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { diffDateKeys, isValidDateKey, parseEnumParam } from '@/lib/ui/url-query';
+import { addDaysToDateKey, resolveTimeZone, zonedDateKey } from '@/lib/timezone';
+import { useAnimeEntry } from '@/hooks/use-anime-entry';
+import { updateUrl, useGameUrl } from '@/hooks/use-url-query-sync';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCircle2, Clock3, Ellipsis, Star } from 'lucide-react';
+import { CalendarDays, Check, CheckCircle2, Clock3, Ellipsis, Star } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { AnimeDetailModal } from '@/components/anime-detail-modal';
@@ -16,7 +21,6 @@ import {
   StateBlock,
   useCleanBackdrop,
   ViewModeSwitch,
-  type CatalogViewMode,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { useMarkEpisode } from '@/hooks/use-mark-episode';
@@ -75,28 +79,24 @@ type WeekEvent = {
   game?: GameLibraryEntryDto;
 };
 
-function startOfLocalDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-function addDays(base: Date, days: number): Date {
-  const next = new Date(base);
-  next.setDate(next.getDate() + days);
-  return next;
-}
-
-function getDayOffsetForIsoDate(isoDate: string | null | undefined, today: Date): number | null {
+function getDayOffsetForIsoDate(isoDate: string | null | undefined, todayKey: string, zone: string): number | null {
   if (!isoDate) return null;
-  const parsed = new Date(isoDate);
-  if (Number.isNaN(parsed.getTime())) return null;
-  const target = startOfLocalDay(parsed);
-  const diffDays = Math.round((target.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
-  return diffDays >= 0 && diffDays <= 6 ? diffDays : null;
+  let key: string;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+    if (!isValidDateKey(isoDate)) return null;
+    key = isoDate;
+  } else {
+    const parsed = new Date(isoDate);
+    if (Number.isNaN(parsed.getTime())) return null;
+    key = zonedDateKey(parsed, zone);
+  }
+  const diffDays = diffDateKeys(key, todayKey);
+  return diffDays !== null && diffDays >= 0 && diffDays <= 6 ? diffDays : null;
 }
 
-function getDayOffsetForAnime(anime: Anime, today: Date): number | null {
+function getDayOffsetForAnime(anime: Anime, todayKey: string, zone: string): number | null {
   if (anime.nextEpisodeDate) {
-    const byDate = getDayOffsetForIsoDate(anime.nextEpisodeDate, today);
+    const byDate = getDayOffsetForIsoDate(anime.nextEpisodeDate, todayKey, zone);
     if (byDate !== null) return byDate;
   }
   return null;
@@ -275,11 +275,10 @@ function WeekContent() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
 
-  const [mode, setMode] = useState<CatalogViewMode>('frames');
-  const [selectedDay, setSelectedDay] = useState<number>(0);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [detailAnime, setDetailAnime] = useState<Anime | null>(null);
-  const [detailGameId, setDetailGameId] = useState<number | null>(null);
+  const params = useSearchParams();
+  const mode = parseEnumParam(params.get('view'), ['focus','list','frames','portraits'] as const, 'frames');
+  const selectedKey = params.get('event');
+  const [detailGameId, setDetailGameId] = useGameUrl();
   const { markingId, handleMarkEpisode } = useMarkEpisode();
 
   const releasesEnabled = isClientFeatureEnabled('releases');
@@ -298,6 +297,7 @@ function WeekContent() {
     },
     staleTime: 60_000,
   });
+  const [detailAnime, setDetailAnime, setSnapshot] = useAnimeEntry(animeQuery.data);
 
   const gamesQuery = useQuery<GameLibraryEntryDto[]>({
     queryKey: ['my-week', 'games'],
@@ -318,28 +318,52 @@ function WeekContent() {
   const releasesQuery = useReleaseWatchlist(lang, releasesEnabled);
   const { openDetail } = useReleasesModule();
 
-  const today = useMemo(() => startOfLocalDay(new Date()), []);
+  const timeZone = resolveTimeZone(user?.settings?.timezone);
+  const todayKey = zonedDateKey(new Date(), timeZone);
+  const today = useMemo(() => new Date(todayKey + 'T00:00:00'), [todayKey]);
+  const rawDate = params.get('date');
+  const validDate = isValidDateKey(rawDate) ? rawDate : null;
+  useEffect(() => {
+    if (rawDate && !validDate) {
+      updateUrl({ date: null, event: null }, false);
+    }
+  }, [rawDate, validDate]);
+  const offset = validDate ? getDayOffsetForIsoDate(validDate, todayKey, timeZone) : 0;
+  const dateOutsideWindow = Boolean(validDate && offset === null);
+  const selectedDay = offset ?? 0;
   const weekDays = useMemo(
     () =>
-      Array.from({ length: 7 }, (_, offset) => {
-        const date = addDays(today, offset);
-        const weekdayShort = new Intl.DateTimeFormat(intlLocale, { weekday: 'short' }).format(date);
-        const weekdayLong = new Intl.DateTimeFormat(intlLocale, { weekday: 'long' }).format(date);
-        const dayNum = date.getDate();
+      Array.from({ length: 7 }, (_, dayIdx) => {
+        const dayKey = addDaysToDateKey(todayKey, dayIdx);
+        const [y, m, d] = dayKey.split('-').map(Number);
+        const labelDate = new Date(Date.UTC(y, m - 1, d, 12));
+        const weekdayShort = new Intl.DateTimeFormat(intlLocale, {
+          weekday: 'short',
+          timeZone: 'UTC',
+        }).format(labelDate);
+        const weekdayLong = new Intl.DateTimeFormat(intlLocale, {
+          weekday: 'long',
+          timeZone: 'UTC',
+        }).format(labelDate);
         const fullLabel = new Intl.DateTimeFormat(intlLocale, {
           day: 'numeric',
           month: 'long',
-        }).format(date);
-        return { offset, date, weekdayShort, weekdayLong, dayNum, fullLabel };
+          timeZone: 'UTC',
+        }).format(labelDate);
+        return { offset: dayIdx, date: labelDate, weekdayShort, weekdayLong, dayNum: d, fullLabel };
       }),
-    [today, intlLocale],
+    [todayKey, intlLocale],
   );
 
   const weekRangeLabel = useMemo(() => {
     const first = weekDays[0].date;
     const last = weekDays[6].date;
-    const fmt = new Intl.DateTimeFormat(intlLocale, { day: 'numeric', month: 'long' });
-    return `${first.getDate()} – ${fmt.format(last)}`;
+    const fmt = new Intl.DateTimeFormat(intlLocale, {
+      day: 'numeric',
+      month: 'long',
+      timeZone: 'UTC',
+    });
+    return `${first.getUTCDate()} – ${fmt.format(last)}`;
   }, [weekDays, intlLocale]);
 
   const { eventsByDay, continueWatching } = useMemo(() => {
@@ -352,7 +376,7 @@ function WeekContent() {
       if (anime.watchStatus !== 'watching' && anime.watchStatus !== 'rewatching') {
         continue;
       }
-      const dayOffset = getDayOffsetForAnime(anime, today);
+      const dayOffset = getDayOffsetForAnime(anime, todayKey, timeZone);
       if (dayOffset === null) continue;
 
       const aired = resolveAiredEpisodesCount({
@@ -366,7 +390,7 @@ function WeekContent() {
           ? Math.min(anime.totalEpisodes || aired + 1, aired + 1)
           : (anime.watchedEpisodes ?? 0) + 1;
       const timeLabel = anime.nextEpisodeDate
-        ? new Intl.DateTimeFormat(intlLocale, { hour: '2-digit', minute: '2-digit' }).format(
+        ? new Intl.DateTimeFormat(intlLocale, { timeZone, hour: '2-digit', minute: '2-digit' }).format(
             new Date(anime.nextEpisodeDate),
           )
         : null;
@@ -396,7 +420,7 @@ function WeekContent() {
     for (const rel of releaseList) {
       if (rel.status === 'watched' || rel.status === 'on_hold' || rel.status === 'dropped') continue;
       const dateIso = rel.type === 'show' ? rel.nextEpisodeDate : rel.releaseDate;
-      const dayOffset = getDayOffsetForIsoDate(dateIso, today);
+      const dayOffset = getDayOffsetForIsoDate(dateIso, todayKey, timeZone);
       if (dayOffset === null) continue;
 
       const title = locale === 'ru' && rel.titleRu ? rel.titleRu : rel.title;
@@ -599,7 +623,7 @@ function WeekContent() {
     }
 
     return { eventsByDay: buckets, continueWatching: queue };
-  }, [animeQuery.data, releasesQuery.data, gamesQuery.data, today, intlLocale, locale, lang, t]);
+  }, [animeQuery.data, releasesQuery.data, gamesQuery.data, today, todayKey, timeZone, intlLocale, locale, lang, t]);
 
   const dayEvents = eventsByDay[selectedDay] ?? [];
   const totalWeekEvents = eventsByDay.reduce((sum, list) => sum + list.length, 0);
@@ -639,7 +663,7 @@ function WeekContent() {
         actions={
           <ViewModeSwitch
             value={mode}
-            onChange={setMode}
+            onChange={(view) => updateUrl({ view: view === 'frames' ? null : view })}
             modes={['focus', 'list', 'frames', 'portraits']}
             labels={{
               focus: t('modes.focus'),
@@ -664,6 +688,29 @@ function WeekContent() {
         />
       ) : null}
 
+      {dateOutsideWindow ? (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-panel)] border border-[var(--iris)]/30 bg-accent/40 px-4 py-3 text-sm"
+        >
+          <span className="inline-flex items-center gap-2 font-semibold text-foreground">
+            <CalendarDays className="h-4 w-4 shrink-0 text-[var(--iris)]" aria-hidden />
+            {locale === 'ru'
+              ? `Дата ${validDate} вне текущей 7-дневной недели. Показан сегодняшний день.`
+              : `Date ${validDate} is outside the current 7-day week. Showing today.`}
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="min-h-9 font-bold"
+            onClick={() => updateUrl({ date: null, event: null }, false)}
+          >
+            {locale === 'ru' ? 'К текущей неделе' : 'Go to this week'}
+          </Button>
+        </div>
+      ) : null}
+
       {/* 7-дневная полоса календаря */}
       <div className="mb-5 grid grid-cols-7 gap-1.5 sm:gap-2.5" role="group" aria-label={t('title')}>
         {weekDays.map((d) => {
@@ -676,8 +723,7 @@ function WeekContent() {
               aria-pressed={active}
               aria-label={`${d.weekdayLong}, ${d.fullLabel}`}
               onClick={() => {
-                setSelectedDay(d.offset);
-                setSelectedKey(null);
+                updateUrl({ date: addDaysToDateKey(todayKey, d.offset), event: null }, true);
               }}
               className={cn(
                 'flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-[var(--radius-control)] border px-1 py-2 text-xs font-bold transition-colors xl:flex-row xl:justify-between xl:px-3.5 sm:text-sm',
@@ -778,7 +824,7 @@ function WeekContent() {
                     key={ev.key}
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() => setSelectedKey(ev.key)}
+                    onClick={() => updateUrl({ event: ev.key })}
                     className={cn(
                       'grid min-h-[68px] w-full grid-cols-[44px_12px_40px_1fr] items-center gap-3 rounded-[var(--radius-control)] px-2.5 py-2 text-left transition-colors',
                       isSelected ? 'bg-accent' : 'hover:bg-muted/70',
@@ -1135,17 +1181,13 @@ function WeekContent() {
 
       {detailAnime ? (
         <AnimeDetailModal
+          key={detailAnime.userRateId}
           anime={detailAnime}
           open={Boolean(detailAnime)}
           onOpenChange={(nextOpen) => {
             if (!nextOpen) setDetailAnime(null);
           }}
-          onEpisodesUpdate={(watchedEpisodes) => {
-            setDetailAnime((prev) =>
-              prev ? { ...prev, watchedEpisodes } : prev,
-            );
-            void queryClient.invalidateQueries({ queryKey: ['my-week', 'anime'] });
-          }}
+          onEntryChanged={(entry) => setSnapshot(prev => prev?.userRateId === entry.userRateId ? entry : prev)}
         />
       ) : null}
 

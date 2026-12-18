@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import {
   ArrowDownToLine,
   Bell,
@@ -52,6 +52,30 @@ type NavItem = {
 export function PlatformShell({ children }: PlatformShellProps) {
   const t = useTranslations('PlatformNav');
   const pathname = usePathname() || '/';
+  const [revision, restore] = useState(0);
+  useEffect(() => {
+    // При возврате между страницами выдачи заново читаем начальные фильтры.
+    // Модалки и дни не размонтируют список и не сбрасывают прокрутку.
+    function getListKey() {
+      const params = new URLSearchParams(location.search);
+      for (const key of ['entry', 'game', 'selected', 'tab', 'torrent', 'panel', 'seasonItem', 'date', 'section', 'event']) params.delete(key);
+      params.sort();
+      return location.pathname + '?' + params;
+    }
+    const originalPath = location.pathname;
+    let key = getListKey();
+    const remember = () => { key = getListKey(); };
+    const back = () => {
+      if (originalPath === location.pathname && getListKey() !== key) restore(n => n + 1);
+      remember();
+    };
+    window.addEventListener('anisync:url', remember);
+    window.addEventListener('popstate', back);
+    return () => {
+      window.removeEventListener('anisync:url', remember);
+      window.removeEventListener('popstate', back);
+    };
+  }, [pathname]);
   const router = useRouter();
   const { user, logout } = useAuth();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -258,7 +282,7 @@ export function PlatformShell({ children }: PlatformShellProps) {
           'pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-8',
         )}
       >
-        {children}
+        <Fragment key={revision}>{children}</Fragment>
       </main>
 
       {/* Мобильный нижний таббар (4 раздела, >= 44px, safe-area) */}

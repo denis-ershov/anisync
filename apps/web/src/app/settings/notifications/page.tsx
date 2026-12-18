@@ -177,7 +177,7 @@ export default function NotificationsSettingsPage() {
             />
           </div>
 
-          <div className="flex min-h-11 items-center justify-between gap-4">
+          <div id="telegram" className="flex min-h-11 scroll-mt-20 items-center justify-between gap-4">
             <div className="space-y-0.5">
               <Label htmlFor="telegram-enabled">{t('telegram')}</Label>
               <p className="text-sm text-muted-foreground">{t('telegramDescription')}</p>
