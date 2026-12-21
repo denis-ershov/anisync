@@ -1,3 +1,5 @@
+import { and, eq, inArray } from 'drizzle-orm';
+
 import { cacheRead, cacheWrite } from '@/lib/cache/store';
 import {
   buildLibraryMatchIndex,
@@ -9,6 +11,7 @@ import {
   type SeasonalPrequelRef,
   type SeasonalRawAnime,
 } from '@/lib/anime-seasons';
+import { animeCatalog, animeServiceIds, db } from '@/lib/db';
 import type { IntegrationServiceName, LibraryStatus } from '@/lib/integrations/provider-types';
 import { createLogger } from '@/lib/observability/logger';
 import { IntegrationService } from '@/lib/services/integration-service';
@@ -17,6 +20,9 @@ import { LibraryService } from '@/lib/services/library-service';
 const log = createLogger('services:anime-season');
 
 const SEASON_CATALOG_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const SEASON_CATALOG_PARTIAL_TTL_MS = 2 * 60 * 1000; // 2 minutes for partial results
+const SEASON_CATALOG_STALE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours stale fallback
+const ANILIST_ENRICH_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const USER_RATES_SNAPSHOT_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const SHIKIMORI_BASE = (process.env.SHIKIMORI_BASE_URL || 'https://shikimori.one').replace(/\/$/, '');
 const SHIKIMORI_UA = process.env.SHIKIMORI_USER_AGENT || 'AniSync';
@@ -183,7 +189,7 @@ async function fetchPublicGraphqlWithAuthFallback(
   baseHeaders: Record<string, string>,
   body: string,
   accessToken?: string | null,
-): Promise<Response> {
+): Promise<{ res: Response; usedAnonymousFallback: boolean }> {
   const headers: Record<string, string> = { ...baseHeaders };
   if (accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
@@ -194,23 +200,29 @@ async function fetchPublicGraphqlWithAuthFallback(
     body,
     signal: AbortSignal.timeout(12_000),
   });
-  // Если OAuth-токен протух/отозван, публичный GraphQL-каталог всё равно доступен анонимно
-  if (accessToken && (res.status === 401 || res.status === 403)) {
-    return fetchWithRateLimitRetry(url, {
-      method: 'POST',
-      headers: baseHeaders,
-      body,
-      signal: AbortSignal.timeout(12_000),
-    });
+  // Если OAuth-токен протух/отозван (AniList возвращает 400 Invalid token, Shikimori 401/403)
+  // или у авторизованного бакета 429 — пробуем анонимный запрос к публичному GraphQL-каталогу
+  if (accessToken && (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 429)) {
+    const anonRes = await fetchWithRateLimitRetry(
+      url,
+      {
+        method: 'POST',
+        headers: baseHeaders,
+        body,
+        signal: AbortSignal.timeout(12_000),
+      },
+      1,
+    );
+    return { res: anonRes, usedAnonymousFallback: true };
   }
-  return res;
+  return { res, usedAnonymousFallback: false };
 }
 
 async function fetchShikimoriSeason(
   season: AnimeSeasonName,
   year: number,
   accessToken?: string | null,
-): Promise<SeasonalRawAnime[]> {
+): Promise<{ items: SeasonalRawAnime[]; partial: boolean }> {
   const seasonKey = `${season}_${year}`;
   const baseHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -218,6 +230,9 @@ async function fetchShikimoriSeason(
   };
 
   const all: SeasonalRawAnime[] = [];
+  let effectiveToken = accessToken ?? null;
+  let partial = false;
+
   for (let page = 1; page <= 4; page += 1) {
     // censored: false + rating: "!rx" — отсекаем только хентай (rx), но не скрываем обычные тайтлы (например Girls Love / rating: none)
     const query = `
@@ -228,14 +243,21 @@ async function fetchShikimoriSeason(
       }
     `;
 
-    const res = await fetchPublicGraphqlWithAuthFallback(
+    const { res, usedAnonymousFallback } = await fetchPublicGraphqlWithAuthFallback(
       `${SHIKIMORI_BASE}/api/graphql`,
       baseHeaders,
       JSON.stringify({ query }),
-      accessToken,
+      effectiveToken,
     );
+    if (usedAnonymousFallback) {
+      effectiveToken = null;
+    }
 
     if (!res.ok) {
+      if (all.length > 0) {
+        partial = true;
+        break;
+      }
       throw new Error(`Shikimori season query failed (${res.status})`);
     }
 
@@ -250,10 +272,10 @@ async function fetchShikimoriSeason(
     if (batch.length < 50) {
       break;
     }
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 200));
   }
 
-  return all;
+  return { items: all, partial };
 }
 
 /**
@@ -296,7 +318,7 @@ async function fetchShikimoriByMalIds(
       }
     `;
     try {
-      const res = await fetchPublicGraphqlWithAuthFallback(
+      const { res } = await fetchPublicGraphqlWithAuthFallback(
         `${SHIKIMORI_BASE}/api/graphql`,
         baseHeaders,
         JSON.stringify({ query }),
@@ -325,11 +347,66 @@ async function fetchShikimoriByMalIds(
   return results;
 }
 
+function mapAniListMedia(media: any): SeasonalRawAnime {
+  const prequels: SeasonalPrequelRef[] = (media.relations?.edges ?? [])
+    .filter(
+      (edge: any) =>
+        edge?.node?.type === 'ANIME' && PREQUEL_RELATION_KINDS.has(String(edge.relationType ?? '')),
+    )
+    .map((edge: any) => ({
+      externalAnimeId: String(edge.node.id),
+      malId: edge.node.idMal ? Number(edge.node.idMal) : null,
+      title: edge.node.title?.english || edge.node.title?.romaji || null,
+      url: `https://anilist.co/anime/${edge.node.id}`,
+      relationKind: edge.relationType ?? null,
+    }));
+
+  const titleMain = media.title?.english || media.title?.romaji || media.title?.native || String(media.id);
+  const titleSec =
+    media.title?.romaji && media.title.romaji !== titleMain ? media.title.romaji : null;
+  const titleAliases = [
+    media.title?.english,
+    media.title?.romaji,
+    media.title?.native,
+    ...(Array.isArray(media.synonyms) ? media.synonyms : []),
+  ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+  const startDate = media.startDate?.year
+    ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}`
+    : null;
+
+  return {
+    externalAnimeId: String(media.id),
+    malId: media.idMal ? Number(media.idMal) : null,
+    service: 'anilist',
+    title: titleMain,
+    titleSecondary: titleSec,
+    titleAliases,
+    coverImage: media.coverImage?.extraLarge || media.coverImage?.large || null,
+    bannerImage: media.bannerImage || null,
+    kind: media.format ? String(media.format).toLowerCase() : null,
+    status: media.status || null,
+    score: media.averageScore ? Number(media.averageScore) / 10 : null,
+    episodes: media.episodes ?? null,
+    episodesAired:
+      media.nextAiringEpisode?.episode > 0
+        ? Math.max(0, Number(media.nextAiringEpisode.episode) - 1)
+        : media.status === 'FINISHED' && media.episodes
+          ? media.episodes
+          : null,
+    airedOn: startDate,
+    url: `https://anilist.co/anime/${media.id}`,
+    genres: (media.genres ?? []).slice(0, 4),
+    studios: (media.studios?.nodes ?? []).map((s: any) => s.name).filter(Boolean).slice(0, 2),
+    description: stripHtml(media.description),
+    prequels,
+  };
+}
+
 async function fetchAniListSeason(
   season: AnimeSeasonName,
   year: number,
   accessToken?: string | null,
-): Promise<SeasonalRawAnime[]> {
+): Promise<{ items: SeasonalRawAnime[]; partial: boolean; rateLimited: boolean }> {
   const alSeason = season.toUpperCase();
   const baseHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -337,6 +414,10 @@ async function fetchAniListSeason(
   };
 
   const all: SeasonalRawAnime[] = [];
+  let effectiveToken = accessToken ?? null;
+  let partial = false;
+  let rateLimited = false;
+
   for (let page = 1; page <= 4; page += 1) {
     const query = `
       query ($season: MediaSeason, $seasonYear: Int, $page: Int, $perPage: Int) {
@@ -374,17 +455,32 @@ async function fetchAniListSeason(
       }
     `;
 
-    const res = await fetchPublicGraphqlWithAuthFallback(
+    const { res, usedAnonymousFallback } = await fetchPublicGraphqlWithAuthFallback(
       'https://graphql.anilist.co',
       baseHeaders,
       JSON.stringify({
         query,
         variables: { season: alSeason, seasonYear: year, page, perPage: 50 },
       }),
-      accessToken,
+      effectiveToken,
     );
+    if (usedAnonymousFallback) {
+      effectiveToken = null;
+    }
 
     if (!res.ok) {
+      if (res.status === 429) {
+        rateLimited = true;
+      }
+      // Не выбрасываем уже загруженные страницы при 429/сбое на последующей странице
+      if (all.length > 0) {
+        partial = true;
+        log.warn(
+          { status: res.status, page, collected: all.length, season, year },
+          'AniList season page failed; returning already collected pages',
+        );
+        break;
+      }
       throw new Error(`AniList season query failed (${res.status})`);
     }
 
@@ -394,67 +490,120 @@ async function fetchAniListSeason(
     const batch = payload.data?.Page?.media ?? [];
 
     for (const media of batch) {
-      const prequels: SeasonalPrequelRef[] = (media.relations?.edges ?? [])
-        .filter(
-          (edge: any) =>
-            edge?.node?.type === 'ANIME' && PREQUEL_RELATION_KINDS.has(String(edge.relationType ?? '')),
-        )
-        .map((edge: any) => ({
-          externalAnimeId: String(edge.node.id),
-          malId: edge.node.idMal ? Number(edge.node.idMal) : null,
-          title: edge.node.title?.english || edge.node.title?.romaji || null,
-          url: `https://anilist.co/anime/${edge.node.id}`,
-          relationKind: edge.relationType ?? null,
-        }));
-
-      const titleMain = media.title?.english || media.title?.romaji || media.title?.native || String(media.id);
-      const titleSec =
-        media.title?.romaji && media.title.romaji !== titleMain ? media.title.romaji : null;
-      const titleAliases = [
-        media.title?.english,
-        media.title?.romaji,
-        media.title?.native,
-        ...(Array.isArray(media.synonyms) ? media.synonyms : []),
-      ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
-      const startDate = media.startDate?.year
-        ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}`
-        : null;
-
-      all.push({
-        externalAnimeId: String(media.id),
-        malId: media.idMal ? Number(media.idMal) : null,
-        service: 'anilist',
-        title: titleMain,
-        titleSecondary: titleSec,
-        titleAliases,
-        coverImage: media.coverImage?.extraLarge || media.coverImage?.large || null,
-        bannerImage: media.bannerImage || null,
-        kind: media.format ? String(media.format).toLowerCase() : null,
-        status: media.status || null,
-        score: media.averageScore ? Number(media.averageScore) / 10 : null,
-        episodes: media.episodes ?? null,
-        episodesAired:
-          media.nextAiringEpisode?.episode > 0
-            ? Math.max(0, Number(media.nextAiringEpisode.episode) - 1)
-            : media.status === 'FINISHED' && media.episodes
-              ? media.episodes
-              : null,
-        airedOn: startDate,
-        url: `https://anilist.co/anime/${media.id}`,
-        genres: (media.genres ?? []).slice(0, 4),
-        studios: (media.studios?.nodes ?? []).map((s: any) => s.name).filter(Boolean).slice(0, 2),
-        description: stripHtml(media.description),
-        prequels,
-      });
+      all.push(mapAniListMedia(media));
     }
 
     if (!payload.data?.Page?.pageInfo?.hasNextPage) {
       break;
     }
-    await new Promise((r) => setTimeout(r, 150));
+
+    const remaining = Number(res.headers.get('x-ratelimit-remaining'));
+    const delayMs = Number.isFinite(remaining) && remaining <= 3 ? 1500 : 650;
+    await new Promise((r) => setTimeout(r, delayMs));
   }
 
-  return all;
+  return { items: all, partial, rateLimited };
+}
+
+/**
+ * Дообогащает карточки с известным malId ссылками и баннерами с AniList одним batch-запросом (до 50 ID),
+ * когда на AniList у тайтла другой сезон / отсутствует поле season.
+ */
+async function fetchAniListByMalIds(
+  malIds: number[],
+  accessToken?: string | null,
+  options?: { force?: boolean },
+): Promise<SeasonalRawAnime[]> {
+  const uniqueIds = Array.from(
+    new Set(malIds.filter((id) => Number.isFinite(id) && id > 0)),
+  )
+    .sort((a, b) => a - b)
+    .slice(0, 50);
+
+  if (uniqueIds.length === 0) return [];
+
+  const cacheKey = `anime:season:al_enrich:v1:${uniqueIds.join(',')}`;
+  if (!options?.force) {
+    const cached = await cacheRead<SeasonalRawAnime[]>(cacheKey);
+    if (cached) return cached;
+  }
+
+  const query = `
+    query ($ids: [Int]) {
+      Page(page: 1, perPage: 50) {
+        media(idMal_in: $ids, type: ANIME, isAdult: false) {
+          id
+          idMal
+          title { romaji english native }
+          synonyms
+          format
+          averageScore
+          status
+          episodes
+          nextAiringEpisode { airingAt episode }
+          startDate { year month day }
+          coverImage { extraLarge large }
+          bannerImage
+          genres
+          studios(isMain: true) { nodes { id name } }
+          description(asHtml: false)
+        }
+      }
+    }
+  `;
+
+  try {
+    const { res } = await fetchPublicGraphqlWithAuthFallback(
+      'https://graphql.anilist.co',
+      { 'Content-Type': 'application/json', Accept: 'application/json' },
+      JSON.stringify({ query, variables: { ids: uniqueIds } }),
+      accessToken,
+    );
+    if (!res.ok) {
+      log.warn({ status: res.status, count: uniqueIds.length }, 'AniList batch enrichment by idMal_in failed');
+      return [];
+    }
+    const payload = (await res.json()) as { data?: { Page?: { media?: any[] } } };
+    const results = (payload.data?.Page?.media ?? []).map(mapAniListMedia);
+    if (results.length > 0) {
+      await cacheWrite(cacheKey, results, ANILIST_ENRICH_TTL_MS);
+    }
+    return results;
+  } catch (err) {
+    log.warn({ err, count: uniqueIds.length }, 'AniList batch enrichment by idMal_in errored');
+    return [];
+  }
+}
+
+/**
+ * Мгновенный локальный fallback из БД: восстанавливает ссылки AniList для тайтлов с известным malId
+ * даже если AniList API временно отвечает 429 Too Many Requests.
+ */
+async function lookupLocalAniListIdsByMalId(malIds: number[]): Promise<Map<number, string>> {
+  const uniqueIds = Array.from(new Set(malIds.filter((id) => Number.isFinite(id) && id > 0)));
+  const result = new Map<number, string>();
+  if (uniqueIds.length === 0) return result;
+
+  try {
+    const rows = await db
+      .select({
+        malId: animeCatalog.malId,
+        externalAnimeId: animeServiceIds.externalAnimeId,
+      })
+      .from(animeServiceIds)
+      .innerJoin(animeCatalog, eq(animeServiceIds.animeId, animeCatalog.id))
+      .where(and(eq(animeServiceIds.serviceName, 'anilist'), inArray(animeCatalog.malId, uniqueIds)));
+
+    for (const row of rows) {
+      if (row.malId != null && row.malId > 0 && row.externalAnimeId) {
+        result.set(row.malId, String(row.externalAnimeId));
+      }
+    }
+  } catch (err) {
+    log.warn({ err }, 'Failed to lookup local AniList IDs by malId');
+  }
+
+  return result;
 }
 
 async function fetchMalSeason(
@@ -582,10 +731,15 @@ async function fetchWithRateLimitRetry(url: string, init: RequestInit, retries =
       return res;
     }
     const retryAfter = Number(res.headers.get('retry-after'));
+    // Если сервер требует ждать > 10 сек (например AniList Retry-After: 30-60),
+    // не долбим его бессмысленными повторами — сразу возвращаем 429 для переключения на fallback/stale-кеш
+    if (Number.isFinite(retryAfter) && retryAfter > 10) {
+      return res;
+    }
     const waitMs =
       Number.isFinite(retryAfter) && retryAfter > 0
-        ? Math.min(retryAfter * 1000, 4000)
-        : 600 * (attempt + 1);
+        ? retryAfter * 1000 + 200
+        : 1000 * (attempt + 1);
     await new Promise((r) => setTimeout(r, waitMs));
     attempt += 1;
   }
@@ -797,22 +951,68 @@ export class AnimeSeasonService {
 
     const fetchForSource = async (
       source: IntegrationServiceName,
-    ): Promise<{ service: IntegrationServiceName; items: SeasonalRawAnime[] }> => {
+    ): Promise<{ service: IntegrationServiceName; items: SeasonalRawAnime[]; rateLimited?: boolean }> => {
       const token = connectedByService.get(source)?.accessToken ?? null;
       const cacheKey = `anime:season:catalog:${source}:${options.season}:${options.year}:v3`;
+      const staleKey = `anime:season:catalog:${source}:${options.season}:${options.year}:stale:v3`;
       let list = options.force ? null : await cacheRead<SeasonalRawAnime[]>(cacheKey);
 
       if (!list) {
-        if (source === 'anilist') {
-          list = await fetchAniListSeason(options.season, options.year, token);
-        } else if (source === 'myanimelist') {
-          list = await fetchMalSeason(options.season, options.year, token);
-        } else {
-          list = await fetchShikimoriSeason(options.season, options.year, token);
-        }
+        try {
+          if (source === 'anilist') {
+            const res = await fetchAniListSeason(options.season, options.year, token);
+            list = res.items;
+            if (list.length > 0) {
+              if (!res.partial) {
+                await cacheWrite(cacheKey, list, SEASON_CATALOG_TTL_MS);
+                await cacheWrite(staleKey, list, SEASON_CATALOG_STALE_TTL_MS);
+              } else {
+                // Неполная выдача (например 429 на 2-й странице): дополняем из stale-кеша если он полнее
+                const stale = await cacheRead<SeasonalRawAnime[]>(staleKey);
+                if (stale && stale.length > list.length) {
+                  list = stale;
+                }
+                await cacheWrite(cacheKey, list, SEASON_CATALOG_PARTIAL_TTL_MS);
+              }
+            }
+            return { service: source, items: list, rateLimited: res.rateLimited };
+          }
 
-        if (list.length > 0) {
-          await cacheWrite(cacheKey, list, SEASON_CATALOG_TTL_MS);
+          if (source === 'myanimelist') {
+            list = await fetchMalSeason(options.season, options.year, token);
+            if (list.length > 0) {
+              await cacheWrite(cacheKey, list, SEASON_CATALOG_TTL_MS);
+              await cacheWrite(staleKey, list, SEASON_CATALOG_STALE_TTL_MS);
+            }
+            return { service: source, items: list };
+          }
+
+          const shikiRes = await fetchShikimoriSeason(options.season, options.year, token);
+          list = shikiRes.items;
+          if (list.length > 0) {
+            if (!shikiRes.partial) {
+              await cacheWrite(cacheKey, list, SEASON_CATALOG_TTL_MS);
+              await cacheWrite(staleKey, list, SEASON_CATALOG_STALE_TTL_MS);
+            } else {
+              await cacheWrite(cacheKey, list, SEASON_CATALOG_PARTIAL_TTL_MS);
+            }
+          }
+          return { service: source, items: list };
+        } catch (err) {
+          // При временном 429/сбое источника отдаём последний сохранённый stale-снимок, чтобы ссылки не пропадали
+          const stale = await cacheRead<SeasonalRawAnime[]>(staleKey);
+          if (stale && stale.length > 0) {
+            log.warn(
+              { err, userId, source, season: options.season, year: options.year, staleCount: stale.length },
+              'Source fetch failed; using stale cached seasonal catalog',
+            );
+            return {
+              service: source,
+              items: stale,
+              rateLimited: err instanceof Error && err.message.includes('(429)'),
+            };
+          }
+          throw err;
         }
       }
 
@@ -830,16 +1030,23 @@ export class AnimeSeasonService {
 
     const batchesBySource: Array<{ service: IntegrationServiceName; items: SeasonalRawAnime[] }> = [];
     const catalogSources: IntegrationServiceName[] = [];
+    let anilistRateLimited = false;
 
     for (let i = 0; i < catalogResults.length; i += 1) {
       const result = catalogResults[i];
       const source = sourcesToFetch[i];
       if (result.status === 'fulfilled') {
+        if (source === 'anilist' && result.value.rateLimited) {
+          anilistRateLimited = true;
+        }
         if (result.value.items.length > 0) {
           batchesBySource.push({ service: source, items: [...result.value.items] });
           catalogSources.push(source);
         }
       } else {
+        if (source === 'anilist') {
+          anilistRateLimited = true;
+        }
         log.warn(
           { err: result.reason, userId, source, season: options.season, year: options.year },
           'Failed to fetch seasonal anime from source; continuing with remaining sources',
@@ -888,18 +1095,65 @@ export class AnimeSeasonService {
       }
     }
 
+    // Batch-дообогащение с AniList по idMal_in для тайтлов из Shikimori/MAL, не попавших в сезонный листинг AniList
+    if (sourcesToFetchSet.has('anilist') && !anilistRateLimited) {
+      const alBatch = batchesBySource.find((b) => b.service === 'anilist');
+      const existingAlMalIds = new Set(
+        (alBatch?.items ?? [])
+          .map((item) => item.malId)
+          .filter((id): id is number => id != null && id > 0),
+      );
+      const missingAlMalIds: number[] = [];
+      for (const batch of batchesBySource) {
+        if (batch.service === 'anilist') continue;
+        for (const item of batch.items) {
+          if (item.malId && item.malId > 0 && !existingAlMalIds.has(item.malId)) {
+            missingAlMalIds.push(item.malId);
+          }
+        }
+      }
+
+      if (missingAlMalIds.length > 0) {
+        const enrichedAl = await fetchAniListByMalIds(
+          missingAlMalIds,
+          connectedByService.get('anilist')?.accessToken ?? null,
+          { force: options.force },
+        );
+        if (enrichedAl.length > 0) {
+          if (alBatch) {
+            alBatch.items.push(...enrichedAl);
+          } else {
+            batchesBySource.push({ service: 'anilist', items: enrichedAl });
+            if (!catalogSources.includes('anilist')) {
+              catalogSources.push('anilist');
+            }
+          }
+        }
+      }
+    }
+
     const rawItems = mergeAndDeduplicateSeasonalAnime(batchesBySource, effectivePrimaryService);
 
-    // Если у тайтла известен malId, всегда сохраняем прямую ссылку на MyAnimeList
+    // Локальный fallback из БД для ссылок AniList (выручает при временном 429 у AniList API)
+    const missingLocalAlMalIds = rawItems
+      .filter((raw) => raw.malId != null && raw.malId > 0 && !raw.urls?.anilist)
+      .map((raw) => raw.malId as number);
+    const localAlByMal =
+      missingLocalAlMalIds.length > 0 ? await lookupLocalAniListIdsByMalId(missingLocalAlMalIds) : new Map<number, string>();
+
+    // Если у тайтла известен malId, всегда сохраняем прямую ссылку на MyAnimeList (+ AniList из локального каталога при наличии)
     for (const raw of rawItems) {
       if (raw.malId != null && raw.malId > 0) {
+        const localAlId = localAlByMal.get(raw.malId);
         raw.externalIds = {
           ...(raw.externalIds ?? { [raw.service]: raw.externalAnimeId }),
           myanimelist: raw.externalIds?.myanimelist ?? String(raw.malId),
+          ...(localAlId && !raw.externalIds?.anilist ? { anilist: localAlId } : {}),
         };
         raw.urls = {
           ...(raw.urls ?? (raw.url ? { [raw.service]: raw.url } : {})),
           myanimelist: raw.urls?.myanimelist ?? `https://myanimelist.net/anime/${raw.malId}`,
+          ...(localAlId && !raw.urls?.anilist ? { anilist: `https://anilist.co/anime/${localAlId}` } : {}),
         };
       }
     }
