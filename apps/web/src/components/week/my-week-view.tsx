@@ -104,11 +104,13 @@ function getDayOffsetForAnime(anime: Anime, todayKey: string, zone: string): num
 
 function HeroFeatureCard({
   event,
+  dayLabel,
   onMarkNext,
   onOpen,
   marking,
 }: {
   event: WeekEvent;
+  dayLabel?: string;
   onMarkNext?: () => void;
   onOpen: () => void;
   marking?: boolean;
@@ -153,6 +155,7 @@ function HeroFeatureCard({
         <div className="inline-flex items-center gap-2 rounded-[var(--radius-label)] bg-[#131423]/75 px-2.5 py-1 text-xs font-bold text-[#d9ceff] sm:bg-transparent sm:p-0 sm:text-sm">
           <Clock3 className="h-4 w-4 shrink-0" aria-hidden />
           <span>
+            {dayLabel ? `${dayLabel} · ` : ''}
             {event.timeLabel ? `${event.timeLabel} · ` : ''}
             {event.eventLabel}
           </span>
@@ -328,9 +331,9 @@ function WeekContent() {
       updateUrl({ date: null, event: null }, false);
     }
   }, [rawDate, validDate]);
-  const offset = validDate ? getDayOffsetForIsoDate(validDate, todayKey, timeZone) : 0;
+  const offset = validDate ? getDayOffsetForIsoDate(validDate, todayKey, timeZone) : -1;
   const dateOutsideWindow = Boolean(validDate && offset === null);
-  const selectedDay = offset ?? 0;
+  const selectedDay = offset ?? -1;
   const weekDays = useMemo(
     () =>
       Array.from({ length: 7 }, (_, dayIdx) => {
@@ -625,8 +628,16 @@ function WeekContent() {
     return { eventsByDay: buckets, continueWatching: queue };
   }, [animeQuery.data, releasesQuery.data, gamesQuery.data, today, todayKey, timeZone, intlLocale, locale, lang, t]);
 
-  const dayEvents = eventsByDay[selectedDay] ?? [];
-  const totalWeekEvents = eventsByDay.reduce((sum, list) => sum + list.length, 0);
+  const allWeekEvents = useMemo(() => eventsByDay.flat(), [eventsByDay]);
+  const dayEvents = selectedDay === -1 ? allWeekEvents : (eventsByDay[selectedDay] ?? []);
+  const totalWeekEvents = allWeekEvents.length;
+
+  const formatEventDayShort = (dayOffset: number) => {
+    const info = weekDays[dayOffset];
+    if (!info) return '';
+    if (dayOffset === 0) return t('today');
+    return `${info.weekdayShort} ${info.dayNum}`;
+  };
 
   const activeFeature =
     dayEvents.find((item) => item.key === selectedKey) ?? dayEvents[0] ?? null;
@@ -696,8 +707,8 @@ function WeekContent() {
           <span className="inline-flex items-center gap-2 font-semibold text-foreground">
             <CalendarDays className="h-4 w-4 shrink-0 text-[var(--iris)]" aria-hidden />
             {locale === 'ru'
-              ? `Дата ${validDate} вне текущей 7-дневной недели. Показан сегодняшний день.`
-              : `Date ${validDate} is outside the current 7-day week. Showing today.`}
+              ? `Дата ${validDate} вне текущей 7-дневной недели. Показана актуальная неделя.`
+              : `Date ${validDate} is outside the current 7-day week. Showing this week.`}
           </span>
           <Button
             type="button"
@@ -711,8 +722,26 @@ function WeekContent() {
         </div>
       ) : null}
 
-      {/* 7-дневная полоса календаря */}
-      <div className="mb-5 grid grid-cols-7 gap-1.5 sm:gap-2.5" role="group" aria-label={t('title')}>
+      {/* 8-кнопочная полоса календаря: Неделя + 7 дней (как в Аниме) */}
+      <div className="mb-5 grid grid-cols-4 gap-1.5 lg:grid-cols-8 lg:gap-2" role="group" aria-label={t('title')}>
+        <button
+          type="button"
+          aria-pressed={selectedDay === -1}
+          aria-label={`${locale === 'ru' ? 'Неделя' : 'Week'} · ${weekRangeLabel}`}
+          onClick={() => {
+            updateUrl({ ...clearModalParams(), date: null, event: null }, true);
+          }}
+          className={cn(
+            'flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-[var(--radius-control)] border px-1.5 py-2 text-xs font-bold transition-colors xl:flex-row xl:justify-between xl:px-3.5 sm:text-sm',
+            selectedDay === -1
+              ? 'border-[var(--iris)] bg-accent text-[var(--iris)]'
+              : 'border-border bg-card text-muted-foreground hover:border-[var(--iris)]/50 hover:text-foreground',
+          )}
+        >
+          <span className="truncate">{locale === 'ru' ? 'Неделя' : 'Week'}</span>
+          <b className="text-lg font-extrabold text-foreground sm:text-xl">{totalWeekEvents}</b>
+        </button>
+
         {weekDays.map((d) => {
           const items = eventsByDay[d.offset] ?? [];
           const active = selectedDay === d.offset;
@@ -787,13 +816,26 @@ function WeekContent() {
           variant="empty"
           title={t('emptyDay')}
           description={t('emptyDayHint')}
-          actionLabel={t('openAnime')}
-          onAction={() => router.push('/anime')}
+          actionLabel={
+            selectedDay !== -1 && totalWeekEvents > 0
+              ? locale === 'ru'
+                ? 'Вся неделя'
+                : 'Full week'
+              : t('openAnime')
+          }
+          onAction={() => {
+            if (selectedDay !== -1 && totalWeekEvents > 0) {
+              updateUrl({ ...clearModalParams(), date: null, event: null }, true);
+            } else {
+              router.push('/anime');
+            }
+          }}
         />
       ) : mode === 'focus' && activeFeature ? (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.95fr)_minmax(320px,1fr)]">
           <HeroFeatureCard
             event={activeFeature}
+            dayLabel={selectedDay === -1 ? formatEventDayShort(activeFeature.dayOffset) : undefined}
             marking={markingId === String(activeFeature.anime?.id)}
             onMarkNext={
               activeFeature.anime
@@ -808,14 +850,20 @@ function WeekContent() {
             onOpen={() => handleOpenEvent(activeFeature)}
           />
 
-          {/* Правая лента расписания дня .agenda */}
+          {/* Правая лента расписания дня / недели .agenda */}
           <section className="flex flex-col justify-start gap-1 rounded-[var(--radius-panel)] border border-border bg-card p-4">
             <div className="mb-2 flex items-center justify-between px-2">
               <h2 className="text-lg font-extrabold capitalize tracking-tight">
-                {selectedDay === 0 ? t('today') : weekDays[selectedDay].weekdayLong}
+                {selectedDay === -1
+                  ? locale === 'ru'
+                    ? 'Неделя'
+                    : 'Week'
+                  : selectedDay === 0
+                    ? t('today')
+                    : weekDays[selectedDay].weekdayLong}
               </h2>
               <span className="text-xs font-semibold text-muted-foreground">
-                {weekDays[selectedDay].fullLabel}
+                {selectedDay === -1 ? weekRangeLabel : weekDays[selectedDay].fullLabel}
               </span>
             </div>
 
@@ -829,18 +877,23 @@ function WeekContent() {
                     aria-pressed={isSelected}
                     onClick={() => updateUrl({ ...clearModalParams(), event: ev.key })}
                     className={cn(
-                      'grid min-h-[68px] w-full grid-cols-[44px_12px_40px_1fr] items-center gap-3 rounded-[var(--radius-control)] px-2.5 py-2 text-left transition-colors',
+                      'grid min-h-[68px] w-full items-center gap-3 rounded-[var(--radius-control)] px-2.5 py-2 text-left transition-colors',
+                      selectedDay === -1
+                        ? 'grid-cols-[56px_12px_40px_1fr]'
+                        : 'grid-cols-[44px_12px_40px_1fr]',
                       isSelected ? 'bg-accent' : 'hover:bg-muted/70',
                     )}
                   >
                     <time
                       className={cn(
-                        'text-xs font-bold',
+                        'text-xs font-bold capitalize leading-tight',
                         isSelected ? 'text-[var(--iris)]' : 'text-muted-foreground',
                       )}
                     >
-                      {ev.timeLabel ||
-                        (ev.kind === 'anime' ? 'TV' : ev.kind === 'game' ? 'IGDB' : 'TMDB')}
+                      {selectedDay === -1
+                        ? formatEventDayShort(ev.dayOffset)
+                        : ev.timeLabel ||
+                          (ev.kind === 'anime' ? 'TV' : ev.kind === 'game' ? 'IGDB' : 'TMDB')}
                     </time>
                     <span className="relative flex items-center justify-center">
                       <i
@@ -886,7 +939,13 @@ function WeekContent() {
             <MediaRow
               key={ev.key}
               title={ev.title}
-              subtitle={`${ev.timeLabel ? `${ev.timeLabel} · ` : ''}${ev.eventLabel}`}
+              subtitle={[
+                selectedDay === -1 ? formatEventDayShort(ev.dayOffset) : null,
+                ev.timeLabel,
+                ev.eventLabel,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
               posterUrl={ev.posterUrl}
               kind={ev.kind}
               onOpen={() => handleOpenEvent(ev)}
@@ -969,7 +1028,13 @@ function WeekContent() {
               stamp={
                 <>
                   <Clock3 className="h-3.5 w-3.5" aria-hidden />
-                  <span>{ev.timeLabel || ev.eventLabel}</span>
+                  <span>
+                    {selectedDay === -1
+                      ? [formatEventDayShort(ev.dayOffset), ev.timeLabel || ev.eventLabel]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : ev.timeLabel || ev.eventLabel}
+                  </span>
                 </>
               }
               metaLine={

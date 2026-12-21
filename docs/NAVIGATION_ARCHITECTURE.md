@@ -49,7 +49,7 @@
 
 | Маршрут | Параметры URL | Примечания |
 |---|---|---|
-| `/` | `date`, `view`, `event`, `entry`, `game`, `selected` | Без `date` — динамический сегодняшний день; `selected=movie:ID\|show:ID` |
+| `/` | `date`, `view`, `event`, `entry`, `game`, `selected` | Без `date` — режим «Неделя» (вся текущая 7-дневная неделя, как на `/anime`); `selected=movie:ID\|show:ID` |
 | `/anime` | `date`, `section=catchup`, `view`, `search`, `entry`, `genres`, `types`, `status`, `studio`, `min*`, `max*` | `date` и `section=catchup` взаимоисключающие; `search` дебаунсится (300 мс) |
 | `/seasons` | `season`, `year`, `q`, `filter`, `genres`, `kinds`, `hideDropped`, `view`, `seasonItem` | Смена сезона очищает `seasonItem`; невалидный `seasonItem` очищается через `replaceState` |
 | `/releases/dashboard` | `date`, `q`, `view`, `selected` | `q` дебаунсится (300 мс); баннер для даты вне 7-дневного окна |
