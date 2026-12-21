@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-21 · fix/seasons-shiki-mal-enrichment-and-dedup · Исправление загрузки Shikimori/MAL и дедупликации на странице «Сезоны»
+
+- **Загрузка сезонов без потерь и с обновлением токенов (`anime-season-service.ts`):**
+  - Перед запросами каталога и оценок вызывается `IntegrationService.refreshTokenIfNeeded`, а публичные GraphQL-запросы Shikimori и AniList при 401/403 автоматически повторяются без заголовка `Authorization`; для MyAnimeList добавлен fallback на `X-MAL-CLIENT-ID`, `nsfw=true` с фильтрацией `rating !== 'rx'`, `limit=250` и пагинация `paging.next`.
+  - В `fetchShikimoriSeason` добавлены `censored: false, rating: "!rx"` (исключается только хентай `rx`, но больше не пропадают обычные тайтлы вроде `61035` *Kininatteru Hito ga Otoko ja Nakatta*), расширен `kind` (`tv,ona,ova,movie,tv_special,special`) и пагинация до 4 страниц (до 200 тайтлов; аналогично в `fetchAniListSeason` + retry при 429).
+  - Добавлено batch-дообогащение `fetchShikimoriByMalIds` (чанками по 50 ID) для тайтлов из AniList/MAL с известным `malId`, у которых на Shikimori не проставлено поле `season`; для всех карточек с известным `malId` гарантированно заполняется прямая ссылка `urls.myanimelist`, а версия кеша сезонного каталога поднята до `v3`.
+- **Усиленная дедупликация и совместимость ссылок (`anime-seasons.ts`, `seasonal-catalog-view.tsx`, `provider-links.ts`):**
+  - В `mergeAndDeduplicateSeasonalAnime` добавлены нормализация CJK-маркеров сезона/кура (`第N期`, `第Nクール`), японской пунктуации, фонетической романизации (`ou↔o`, `uu↔u`, `ei↔e`), сопоставление подзаголовков без префикса франшизы (`Monster Strike: Mera×Death...` ↔ `Mera×Death...`) и строгие guard-проверки (разные `malId` и разные номера сезонов/частей/файлов никогда не склеиваются).
+  - В `seasonal-catalog-view.tsx` поддержан поиск `seasonItem` по `externalIds` (старые ссылки вроде `?seasonItem=anilist:186822` открывают объединённую карточку `shikimori:61035`), упорядочены кликабельные чипы `Shiki / MAL / AL` и расширен поиск по всем `titleAliases`.
+  - В `provider-links.ts` добавлен домен `shikimori.io`.
+- **Тесты (`anime-seasons.test.ts`, `provider-links.test.ts`):** добавлены тесты на кейс `61035 / 186822`, слияние с префиксом франшизы (`Monster Strike: Mera×Death`), защиту от ложного слияния разных `malId` и `File 1 / File 3`, а также распознавание домена `shikimori.io`. Миграций БД и breaking changes нет.
+
 ## 2026-12-21 · fix/tmdb-ru-localization-refresh · Автообновление русской локализации TMDB (тайтлы и описания) в watchlist и модалках
 
 - **Умный выбор русской локализации TMDB (`tmdb/client.ts`):** добавлен `resolveTmdbRussianLocalization` — при запросе `ru-RU` дополнительно забираются `translations` и `alternative_titles` (без лишних HTTP-запросов), подхватывая русские названия и описания из любых `ru-*` переводов и RU-альтернативных названий; пустые строки `""` нормализуются в `null`.

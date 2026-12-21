@@ -73,6 +73,28 @@ type SeasonCatalogResponse = {
 const SEASON_QUICK_FILTERS = ['watching', 'on_hold', 'planned', 'sequels'] as const;
 type QuickFilterKey = (typeof SEASON_QUICK_FILTERS)[number];
 
+const SEASON_SOURCE_ORDER: IntegrationServiceName[] = ['shikimori', 'myanimelist', 'anilist'];
+
+function getOrderedItemSources(item: SeasonalAnimeItem): Array<{ service: IntegrationServiceName; href: string | null }> {
+  const byService = new Map<IntegrationServiceName, string | null>();
+  for (const src of item.sourceServices?.length ? item.sourceServices : [item.service]) {
+    const href = item.urls?.[src] ?? (src === item.service ? item.url : null);
+    byService.set(src, href ?? null);
+  }
+  for (const [src, href] of Object.entries(item.urls ?? {})) {
+    if (href && !byService.has(src as IntegrationServiceName)) {
+      byService.set(src as IntegrationServiceName, href);
+    }
+  }
+  if (item.malId != null && item.malId > 0 && !byService.has('myanimelist')) {
+    byService.set('myanimelist', `https://myanimelist.net/anime/${item.malId}`);
+  }
+  return SEASON_SOURCE_ORDER.filter((src) => byService.has(src)).map((service) => ({
+    service,
+    href: byService.get(service) ?? null,
+  }));
+}
+
 function formatKindLabel(kind: string | null): string | null {
   if (!kind) return null;
   const normalized = kind.toLowerCase();
@@ -136,7 +158,16 @@ export function SeasonalCatalogView() {
     parseEnumParam(params.get('view'), ['frames', 'portraits', 'list'] as const, 'frames'),
   );
   const [selectedId, selectId, clearInvalidSeasonItem] = useUrlDetail('seasonItem');
-  const detailItem = data?.items.find(item => `${item.service}:${item.externalAnimeId}` === selectedId) ?? null;
+  const detailItem = useMemo(() => {
+    if (!selectedId || !data?.items) return null;
+    const direct = data.items.find((item) => `${item.service}:${item.externalAnimeId}` === selectedId);
+    if (direct) return direct;
+    const sepIdx = selectedId.indexOf(':');
+    if (sepIdx <= 0) return null;
+    const selSvc = selectedId.slice(0, sepIdx) as IntegrationServiceName;
+    const selId = selectedId.slice(sepIdx + 1);
+    return data.items.find((item) => item.externalIds?.[selSvc] === selId) ?? null;
+  }, [data?.items, selectedId]);
   const setDetailItem = (item: SeasonalAnimeItem | null) =>
     selectId(item ? `${item.service}:${item.externalAnimeId}` : null);
 
@@ -330,6 +361,7 @@ export function SeasonalCatalogView() {
         const haystack = [
           item.title,
           item.titleSecondary ?? '',
+          ...(item.titleAliases ?? []),
           ...item.studios,
           ...item.genres,
         ]
@@ -610,7 +642,7 @@ export function SeasonalCatalogView() {
           {filteredItems.map((item) => {
             const kindLabel = formatKindLabel(item.kind);
             const isAdding = addingId === item.externalAnimeId;
-            const sources = item.sourceServices?.length ? item.sourceServices : [item.service];
+            const orderedSources = getOrderedItemSources(item);
             const prequel = item.prequelMatch;
             const prequelBorderClass =
               prequel?.state === 'dropped'
@@ -740,11 +772,10 @@ export function SeasonalCatalogView() {
                   </p>
                 )}
 
-                {/* Кликабельные чипы источников (Shikimori / AniList / MAL) */}
-                {sources.length > 0 ? (
+                {/* Кликабельные чипы источников (Shikimori / MAL / AniList) */}
+                {orderedSources.length > 0 ? (
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(44px,1fr))] gap-1">
-                    {sources.map((src) => {
-                      const href = item.urls?.[src] ?? (src === item.service ? item.url : null);
+                    {orderedSources.map(({ service: src, href }) => {
                       const shortLabel =
                         src === 'shikimori' ? 'Shiki' : src === 'anilist' ? 'AL' : 'MAL';
                       return href ? (
@@ -817,16 +848,11 @@ export function SeasonalCatalogView() {
                   {locale === 'ru' ? 'На сервисах' : 'Sources'}
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  {(detailItem.sourceServices?.length
-                    ? detailItem.sourceServices
-                    : [detailItem.service]
-                  ).map((src) => {
-                    const href =
-                      detailItem.urls?.[src] ?? (src === detailItem.service ? detailItem.url : null);
-                    return href ? (
+                  {getOrderedItemSources(detailItem).map(({ service: src, href }) =>
+                    href ? (
                       <SourceChip key={src} href={href} label={tCard(`source.${src}`)} />
-                    ) : null;
-                  })}
+                    ) : null,
+                  )}
                 </div>
               </section>
             </>

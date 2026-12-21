@@ -43,3 +43,17 @@ test('collectProviderServiceLinks does not put anilist catalog url on shikimori 
   assert.equal(shiki?.url, 'https://shikimori.one/animes/58955');
   assert.equal(al?.url, 'https://anilist.co/anime/159309');
 });
+
+test('collectProviderServiceLinks recognizes shikimori.io domain', () => {
+  const links = collectProviderServiceLinks({
+    serviceIds: [{ serviceName: 'shikimori', externalAnimeId: '61035' }],
+    malId: 61035,
+    catalogUrl: 'https://shikimori.io/animes/61035-kininatteru-hito-ga-otoko-ja-nakatta',
+    sourceService: 'shikimori',
+  });
+
+  const shiki = links.find((link) => link.service === 'shikimori');
+  const mal = links.find((link) => link.service === 'myanimelist');
+  assert.equal(shiki?.url, 'https://shikimori.io/animes/61035-kininatteru-hito-ga-otoko-ja-nakatta');
+  assert.equal(mal?.url, 'https://myanimelist.net/anime/61035');
+});

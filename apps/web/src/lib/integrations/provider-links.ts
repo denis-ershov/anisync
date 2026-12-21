@@ -9,7 +9,7 @@ export type ProviderServiceLink = {
 const SERVICE_ORDER: IntegrationServiceName[] = ['shikimori', 'myanimelist', 'anilist'];
 
 const SERVICE_HOST_MARKERS: Record<IntegrationServiceName, string[]> = {
-  shikimori: ['shikimori.one', 'shikimori.org'],
+  shikimori: ['shikimori.one', 'shikimori.io', 'shikimori.org'],
   myanimelist: ['myanimelist.net'],
   anilist: ['anilist.co'],
 };

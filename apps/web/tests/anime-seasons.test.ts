@@ -284,3 +284,139 @@ test('mergeAndDeduplicateSeasonalAnime deduplicates across spacing, season forma
   assert.deepEqual(merged[1].sourceServices, ['shikimori', 'anilist']);
   assert.deepEqual(merged[2].sourceServices, ['shikimori', 'anilist']);
 });
+
+test('mergeAndDeduplicateSeasonalAnime merges franchise-prefixed titles, phonetic romaji, and preserves distinct malIds/seasons', () => {
+  const shikiItems = [
+    makeRawAnime({
+      externalAnimeId: '61035',
+      malId: 61035,
+      service: 'shikimori',
+      title: 'Парень, которым она увлечена, на самом деле не парень',
+      titleSecondary: 'Kininatteru Hito ga Otoko ja Nakatta',
+      titleAliases: [
+        'Парень, которым она увлечена, на самом деле не парень',
+        'Kininatteru Hito ga Otoko ja Nakatta',
+        "The Guy She Was Interested in Wasn't a Guy at All",
+        '気になってる人が男じゃなかった',
+      ],
+      url: 'https://shikimori.io/animes/61035-kininatteru-hito-ga-otoko-ja-nakatta',
+    }),
+    makeRawAnime({
+      externalAnimeId: '65078',
+      malId: 65078,
+      service: 'shikimori',
+      title: 'Удар монстра: Мера×Смерть',
+      titleSecondary: 'Monster Strike: Mera×Death - Shinigami to Boku no Ijou na Koi',
+      titleAliases: [
+        'Monster Strike: Mera×Death - Shinigami to Boku no Ijou na Koi',
+        'モンスターストライク メラ×デス 死神と僕の異常な恋',
+      ],
+    }),
+    makeRawAnime({
+      externalAnimeId: '70001',
+      malId: 70001,
+      service: 'shikimori',
+      title: 'Patlabor EZY File 1',
+      titleSecondary: null,
+      titleAliases: ['Kidou Keisatsu Patlabor EZY File 1'],
+    }),
+    makeRawAnime({
+      externalAnimeId: '70002',
+      malId: 70002,
+      service: 'shikimori',
+      title: 'Distinct Show A',
+      titleSecondary: 'Common Alias',
+      titleAliases: ['Distinct Show A', 'Common Alias'],
+    }),
+  ];
+
+  const anilistItems = [
+    makeRawAnime({
+      externalAnimeId: '186822',
+      malId: 61035,
+      service: 'anilist',
+      title: "The Guy She Was Interested In Wasn't a Guy At All",
+      titleSecondary: 'Ki ni Natteru Hito ga Otoko ja Nakatta',
+      titleAliases: [
+        "The Guy She Was Interested In Wasn't a Guy At All",
+        'Ki ni Natteru Hito ga Otoko ja Nakatta',
+        '気になってる人が男じゃなかった',
+      ],
+      url: 'https://anilist.co/anime/186822',
+      episodes: 12,
+    }),
+    makeRawAnime({
+      externalAnimeId: '217433',
+      malId: null,
+      service: 'anilist',
+      title: 'Mera×Death: Shinigami to Boku no Ijou na Koi',
+      titleSecondary: null,
+      titleAliases: [
+        'Mera×Death: Shinigami to Boku no Ijou na Koi',
+        'メラ×デス 死神と僕の異常な恋',
+      ],
+      url: 'https://anilist.co/anime/217433',
+    }),
+    makeRawAnime({
+      externalAnimeId: '212653',
+      malId: null,
+      service: 'anilist',
+      title: 'Kidou Keisatsu Patlabor EZY File 3',
+      titleSecondary: null,
+      titleAliases: ['Kidou Keisatsu Patlabor EZY File 3'],
+    }),
+    makeRawAnime({
+      externalAnimeId: '999999',
+      malId: 70099, // Другой MAL ID — не должен склеиться с 70002 даже при общем алиасе
+      service: 'anilist',
+      title: 'Distinct Show B',
+      titleSecondary: 'Common Alias',
+      titleAliases: ['Distinct Show B', 'Common Alias'],
+    }),
+  ];
+
+  const malItems = [
+    makeRawAnime({
+      externalAnimeId: '61035',
+      malId: 61035,
+      service: 'myanimelist',
+      title: 'Kininatteru Hito ga Otoko ja Nakatta',
+      titleSecondary: "The Guy She Was Interested in Wasn't a Guy at All",
+      url: 'https://myanimelist.net/anime/61035',
+    }),
+  ];
+
+  const merged = mergeAndDeduplicateSeasonalAnime(
+    [
+      { service: 'anilist', items: anilistItems },
+      { service: 'myanimelist', items: malItems },
+      { service: 'shikimori', items: shikiItems },
+    ],
+    'shikimori',
+  );
+
+  // 4 из shiki + 2 уникальных из anilist (Patlabor File 3 и Distinct Show B) = 6
+  assert.equal(merged.length, 6);
+
+  const kinioto = merged.find((i) => i.malId === 61035);
+  assert.ok(kinioto);
+  assert.equal(kinioto.service, 'shikimori');
+  assert.equal(kinioto.title, 'Парень, которым она увлечена, на самом деле не парень');
+  assert.equal(kinioto.episodes, 12);
+  assert.deepEqual(kinioto.sourceServices, ['shikimori', 'myanimelist', 'anilist']);
+  assert.equal(kinioto.externalIds?.anilist, '186822');
+  assert.equal(kinioto.urls?.myanimelist, 'https://myanimelist.net/anime/61035');
+
+  const mera = merged.find((i) => i.malId === 65078);
+  assert.ok(mera);
+  assert.deepEqual(mera.sourceServices, ['shikimori', 'anilist']);
+  assert.equal(mera.externalIds?.anilist, '217433');
+
+  // File 1 и File 3 не склеены
+  assert.ok(merged.some((i) => i.externalAnimeId === '70001'));
+  assert.ok(merged.some((i) => i.externalAnimeId === '212653'));
+
+  // Разные malId не склеены несмотря на общий алиас
+  assert.ok(merged.some((i) => i.malId === 70002));
+  assert.ok(merged.some((i) => i.malId === 70099));
+});
