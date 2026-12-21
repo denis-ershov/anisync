@@ -158,12 +158,32 @@ interface TmdbSeasonDetails {
   episodes?: TmdbEpisode[];
 }
 
+interface TmdbTranslationEntry {
+  iso_639_1?: string;
+  iso_3166_1?: string;
+  data?: {
+    title?: string;
+    name?: string;
+    overview?: string;
+  };
+}
+
+interface TmdbAlternativeTitleEntry {
+  iso_3166_1?: string;
+  title?: string;
+}
+
 interface TmdbDetail extends TmdbMovie {
   runtime?: number;
   episode_run_time?: number[];
   genres?: TmdbGenre[];
   credits?: { cast?: Array<{ name: string; order: number }> };
   videos?: { results?: Array<{ key: string; site: string; type: string }> };
+  translations?: { translations?: TmdbTranslationEntry[] };
+  alternative_titles?: {
+    titles?: TmdbAlternativeTitleEntry[];
+    results?: TmdbAlternativeTitleEntry[];
+  };
   last_air_date?: string | null;
   last_episode_to_air?: TmdbEpisode | null;
   next_episode_to_air?: TmdbEpisode | null;
@@ -1323,6 +1343,163 @@ export async function resolveImdbId(tmdbId: number, type: 'movie' | 'show') {
   return imdbId;
 }
 
+const CYRILLIC_RE = /[А-Яа-яЁё]/;
+
+export function hasCyrillic(value: string | null | undefined): boolean {
+  return Boolean(value && CYRILLIC_RE.test(value));
+}
+
+function cleanText(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Разрешает русскую локализацию названия и описания из ответа TMDB.
+ * Учитывает:
+ * 1) основной ответ `language=ru-RU`;
+ * 2) все русскоязычные переводы в `translations` (`ru-RU`, затем другие `ru-*` регионы);
+ * 3) русскоязычные альтернативные названия в `alternative_titles` (`iso_3166_1 === 'RU'`).
+ */
+export function resolveTmdbRussianLocalization(
+  detailRu: Pick<TmdbDetail, "title" | "name" | "overview" | "translations" | "alternative_titles">,
+  detailEn: Pick<TmdbDetail, "title" | "name" | "overview"> | null | undefined,
+  type: "movie" | "show",
+): { titleRu: string | null; overviewRu: string | null } {
+  const primaryTitle = cleanText(type === "movie" ? detailRu.title : detailRu.name);
+  const enTitle = cleanText(detailEn ? (type === "movie" ? detailEn.title : detailEn.name) : null);
+  const primaryOverview = cleanText(detailRu.overview);
+  const enOverview = cleanText(detailEn?.overview);
+
+  const ruTranslations = (detailRu.translations?.translations ?? [])
+    .filter((entry) => entry?.iso_639_1?.toLowerCase() === "ru")
+    .sort((a, b) => {
+      const aScore = a.iso_3166_1?.toUpperCase() === "RU" ? 0 : 1;
+      const bScore = b.iso_3166_1?.toUpperCase() === "RU" ? 0 : 1;
+      return aScore - bScore;
+    });
+
+  // 1. Название (приоритет кириллице, затем отличию от EN)
+  let titleRu: string | null = null;
+  if (primaryTitle && hasCyrillic(primaryTitle)) {
+    titleRu = primaryTitle;
+  } else {
+    const translationTitles = ruTranslations
+      .map((entry) => cleanText(type === "movie" ? entry.data?.title : entry.data?.name))
+      .filter((v): v is string => Boolean(v));
+    const cyrillicFromTranslations = translationTitles.find((t) => hasCyrillic(t));
+    if (cyrillicFromTranslations) {
+      titleRu = cyrillicFromTranslations;
+    } else {
+      const altList =
+        type === "movie"
+          ? detailRu.alternative_titles?.titles ?? []
+          : detailRu.alternative_titles?.results ?? [];
+      const ruAlts = altList
+        .filter((a) => a?.iso_3166_1?.toUpperCase() === "RU")
+        .map((a) => cleanText(a.title))
+        .filter((v): v is string => Boolean(v));
+      const cyrillicFromAlt = ruAlts.find((t) => hasCyrillic(t));
+      if (cyrillicFromAlt) {
+        titleRu = cyrillicFromAlt;
+      } else if (primaryTitle && primaryTitle !== enTitle) {
+        titleRu = primaryTitle;
+      } else {
+        titleRu = translationTitles[0] ?? primaryTitle ?? null;
+      }
+    }
+  }
+
+  // 2. Описание (TMDB часто отдаёт пустую строку "" для ru-RU при наличии перевода в другом ru-* регионе)
+  let overviewRu: string | null = null;
+  if (primaryOverview && hasCyrillic(primaryOverview)) {
+    overviewRu = primaryOverview;
+  } else {
+    const translationOverviews = ruTranslations
+      .map((entry) => cleanText(entry.data?.overview))
+      .filter((v): v is string => Boolean(v));
+    const cyrillicOverview = translationOverviews.find((o) => hasCyrillic(o));
+    if (cyrillicOverview) {
+      overviewRu = cyrillicOverview;
+    } else if (primaryOverview && primaryOverview !== enOverview) {
+      overviewRu = primaryOverview;
+    } else {
+      overviewRu = translationOverviews[0] ?? primaryOverview ?? null;
+    }
+  }
+
+  return { titleRu, overviewRu };
+}
+
+export interface LocalizedReleaseMetadataSnapshot {
+  title: string | null;
+  titleRu: string | null;
+  genre: string | null;
+  genreRu: string | null;
+  rating: number | null;
+  popularity: number | null;
+  posterPath: string | null;
+  year: number | null;
+  overviewRu: string | null;
+}
+
+const LOCALIZED_META_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Облегчённая загрузка локализованных RU-метаданных из TMDB для актуализации записей watchlist.
+ */
+export async function getLocalizedReleaseMetadata(
+  tmdbId: number,
+  type: "movie" | "show",
+): Promise<LocalizedReleaseMetadataSnapshot | null> {
+  const cacheKey = `tmdb:meta-ru:v1:${type}:${tmdbId}`;
+  const cached = await cacheRead<LocalizedReleaseMetadataSnapshot>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const endpoint = type === "movie" ? `/movie/${tmdbId}` : `/tv/${tmdbId}`;
+  const detailRu = await get<TmdbDetail>(endpoint, {
+    language: "ru-RU",
+    append_to_response: "translations,alternative_titles",
+  });
+
+  const resolved = resolveTmdbRussianLocalization(detailRu, null, type);
+  const originalTitle = cleanText(
+    type === "movie" ? detailRu.original_title : detailRu.original_name,
+  );
+  const rawDate = type === "movie" ? detailRu.release_date : detailRu.first_air_date;
+  const parsedYear = rawDate ? new Date(rawDate).getFullYear() : Number.NaN;
+  const genreRu =
+    (detailRu.genres ?? [])
+      .map((g) => g.name)
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(", ") || null;
+
+  const snapshot: LocalizedReleaseMetadataSnapshot = {
+    title: originalTitle ?? cleanText(type === "movie" ? detailRu.title : detailRu.name),
+    titleRu: resolved.titleRu,
+    genre: null,
+    genreRu,
+    rating:
+      typeof detailRu.vote_average === "number" && detailRu.vote_average > 0
+        ? Math.round(detailRu.vote_average * 10) / 10
+        : null,
+    popularity:
+      typeof detailRu.popularity === "number" && detailRu.popularity > 0
+        ? detailRu.popularity
+        : null,
+    posterPath: detailRu.poster_path ?? null,
+    year: Number.isFinite(parsedYear) ? parsedYear : null,
+    overviewRu: resolved.overviewRu,
+  };
+
+  await cacheWrite(cacheKey, snapshot, LOCALIZED_META_CACHE_TTL_MS);
+  return snapshot;
+}
+
 export async function getContentDetail(
   tmdbId: number,
   type: "movie" | "show",
@@ -1332,7 +1509,11 @@ export async function getContentDetail(
   const tmdbLang = lang === "ru" ? "ru-RU" : "en-US";
   const endpoint = type === "movie" ? `/movie/${tmdbId}` : `/tv/${tmdbId}`;
   const [detail, detailEn] = await Promise.all([
-    get<TmdbDetail>(endpoint, { language: tmdbLang, append_to_response: "credits,videos" }),
+    get<TmdbDetail>(endpoint, {
+      language: tmdbLang,
+      append_to_response:
+        lang === "ru" ? "credits,videos,translations,alternative_titles" : "credits,videos",
+    }),
     lang !== "en"
       ? get<TmdbDetail>(endpoint, { language: "en-US", append_to_response: "credits,videos" })
       : Promise.resolve(null as TmdbDetail | null),
@@ -1340,7 +1521,9 @@ export async function getContentDetail(
 
   const imdbId = await resolveImdbId(tmdbId, type);
 
-  const title = (type === "movie" ? detail.title : detail.name) ?? "";
+  const ruLoc =
+    lang === "ru" ? resolveTmdbRussianLocalization(detail, detailEn, type) : null;
+  const title = ruLoc?.titleRu ?? ((type === "movie" ? detail.title : detail.name) ?? "");
   const titleEn = detailEn ? (type === "movie" ? detailEn.title : detailEn.name) ?? title : title;
   let nextEpisode: { season: number; episode: number; airDate: string | null; title: string | null } | null = null;
   let releaseDate = type === "movie" ? detail.release_date : detail.first_air_date;
@@ -1448,8 +1631,11 @@ export async function getContentDetail(
     genre,
     genreRu: lang === "ru" ? genre : null,
     year: year ?? null,
-    overview: seasonMeta?.overviewEn ?? detailEn?.overview ?? detail.overview ?? null,
-    overviewRu: lang === "ru" ? (seasonMeta?.overviewRu ?? detail.overview ?? null) : null,
+    overview: cleanText(seasonMeta?.overviewEn) ?? cleanText(detailEn?.overview) ?? cleanText(detail.overview),
+    overviewRu:
+      lang === "ru"
+        ? (cleanText(seasonMeta?.overviewRu) ?? ruLoc?.overviewRu ?? cleanText(detail.overview))
+        : null,
     releaseDate: releaseDate ?? null,
     duration,
     cast,

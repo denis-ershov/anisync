@@ -4,6 +4,7 @@ import { requireCurrentUserId } from '@/lib/api/auth';
 import { isReleasesModuleEnabled, releasesModuleDisabledResponse } from '@/lib/api/releases-module';
 import { getLang } from '@/lib/api/releases-request';
 import { withSloRoute } from '@/lib/api/with-slo';
+import { ReleaseWatchlistRefreshService } from '@/lib/services/release-watchlist-refresh-service';
 import { ReleaseWatchlistService } from '@/lib/services/release-watchlist-service';
 import { createLogger } from '@/lib/observability/logger';
 
@@ -20,7 +21,17 @@ async function getHandler(request: NextRequest) {
   }
 
   try {
-    const items = await ReleaseWatchlistService.listForUser(userId, getLang(request));
+    const lang = getLang(request);
+    if (lang === 'ru') {
+      // Догружаем появившиеся на TMDB русские названия с жёстким бюджетом 2.5с и 6ч cooldown на тайтл
+      await Promise.race([
+        ReleaseWatchlistRefreshService.refreshMissingLocalizationsForUser(userId).catch((err) => {
+          log.warn({ err }, 'Не удалось догрузить русскую локализацию watchlist');
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+      ]);
+    }
+    const items = await ReleaseWatchlistService.listForUser(userId, lang);
     after(async () => {
       try {
         await ReleaseWatchlistService.scheduleRefreshIfNeeded();

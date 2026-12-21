@@ -2,6 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 
 import { db, releaseWatchlistEntries, type ReleaseContentType, type ReleaseWatchlistEntry, type ReleaseWatchlistStatus } from '@/lib/db';
 import { isQueuesEnabled } from '@/lib/config';
+import { getLocalizedReleaseMetadata, hasCyrillic } from '@/lib/integrations/tmdb';
 import { enqueueReleaseWatchlistRefresh } from '@/lib/queue/queues';
 import { MovieDigitalReleaseDateService } from '@/lib/services/movie-digital-release-date-service';
 import { ReleaseScheduleDateService } from '@/lib/services/release-schedule-date-service';
@@ -141,11 +142,21 @@ export class ReleaseWatchlistService {
       return { conflict: true as const, item: null };
     }
 
-    const slot = await ReleaseScheduleDateService.resolve(data.tmdbId, data.type, 'ru').catch(() => null);
-    const digitalDisplay =
+    const [slot, digitalDisplay, localizedMeta] = await Promise.all([
+      ReleaseScheduleDateService.resolve(data.tmdbId, data.type, 'ru').catch(() => null),
       data.type === 'movie'
-        ? await MovieDigitalReleaseDateService.resolveDisplay(data.tmdbId).catch(() => null)
-        : null;
+        ? MovieDigitalReleaseDateService.resolveDisplay(data.tmdbId).catch(() => null)
+        : Promise.resolve(null),
+      !hasCyrillic(data.titleRu)
+        ? getLocalizedReleaseMetadata(data.tmdbId, data.type).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    const resolvedTitleRu =
+      (hasCyrillic(localizedMeta?.titleRu) ? localizedMeta?.titleRu : null) ??
+      data.titleRu ??
+      localizedMeta?.titleRu ??
+      null;
 
     const [inserted] = await db
       .insert(releaseWatchlistEntries)
@@ -155,13 +166,13 @@ export class ReleaseWatchlistService {
         type: data.type,
         status: data.status,
         title: data.title,
-        titleRu: data.titleRu ?? null,
-        rating: data.rating ?? null,
-        popularity: data.popularity ?? null,
-        posterPath: data.posterPath ?? null,
+        titleRu: resolvedTitleRu,
+        rating: data.rating ?? localizedMeta?.rating ?? null,
+        popularity: data.popularity ?? localizedMeta?.popularity ?? null,
+        posterPath: data.posterPath ?? localizedMeta?.posterPath ?? null,
         genre: data.genre ?? null,
-        genreRu: data.genreRu ?? null,
-        year: data.year ?? null,
+        genreRu: data.genreRu ?? localizedMeta?.genreRu ?? null,
+        year: data.year ?? localizedMeta?.year ?? null,
         releaseDate:
           data.type === 'movie'
             ? (digitalDisplay ?? slot?.calendarDate ?? data.releaseDate ?? null)

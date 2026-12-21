@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21 · fix/tmdb-ru-localization-refresh · Автообновление русской локализации TMDB (тайтлы и описания) в watchlist и модалках
+
+- **Умный выбор русской локализации TMDB (`tmdb/client.ts`):** добавлен `resolveTmdbRussianLocalization` — при запросе `ru-RU` дополнительно забираются `translations` и `alternative_titles` (без лишних HTTP-запросов), подхватывая русские названия и описания из любых `ru-*` переводов и RU-альтернативных названий; пустые строки `""` нормализуются в `null`.
+- **Обновление устаревших нелокализованных записей в `release_watchlist_entries` (`release-watchlist-refresh-service.ts`, `release-watchlist-service.ts`, `/api/releases/watchlist`, `/api/releases/content/[tmdbId]`):**
+  - При загрузке `GET /api/releases/watchlist?lang=ru` записи без кириллического `titleRu` автоматически догружают появившуюся русскую локализацию из TMDB (с 6-часовым cooldown на тайтл и бюджетом 2.5с).
+  - Периодический `ReleaseWatchlistRefreshService.refreshSchedules`, добавление в watchlist и открытие карточки релиза (`/api/releases/content/[tmdbId]`) также синхронизируют `titleRu`, `genreRu`, рейтинг и постер, никогда не затирая уже существующее русское название английским fallback.
+- **Тесты (`releases-cache.test.ts`):** покрыты `resolveTmdbRussianLocalization` (`translations`, `alternative_titles`) и `buildLocalizedMetadataPatch` (обновление на кириллицу и защита от даунгрейда). Миграций БД и breaking changes нет.
+
 ## 2026-12-21 · feat/my-week-full-week-button · Кнопка «Неделя» на главной вкладке «Моя неделя»
 
 - **«Моя неделя» (`my-week-view.tsx`, `docs/NAVIGATION_ARCHITECTURE.md`):** первой кнопкой в полосе календаря добавлена кнопка «Неделя» с общим счётчиком событий недели (8-кнопочная сетка `4×2` на мобильных и `8×1` на десктопе, унифицированная с `/anime`); по умолчанию без `?date=` отображается вся неделя с указанием дня недели/даты в карточках, списке и режиме «В фокусе», а при пустом выбранном дне доступна кнопка возврата ко всей неделе. Миграций БД и breaking changes нет.

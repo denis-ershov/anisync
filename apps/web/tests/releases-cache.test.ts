@@ -6,6 +6,11 @@ import {
   UPCOMING_PRECOMPUTE_COMBOS,
 } from '../src/lib/integrations/tmdb/cache-keys';
 import {
+  hasCyrillic,
+  resolveTmdbRussianLocalization,
+} from '../src/lib/integrations/tmdb/client';
+import {
+  buildLocalizedMetadataPatch,
   ReleaseWatchlistRefreshService,
   WATCHLIST_SCHEDULE_STALE_MS,
 } from '../src/lib/services/release-watchlist-refresh-service';
@@ -63,4 +68,70 @@ test('isScheduleStale treats missing timestamps as stale', () => {
     ReleaseWatchlistRefreshService.isScheduleStale(new Date(now - 60_000), now),
     false
   );
+});
+
+test('resolveTmdbRussianLocalization resolves RU title and overview from translations and alternative_titles', () => {
+  assert.equal(hasCyrillic('Солдат-призрак'), true);
+  assert.equal(hasCyrillic('Ghost Soldier'), false);
+
+  // Случай 1: ru-RU вернул английское название и пустое описание, но в translations есть ru-UA/ru-RU
+  const fromTranslations = resolveTmdbRussianLocalization(
+    {
+      title: 'Ghost Soldier',
+      overview: '',
+      translations: {
+        translations: [
+          {
+            iso_639_1: 'ru',
+            iso_3166_1: 'UA',
+            data: { title: 'Солдат-призрак', overview: 'Бывший боец защищает свой город.' },
+          },
+          {
+            iso_639_1: 'en',
+            iso_3166_1: 'US',
+            data: { title: 'Ghost Soldier', overview: 'A former soldier protects his town.' },
+          },
+        ],
+      },
+    },
+    { title: 'Ghost Soldier', overview: 'A former soldier protects his town.' },
+    'movie',
+  );
+  assert.equal(fromTranslations.titleRu, 'Солдат-призрак');
+  assert.equal(fromTranslations.overviewRu, 'Бывший боец защищает свой город.');
+
+  // Случай 2: в translations нет названия, но оно есть в alternative_titles (RU)
+  const fromAlt = resolveTmdbRussianLocalization(
+    {
+      title: 'Ghost Soldier',
+      overview: 'Описание фильма на русском',
+      alternative_titles: {
+        titles: [
+          { iso_3166_1: 'US', title: 'Ghost Soldier Alt' },
+          { iso_3166_1: 'RU', title: 'Призрачный солдат' },
+        ],
+      },
+    },
+    { title: 'Ghost Soldier', overview: 'English overview' },
+    'movie',
+  );
+  assert.equal(fromAlt.titleRu, 'Призрачный солдат');
+  assert.equal(fromAlt.overviewRu, 'Описание фильма на русском');
+});
+
+test('buildLocalizedMetadataPatch updates English titleRu to Russian and never downgrades existing Russian title', () => {
+  const upgraded = buildLocalizedMetadataPatch(
+    { titleRu: 'Ghost Soldier', genreRu: 'боевик', rating: 8.5, posterPath: '/p.jpg', year: 2026 },
+    { titleRu: 'Призрачный солдат', genreRu: 'боевик, триллер', rating: 9.0, posterPath: '/new.jpg', year: 2026 },
+  );
+  assert.equal(upgraded.titleRu, 'Призрачный солдат');
+  assert.equal(upgraded.genreRu, 'боевик, триллер');
+  assert.equal(upgraded.rating, 9.0);
+  assert.equal(upgraded.posterPath, undefined); // существующий постер сохраняется
+
+  const noDowngrade = buildLocalizedMetadataPatch(
+    { titleRu: 'Призрачный солдат', genreRu: 'боевик, триллер', rating: 9.0, posterPath: '/p.jpg', year: 2026 },
+    { titleRu: 'Ghost Soldier', genreRu: 'боевик, триллер', rating: 9.0, posterPath: '/p.jpg', year: 2026 },
+  );
+  assert.equal(noDowngrade.titleRu, undefined);
 });

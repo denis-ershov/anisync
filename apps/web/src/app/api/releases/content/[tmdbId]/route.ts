@@ -1,9 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 
 import { isReleasesModuleEnabled, releasesModuleDisabledResponse } from '@/lib/api/releases-module';
 import { getLang } from '@/lib/api/releases-request';
 import { withSloRoute, type SloRouteContext } from '@/lib/api/with-slo';
-import { getContentDetail } from '@/lib/integrations/tmdb';
+import { getContentDetail, hasCyrillic } from '@/lib/integrations/tmdb';
+import { ReleaseWatchlistRefreshService } from '@/lib/services/release-watchlist-refresh-service';
 
 async function getHandler(request: NextRequest, context: SloRouteContext) {
   if (!isReleasesModuleEnabled()) {
@@ -19,7 +20,24 @@ async function getHandler(request: NextRequest, context: SloRouteContext) {
   }
 
   try {
-    const data = await getContentDetail(tmdbId, type, getLang(request));
+    const lang = getLang(request);
+    const data = await getContentDetail(tmdbId, type, lang);
+    if (lang === 'ru' && hasCyrillic(data.titleRu)) {
+      after(async () => {
+        try {
+          await ReleaseWatchlistRefreshService.syncLocalizedMetadata(tmdbId, type, {
+            titleRu: data.titleRu,
+            genreRu: data.genreRu,
+            rating: data.rating,
+            popularity: data.popularity,
+            posterPath: data.posterPath,
+            year: data.year,
+          });
+        } catch {
+          // best-effort sync back to release_watchlist_entries
+        }
+      });
+    }
     return NextResponse.json(data);
   } catch (error) {
     return NextResponse.json(
