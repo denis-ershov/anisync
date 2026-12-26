@@ -669,6 +669,28 @@ export function matchesPreferredAudio(
   return audioText.toLowerCase().includes(audioLower);
 }
 
+/**
+ * Отсекает заведомо не-видео категории Prowlarr (аудио/книги/игры/софт/XXX),
+ * сохраняя Movies (2000+), TV (5000+), Other (8000) и кастомные трекерные категории (100000+).
+ */
+export function isNonVideoCategoryRelease(release: ProwlarrRelease): boolean {
+  const cats = release.categories;
+  if (!Array.isArray(cats) || cats.length === 0) {
+    return false;
+  }
+  const ids = cats
+    .map((c) => (typeof c === 'number' ? c : Number(c?.id)))
+    .filter((id) => Number.isFinite(id) && id > 0);
+  if (ids.length === 0) {
+    return false;
+  }
+  const isNonVideo = (id: number) =>
+    (id >= 1000 && id < 2000) ||
+    (id >= 3000 && id < 5000) ||
+    (id >= 6000 && id < 8000);
+  return ids.every(isNonVideo);
+}
+
 export function filterResultsByImdbOrTitle(
   results: ProwlarrRelease[],
   imdbId: string,
@@ -679,6 +701,11 @@ export function filterResultsByImdbOrTitle(
 ): ProwlarrRelease[] {
   if (!results.length) {
     return results;
+  }
+
+  const videoResults = results.filter((release) => !isNonVideoCategoryRelease(release));
+  if (!videoResults.length) {
+    return [];
   }
 
   const rawValues = [(originalTitle || '').trim(), (title || '').trim()].filter(Boolean);
@@ -703,12 +730,12 @@ export function filterResultsByImdbOrTitle(
   }
 
   if (!aliases.length) {
-    return results;
+    return videoResults;
   }
 
   const normalizedYear = normalizeYear(year);
 
-  return results.filter((release) => {
+  return videoResults.filter((release) => {
     const releaseTitle = (release.title || '').toLowerCase();
     const releaseImdb = release.imdbId || release.imdb_id || '';
 
@@ -1016,10 +1043,7 @@ export function buildFallbackSearchQueries(input: {
   };
 
   if (primaryName) {
-    // 1. Тот же основной запрос, но без ограничения категорий (RuTor/seleZen/NNM-Club часто кладут сериалы в нестандартные категории)
-    addStep(primaryYear ? `${primaryName} ${primaryYear}` : primaryName, false);
-
-    // 2. Если год сезона из TMDB и год в карточке отличаются (например 2027 vs 2026) — пробуем альтернативный год
+    // 1. Если год сезона из TMDB и год в карточке отличаются (например 2027 vs 2026) — пробуем альтернативный год
     if (itemYear && itemYear !== primaryYear) {
       addStep(`${primaryName} ${itemYear}`, false);
     }
@@ -1031,7 +1055,7 @@ export function buildFallbackSearchQueries(input: {
       }
     }
 
-    // 3. Русское/локализованное название + год без категорий (русские трекеры индексируют "Гарри Поттер / Harry Potter (2026)")
+    // 2. Русское/локализованное название + год (русские трекеры индексируют "Гарри Поттер / Harry Potter (2026)")
     if (localName && localName.toLowerCase() !== primaryName.toLowerCase()) {
       addStep(primaryYear ? `${localName} ${primaryYear}` : localName, false);
       if (itemYear && itemYear !== primaryYear) {
@@ -1039,7 +1063,7 @@ export function buildFallbackSearchQueries(input: {
       }
     }
 
-    // 4. Для сериалов — запрос с явным маркером сезона S01 / S02 (отсекает фильмы франшизы и не зависит от года)
+    // 3. Для сериалов — запрос с явным маркером сезона S01 / S02 (отсекает фильмы франшизы и не зависит от года)
     if (input.type === 'tv' && input.targetSeason && input.targetSeason > 0) {
       const seasonTag = `S${String(input.targetSeason).padStart(2, '0')}`;
       addStep(`${primaryName} ${seasonTag}`, false);

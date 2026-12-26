@@ -134,18 +134,15 @@ async function searchForItem(
     skipPreferencesFilter?: boolean;
   }
 ): Promise<ProwlarrRelease[]> {
-  const TV_CATEGORIES = [5000, 5010, 5020, 5030, 5040, 5045, 5050, 5060, 5070, 8000];
-  const MOVIE_CATEGORIES = [2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060, 2070, 2080, 8000];
-  const categories =
-    item.type === 'movie' ? MOVIE_CATEGORIES : item.type === 'tv' ? TV_CATEGORIES : undefined;
-
   const effectiveSeason =
     item.targetSeason ??
     (item.type === 'tv'
       ? extractSeasonFromTitle(item.originalTitle) || extractSeasonFromTitle(item.title)
       : null);
 
-  // Один запрос: «оригинальное название + год». Для сериала — год выхода нужного сезона.
+  // Один запрос: «оригинальное название + год» без жёсткого фильтра categories,
+  // т.к. RuTor/seleZen/NoName Club часто индексируют сериалы в нестандартные категории;
+  // не-видео категории (аудио/книги/игры) отсекаются локально в filterResultsByImdbOrTitle.
   const searchYear = item.type === 'tv' ? await resolveShowSearchYear(item, effectiveSeason) : null;
   const queries = buildSearchQueries({
     imdbId: item.imdbId,
@@ -206,14 +203,13 @@ async function searchForItem(
   for (const query of queries) {
     let found: ProwlarrRelease[] = [];
     try {
-      found = await client.searchByQuery(query, { categories });
+      found = await client.searchByQuery(query);
     } catch (err) {
       failedQueries++;
       log.warn(
         {
           itemId: item.id,
           query,
-          categoriesCount: categories?.length ?? 0,
           error: err instanceof Error ? err.message : String(err),
         },
         'Не удалось получить результаты поиска Prowlarr'
@@ -225,8 +221,8 @@ async function searchForItem(
 
   let primaryFiltered = applyAllFilters(Array.from(merged.values()));
 
-  // Каскадный fallback: если основной запрос с категориями не дал подходящих релизов
-  // (раздача в другой категории RuTor/seleZen/NNM-Club, расхождение года или лучше ищется по RU/S01)
+  // Каскадный fallback: если основной запрос не дал подходящих релизов
+  // (расхождение года между TMDB и трекером или трекер лучше ищет по RU-названию / S01)
   if (primaryFiltered.length === 0) {
     const fallbackSteps = buildFallbackSearchQueries({
       imdbId: item.imdbId,
@@ -241,15 +237,12 @@ async function searchForItem(
     for (const step of fallbackSteps) {
       let found: ProwlarrRelease[] = [];
       try {
-        found = await client.searchByQuery(step.query, {
-          categories: step.useCategories ? categories : undefined,
-        });
+        found = await client.searchByQuery(step.query);
       } catch (err) {
         log.warn(
           {
             itemId: item.id,
             query: step.query,
-            useCategories: step.useCategories,
             error: err instanceof Error ? err.message : String(err),
           },
           '[search] Fallback Prowlarr query failed'
@@ -264,7 +257,6 @@ async function searchForItem(
           {
             itemId: item.id,
             fallbackQuery: step.query,
-            useCategories: step.useCategories,
             foundRaw: found.length,
             matchedAfterFilters: primaryFiltered.length,
           },

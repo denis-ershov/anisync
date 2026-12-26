@@ -23,6 +23,7 @@ export type ProwlarrRelease = {
   overview?: string;
   summary?: string;
   indexerId?: number;
+  categories?: Array<{ id?: number; name?: string } | number>;
 };
 
 export function safeDecodeURIComponent(value: string): string {

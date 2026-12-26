@@ -15,6 +15,7 @@ import {
   filterResultsBySeason,
   hasBadAudioMarkers,
   hasJunkReleaseMarkers,
+  isNonVideoCategoryRelease,
   isRussianTitleOrigin,
   matchesPreferredAudio,
 } from '@/lib/torrents/watcher/filters';
@@ -936,7 +937,7 @@ test('pipeline: Harry Potter TV S1 (2026) real Prowlarr releases pass audio/seas
   }
 });
 
-test('buildFallbackSearchQueries covers category-free, year-mismatch, localized title, and TV S01 fallbacks', () => {
+test('buildFallbackSearchQueries covers year-mismatch, localized title, and TV S01 fallbacks', () => {
   const steps = buildFallbackSearchQueries({
     imdbId: 'tt27543632',
     title: 'Гарри Поттер',
@@ -948,10 +949,18 @@ test('buildFallbackSearchQueries covers category-free, year-mismatch, localized 
   });
 
   assert.deepEqual(steps, [
-    { query: 'Harry Potter 2027', useCategories: false },
     { query: 'Harry Potter 2026', useCategories: false },
     { query: 'Гарри Поттер 2027', useCategories: false },
     { query: 'Гарри Поттер 2026', useCategories: false },
     { query: 'Harry Potter S01', useCategories: false },
   ]);
+});
+
+test('isNonVideoCategoryRelease filters audio/books/games while keeping TV, Movies, Other, and custom tracker categories', () => {
+  assert.equal(isNonVideoCategoryRelease({ title: 'OST', categories: [{ id: 3000, name: 'Audio' }] }), true);
+  assert.equal(isNonVideoCategoryRelease({ title: 'Book', categories: [{ id: 7020, name: 'Books/EBook' }] }), true);
+  assert.equal(isNonVideoCategoryRelease({ title: 'Game', categories: [{ id: 4050, name: 'PC/Games' }] }), true);
+  assert.equal(isNonVideoCategoryRelease({ title: 'TV', categories: [{ id: 5040 }] }), false);
+  assert.equal(isNonVideoCategoryRelease({ title: 'Custom RuTor', categories: [{ id: 100004 }] }), false);
+  assert.equal(isNonVideoCategoryRelease({ title: 'No categories' }), false);
 });
