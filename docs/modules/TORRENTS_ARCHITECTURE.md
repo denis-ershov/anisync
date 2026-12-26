@@ -8,7 +8,7 @@
 
 ## Назначение
 
-Модуль **Torrents** — мониторинг раздач через Prowlarr, хранение в AniSync `torrent_*`, уведомления Telegram + in-app. Python-процесс отсутствует.
+Модуль **Torrents** — мониторинг раздач через **OpenStream TWS** (`TWS_URL` / `TWS_API_KEY`, приоритетный индексатор) или **Prowlarr** (`PROWLARR_URL` / `PROWLARR_API_KEY`, обратная совместимость), хранение в AniSync `torrent_*`, уведомления Telegram + in-app. Python-процесс отсутствует.
 
 ---
 
@@ -18,8 +18,8 @@
 |------|------|-----------------|
 | Facade API | `apps/web/src/app/api/torrents/*` | Auth → `torrent-facade` |
 | Local store | `torrent-local-store.ts` | CRUD `torrent_watchlist` / `torrent_releases`; enrich digital/premiere dates via TMDB |
-| **TS Watcher** | `torrent-watcher-service.ts` | Scan due items → Prowlarr → filters → DB → notify |
-| Prowlarr | `integrations/prowlarr/client.ts` | searchByImdb / searchByQuery / download link |
+| **TS Watcher** | `torrent-watcher-service.ts` | Scan due items → OpenStream TWS / Prowlarr → filters → DB → notify |
+| Indexer Client | `integrations/prowlarr/client.ts` | `getIndexerEnvConfig` (`TWS_*` → `PROWLARR_*`), `searchByImdb`, `searchByQuery` (`includeMetadata=true` для TWS), `getDownloadArtifact` |
 | Filters | `lib/torrents/watcher/*` | identity, parsers, quality/audio/season |
 | Telegram | `integrations/telegram/bot.ts` | Bot API sendMessage/sendPhoto |
 | In-app | `NotificationHubService` | module=`torrents` |

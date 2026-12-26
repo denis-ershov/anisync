@@ -4,6 +4,7 @@ import {
   isTorrentsModuleEnabled,
   torrentServiceErrorResponse,
 } from '@/lib/api/torrents-module';
+import { getIndexerEnvConfig } from '@/lib/integrations/prowlarr/client';
 import { getTorrentHealth } from '@/lib/services/torrent-facade';
 import { isFeatureEnabled } from '@/lib/feature-flags.server';
 
@@ -25,7 +26,7 @@ export async function GET() {
     return NextResponse.json({
       module: 'torrents',
       enabled: isFeatureEnabled('torrents'),
-      serviceConfigured: Boolean(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY),
+      serviceConfigured: Boolean(getIndexerEnvConfig()),
       storage: 'local',
       health,
       timestamp: new Date().toISOString(),

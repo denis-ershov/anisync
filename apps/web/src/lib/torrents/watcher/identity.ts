@@ -1,6 +1,28 @@
 import { createHash } from 'node:crypto';
 import { detectReleaseQuality } from '@/lib/torrents/watcher/filters';
 
+export type TwsReleaseMetadata = {
+  year?: number;
+  season?: number;
+  episodes?: {
+    from: number;
+    to?: number;
+    total?: number;
+    isFullSeason: boolean;
+  };
+  resolution?: string;
+  source?: string;
+  codec?: string;
+  hdr?: string[];
+  audioTypes?: string[];
+  audioLanguages?: string[];
+  studios?: string[];
+  hasSubtitles?: boolean;
+  subtitleLanguages?: string[];
+  isUpdated?: boolean;
+  isVideo?: boolean;
+};
+
 export type ProwlarrRelease = {
   title?: string;
   guid?: string;
@@ -24,6 +46,7 @@ export type ProwlarrRelease = {
   summary?: string;
   indexerId?: number;
   categories?: Array<{ id?: number; name?: string } | number>;
+  metadata?: TwsReleaseMetadata;
 };
 
 export function safeDecodeURIComponent(value: string): string {

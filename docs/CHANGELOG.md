@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-26 · feat/openstream-tws-integration · Интеграция с OpenStream TWS (TWS_URL / TWS_API_KEY) с обратной совместимостью Prowlarr
+
+- **Изменённые файлы:** `apps/web/src/lib/integrations/prowlarr/client.ts`, `apps/web/src/lib/integrations/prowlarr/health.ts`, `apps/web/src/lib/torrents/watcher/identity.ts`, `apps/web/src/lib/torrents/watcher/release-links.ts`, `apps/web/src/lib/integrations/telegram/download-token.ts`, `apps/web/src/lib/services/torrent-local-store.ts`, `apps/web/src/app/api/torrents/health/route.ts`, `apps/web/src/lib/config.ts`, `.env.example`, `docs/modules/TORRENTS_ARCHITECTURE.md`, `docs/CHANGELOG.md`.
+- Добавлена поддержка **OpenStream TWS** через переменные `TWS_URL`, `TWS_PUBLIC_URL`, `TWS_API_KEY` (с приоритетом над `PROWLARR_*` и полной обратной совместимостью с Prowlarr).
+- При подключении к OpenStream TWS клиент автоматически передаёт `includeMetadata=true` и заголовок `X-Api-Key`, типизирует `TwsReleaseMetadata`, распознаёт провайдер и версию в `checkProwlarrHealth` и разрешает подписанные ссылки скачивания Telegram для доменов `TWS_URL` / `TWS_PUBLIC_URL`.
+- Миграций БД и breaking changes нет; откат сводится к возврату `PROWLARR_*` переменных без правки кода.
+
 ## 2026-12-26 · fix/torrents-prowlarr-fallback-and-dubbing-studios · Улучшение поиска сериалов в Prowlarr (каскадный fallback и распознавание студий дубляжа)
 
 - **Каскадный резервный поиск Prowlarr (`torrent-watcher-service.ts`, `filters.ts`, `prowlarr/client.ts`):**

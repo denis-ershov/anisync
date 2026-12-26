@@ -95,7 +95,12 @@ export function isIndexerDownload(value: string) {
   try {
     const target = new URL(value);
     if (target.username || target.password || !/^https?:$/.test(target.protocol)) return false;
-    return [process.env.PROWLARR_URL, process.env.PROWLARR_PUBLIC_URL].some(base => {
+    return [
+      process.env.TWS_URL,
+      process.env.TWS_PUBLIC_URL,
+      process.env.PROWLARR_URL,
+      process.env.PROWLARR_PUBLIC_URL,
+    ].some(base => {
       if (!base) return false;
       const root = new URL(base);
       const prefix = root.pathname.replace(/\/api\/v1\/?$/, '').replace(/\/$/, '') + '/';

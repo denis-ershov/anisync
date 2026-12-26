@@ -800,7 +800,7 @@ export class TorrentLocalStore {
             .where(eq(torrentWatchlist.enabled, true)),
         ]).then(([totalRows, enabledRows]) => [totalRows[0], enabledRows[0]] as const)
       ),
-      checkProwlarrHealth(process.env.PROWLARR_URL, process.env.PROWLARR_API_KEY),
+      checkProwlarrHealth(),
       getLastTorrentWatcherRunAtAsync(),
     ]);
     const telegramConfigured = Boolean(process.env.TELEGRAM_BOT_TOKEN);

@@ -15,19 +15,54 @@ export type ProwlarrSearchOptions = {
   limit?: number;
 };
 
+export type IndexerEnvConfig = {
+  baseUrl: string;
+  publicUrl: string | null;
+  apiKey: string;
+  provider: 'tws' | 'prowlarr';
+};
+
+/**
+ * Возвращает конфигурацию торрент-индексатора.
+ * Приоритет у OpenStream TWS (`TWS_URL` / `TWS_API_KEY`), с fallback на Prowlarr (`PROWLARR_*`).
+ */
+export function getIndexerEnvConfig(): IndexerEnvConfig | null {
+  const twsUrl = (process.env.TWS_URL || '').trim();
+  const twsKey = (process.env.TWS_API_KEY || '').trim();
+  if (twsUrl && twsKey) {
+    return {
+      baseUrl: twsUrl,
+      publicUrl: (process.env.TWS_PUBLIC_URL || '').trim() || null,
+      apiKey: twsKey,
+      provider: 'tws',
+    };
+  }
+  const prowlarrUrl = (process.env.PROWLARR_URL || '').trim();
+  const prowlarrKey = (process.env.PROWLARR_API_KEY || '').trim();
+  if (prowlarrUrl && prowlarrKey) {
+    return {
+      baseUrl: prowlarrUrl,
+      publicUrl: (process.env.PROWLARR_PUBLIC_URL || '').trim() || null,
+      apiKey: prowlarrKey,
+      provider: 'prowlarr',
+    };
+  }
+  return null;
+}
+
 export class ProwlarrClient {
   constructor(
     private readonly baseUrl: string,
-    private readonly apiKey: string
+    private readonly apiKey: string,
+    public readonly provider: 'tws' | 'prowlarr' = 'prowlarr'
   ) {}
 
   static fromEnv() {
-    const baseUrl = process.env.PROWLARR_URL;
-    const apiKey = process.env.PROWLARR_API_KEY;
-    if (!baseUrl || !apiKey) {
+    const cfg = getIndexerEnvConfig();
+    if (!cfg) {
       return null;
     }
-    return new ProwlarrClient(baseUrl, apiKey);
+    return new ProwlarrClient(cfg.baseUrl, cfg.apiKey, cfg.provider);
   }
 
   async searchByImdb(
@@ -38,6 +73,9 @@ export class ProwlarrClient {
     url.searchParams.set('imdbId', imdbId);
     url.searchParams.set('apikey', this.apiKey);
     url.searchParams.set('type', options?.type || 'movie');
+    if (this.provider === 'tws') {
+      url.searchParams.set('includeMetadata', 'true');
+    }
     if (options?.categories?.length) {
       for (const cat of options.categories) {
         url.searchParams.append('categories', String(cat));
@@ -68,6 +106,9 @@ export class ProwlarrClient {
     url.searchParams.set('apikey', this.apiKey);
     url.searchParams.set('type', options?.type || 'search');
     url.searchParams.set('limit', String(options?.limit ?? 200));
+    if (this.provider === 'tws') {
+      url.searchParams.set('includeMetadata', 'true');
+    }
     if (options?.categories?.length) {
       for (const cat of options.categories) {
         url.searchParams.append('categories', String(cat));
@@ -100,6 +141,7 @@ export class ProwlarrClient {
     url.searchParams.set('apikey', this.apiKey);
     const response = await fetch(url, {
       redirect: 'manual',
+      headers: { 'X-Api-Key': this.apiKey },
       signal: AbortSignal.timeout(30_000),
     });
 

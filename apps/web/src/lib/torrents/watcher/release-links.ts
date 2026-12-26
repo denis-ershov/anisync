@@ -7,10 +7,14 @@ export type ResolvedReleaseLinks = {
   infoUrl: string | null;
 };
 
-/** Публичный base Prowlarr для ссылок в Telegram (телефон вне Docker-сети). */
+/** Публичный base индексатора (OpenStream TWS / Prowlarr) для ссылок в Telegram. */
 export function prowlarrPublicBaseUrl(): string | null {
-  const publicBase = (process.env.PROWLARR_PUBLIC_URL || '').trim().replace(/\/$/, '');
-  const internalBase = (process.env.PROWLARR_URL || '').trim().replace(/\/$/, '');
+  const publicBase = (process.env.TWS_PUBLIC_URL || process.env.PROWLARR_PUBLIC_URL || '')
+    .trim()
+    .replace(/\/$/, '');
+  const internalBase = (process.env.TWS_URL || process.env.PROWLARR_URL || '')
+    .trim()
+    .replace(/\/$/, '');
   return publicBase || internalBase || null;
 }
 
@@ -18,8 +22,12 @@ export function rewriteProwlarrPublicUrl(url: string | null | undefined): string
   if (!url) {
     return null;
   }
-  const publicBase = (process.env.PROWLARR_PUBLIC_URL || '').trim().replace(/\/$/, '');
-  const internalBase = (process.env.PROWLARR_URL || '').trim().replace(/\/$/, '');
+  const publicBase = (process.env.TWS_PUBLIC_URL || process.env.PROWLARR_PUBLIC_URL || '')
+    .trim()
+    .replace(/\/$/, '');
+  const internalBase = (process.env.TWS_URL || process.env.PROWLARR_URL || '')
+    .trim()
+    .replace(/\/$/, '');
   if (!publicBase || !internalBase || publicBase === internalBase) {
     return url;
   }
