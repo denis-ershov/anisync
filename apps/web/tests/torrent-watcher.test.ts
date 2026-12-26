@@ -7,6 +7,7 @@ import {
   extractInfoHashFromMagnet,
 } from '@/lib/torrents/watcher/identity';
 import {
+  buildFallbackSearchQueries,
   buildSearchQueries,
   detectReleaseQuality,
   filterReleasesByPreferences,
@@ -884,4 +885,73 @@ test('pipeline: Terminal List S2 and VisionQuest S1 results pass filters', () =>
     runPipeline(vision, { title: 'Квест Вижна', originalTitle: 'VisionQuest', year: '2026', season: 1 }).length,
     3
   );
+});
+
+test('pipeline: Harry Potter TV S1 (2026) real Prowlarr releases pass audio/season/title filters and reject movie collections', () => {
+  const harryPotterReleases = [
+    'Гарри Поттер / Harry Potter [01x01-02 из 08] (2026) WEB-DL-AVC от DoMiNo & selezen | Movie Dubbing',
+    'Гарри Поттер / Harry Potter / S1E1-2 of 8 (2026) WEB-DL [H.265/2160p] [4K, HDR10+, DV 8.1 10-bit] Movie Dubbing, Postmodern (обновляемая)',
+    'Гарри Поттер / Harry Potter [S01E01-02 of 08] (2026) WEB-DL 2160p | 4K | HDR | HDR10+ | Dolby Vision P8 | Movie Dubbing RUS',
+    'Гарри Поттер / Harry Potter [S01E01-02 of 08] (2026) WEB-DL-AVC от DoMiNo & селезень | Movie Dubbing RUS',
+    'Гарри Поттер / Harry Potter [S01E01-02 of 08] (2026) WEB-DL 1080p | Movie Dubbing RUS',
+    // Старый фильм и сборник фильмов должны отсечься
+    'Гарри Поттер и философский камень / Harry Potter (2001) BDRip 1080p RUS',
+    'Гарри Поттер / Harry Potter: Антология (8 фильмов) BDRip 1080p RUS',
+  ];
+
+  const matchedAny = runPipeline(harryPotterReleases, {
+    title: 'Гарри Поттер',
+    originalTitle: 'Harry Potter',
+    year: '2026',
+    season: 1,
+    quality: 'any',
+    audio: 'russian',
+  });
+  assert.equal(matchedAny.length, 5);
+
+  const matched1080 = runPipeline(harryPotterReleases, {
+    title: 'Гарри Поттер',
+    originalTitle: 'Harry Potter',
+    year: '2026',
+    season: 1,
+    quality: '1080p',
+    audio: 'russian',
+  });
+  assert.deepEqual(matched1080, [
+    'Гарри Поттер / Harry Potter [S01E01-02 of 08] (2026) WEB-DL 1080p | Movie Dubbing RUS',
+  ]);
+
+  const matched4kHdr = runPipeline(harryPotterReleases, {
+    title: 'Гарри Поттер',
+    originalTitle: 'Harry Potter',
+    year: '2026',
+    season: 1,
+    quality: '2160p HDR',
+    audio: 'russian',
+  });
+  assert.equal(matched4kHdr.length, 2);
+
+  for (const title of harryPotterReleases.slice(0, 5)) {
+    assert.deepEqual(extractEpisodeInfo(title), { current: 2, total: 8 });
+  }
+});
+
+test('buildFallbackSearchQueries covers category-free, year-mismatch, localized title, and TV S01 fallbacks', () => {
+  const steps = buildFallbackSearchQueries({
+    imdbId: 'tt27543632',
+    title: 'Гарри Поттер',
+    originalTitle: 'Harry Potter',
+    year: '2026',
+    searchYear: '2027',
+    type: 'tv',
+    targetSeason: 1,
+  });
+
+  assert.deepEqual(steps, [
+    { query: 'Harry Potter 2027', useCategories: false },
+    { query: 'Harry Potter 2026', useCategories: false },
+    { query: 'Гарри Поттер 2027', useCategories: false },
+    { query: 'Гарри Поттер 2026', useCategories: false },
+    { query: 'Harry Potter S01', useCategories: false },
+  ]);
 });

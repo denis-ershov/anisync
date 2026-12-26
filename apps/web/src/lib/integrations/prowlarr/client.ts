@@ -12,6 +12,7 @@ function rootUrl(baseUrl: string) {
 export type ProwlarrSearchOptions = {
   categories?: number[];
   type?: string;
+  limit?: number;
 };
 
 export class ProwlarrClient {
@@ -66,6 +67,7 @@ export class ProwlarrClient {
     url.searchParams.set('query', query);
     url.searchParams.set('apikey', this.apiKey);
     url.searchParams.set('type', options?.type || 'search');
+    url.searchParams.set('limit', String(options?.limit ?? 200));
     if (options?.categories?.length) {
       for (const cat of options.categories) {
         url.searchParams.append('categories', String(cat));

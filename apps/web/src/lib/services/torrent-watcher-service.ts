@@ -19,6 +19,7 @@ import { cacheRead, cacheWrite } from '@/lib/cache/store';
 import { createLogger } from '@/lib/observability/logger';
 import { NotificationHubService } from '@/lib/services/notification-hub-service';
 import {
+  buildFallbackSearchQueries,
   buildSearchQueries,
   filterReleasesByPreferences,
   filterResultsByImdbOrTitle,
@@ -156,17 +157,7 @@ async function searchForItem(
 
   log.info({ itemId: item.id, queries, searchYear }, '[search] Text queries to run');
 
-  let failedQueries = 0;
-  const merged = new Map<string, ProwlarrRelease>();
-  for (const query of queries) {
-    let found: ProwlarrRelease[] = [];
-    try {
-      found = await client.searchByQuery(query, { categories });
-    } catch {
-      failedQueries++;
-      log.warn('Не удалось получить результаты поиска');
-      continue;
-    }
+  const mergeReleases = (found: ProwlarrRelease[]) => {
     for (const release of found) {
       try {
         const identity = computeReleaseIdentity(release);
@@ -178,12 +169,154 @@ async function searchForItem(
         log.warn({ err, title: release.title }, 'Skipping release with invalid identity');
       }
     }
+  };
+
+  const applyAllFilters = (pool: ProwlarrRelease[]) => {
+    let filtered = filterResultsByImdbOrTitle(
+      pool,
+      item.imdbId,
+      item.title,
+      item.originalTitle,
+      item.year,
+      item.type
+    );
+
+    if (item.type === 'tv' && effectiveSeason) {
+      filtered = filterResultsBySeason(filtered, effectiveSeason);
+    }
+
+    if (!options?.skipPreferencesFilter) {
+      filtered = filterReleasesByPreferences(
+        filtered,
+        item.preferredQuality,
+        item.preferredAudio,
+        { isRussianOrigin }
+      );
+    } else {
+      filtered = filtered.filter((release) => !hasJunkReleaseMarkers(release));
+    }
+
+    return filtered;
+  };
+
+  const isRussianOrigin = isRussianTitleOrigin(item.title, item.originalTitle);
+
+  let failedQueries = 0;
+  const merged = new Map<string, ProwlarrRelease>();
+  for (const query of queries) {
+    let found: ProwlarrRelease[] = [];
+    try {
+      found = await client.searchByQuery(query, { categories });
+    } catch (err) {
+      failedQueries++;
+      log.warn(
+        {
+          itemId: item.id,
+          query,
+          categoriesCount: categories?.length ?? 0,
+          error: err instanceof Error ? err.message : String(err),
+        },
+        'Не удалось получить результаты поиска Prowlarr'
+      );
+      continue;
+    }
+    mergeReleases(found);
   }
 
-  if (!options?.skipPreferencesFilter && failedQueries > 0 && failedQueries === queries.length) {
+  let primaryFiltered = applyAllFilters(Array.from(merged.values()));
+
+  // Каскадный fallback: если основной запрос с категориями не дал подходящих релизов
+  // (раздача в другой категории RuTor/seleZen/NNM-Club, расхождение года или лучше ищется по RU/S01)
+  if (primaryFiltered.length === 0) {
+    const fallbackSteps = buildFallbackSearchQueries({
+      imdbId: item.imdbId,
+      title: item.title,
+      originalTitle: item.originalTitle,
+      year: item.year,
+      searchYear,
+      type: item.type,
+      targetSeason: effectiveSeason,
+    });
+
+    for (const step of fallbackSteps) {
+      let found: ProwlarrRelease[] = [];
+      try {
+        found = await client.searchByQuery(step.query, {
+          categories: step.useCategories ? categories : undefined,
+        });
+      } catch (err) {
+        log.warn(
+          {
+            itemId: item.id,
+            query: step.query,
+            useCategories: step.useCategories,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          '[search] Fallback Prowlarr query failed'
+        );
+        continue;
+      }
+
+      if (found.length > 0) {
+        mergeReleases(found);
+        primaryFiltered = applyAllFilters(Array.from(merged.values()));
+        log.info(
+          {
+            itemId: item.id,
+            fallbackQuery: step.query,
+            useCategories: step.useCategories,
+            foundRaw: found.length,
+            matchedAfterFilters: primaryFiltered.length,
+          },
+          '[search] Fallback query completed'
+        );
+        if (primaryFiltered.length > 0) {
+          break;
+        }
+      }
+    }
+
+    // Крайний fallback по IMDb ID без жёстких подкатегорий
+    if (primaryFiltered.length === 0 && /^tt\d+$/i.test(item.imdbId)) {
+      try {
+        const imdbFound = await client.searchByImdb(item.imdbId, {
+          type: item.type === 'tv' ? 'tvsearch' : 'movie',
+        });
+        if (imdbFound.length > 0) {
+          mergeReleases(imdbFound);
+          primaryFiltered = applyAllFilters(Array.from(merged.values()));
+          log.info(
+            {
+              itemId: item.id,
+              imdbId: item.imdbId,
+              foundRaw: imdbFound.length,
+              matchedAfterFilters: primaryFiltered.length,
+            },
+            '[search] Fallback IMDb query completed'
+          );
+        }
+      } catch (err) {
+        log.warn(
+          {
+            itemId: item.id,
+            imdbId: item.imdbId,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          '[search] Fallback IMDb query failed'
+        );
+      }
+    }
+  }
+
+  if (
+    !options?.skipPreferencesFilter &&
+    failedQueries > 0 &&
+    failedQueries === queries.length &&
+    merged.size === 0
+  ) {
     throw new MonitorUnavailable();
   }
-  let results = Array.from(merged.values());
+  const results = Array.from(merged.values());
 
   log.info(
     {
@@ -242,8 +375,6 @@ async function searchForItem(
       '[search] After filterResultsBySeason'
     );
   }
-
-  const isRussianOrigin = isRussianTitleOrigin(item.title, item.originalTitle);
 
   if (!options?.skipPreferencesFilter) {
     const beforePrefs = filtered.length;

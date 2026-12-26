@@ -429,9 +429,16 @@ export function filterResultsBySeason(
       return foundSeasons.has(targetSeason);
     }
     // Если раздача не содержит явных меток сезона:
-    // для 1 сезона допускаем (паки/минисериалы без явного S01),
+    // для 1 сезона допускаем (паки/минисериалы без явного S01), но отсекаем явные кино-сборники/антологии,
     // для последующих сезонов (2, 3...) раздача без указания сезона не подходит.
-    return targetSeason === 1;
+    if (targetSeason !== 1) {
+      return false;
+    }
+    const isMovieCollection =
+      /(?:антологи[яи]|коллекци[яи]\s+фильм|\d+\s+фильм(?:а|ов)?|все\s+фильмы|(?:movie|film)s?\s+collection|\d+\s+(?:movies|films))/i.test(
+        title
+      );
+    return !isMovieCollection;
   });
 }
 
@@ -969,4 +976,75 @@ export function buildSearchQueries(input: {
   }
   const year = normalizeYear(input.searchYear) ?? normalizeYear(input.year);
   return [year ? `${name} ${year}` : name];
+}
+
+export type FallbackSearchStep = {
+  query: string;
+  useCategories: boolean;
+};
+
+/**
+ * Каскадные резервные запросы к Prowlarr на случай, когда основной запрос с категориями
+ * не нашёл подходящих релизов (например, раздача на RuTor/seleZen/NNM-Club попала в другую категорию,
+ * отличается год сезона между TMDB и трекером, либо трекер лучше ищет по русскому названию / S01).
+ */
+export function buildFallbackSearchQueries(input: {
+  imdbId: string;
+  title?: string | null;
+  originalTitle?: string | null;
+  year?: string | null;
+  searchYear?: string | null;
+  type?: string | null;
+  targetSeason?: number | null;
+}): FallbackSearchStep[] {
+  const origName = cleanQueryString((input.originalTitle || '').trim());
+  const localName = cleanQueryString((input.title || '').trim());
+  const primaryName = origName || localName;
+  const searchYear = normalizeYear(input.searchYear);
+  const itemYear = normalizeYear(input.year);
+  const primaryYear = searchYear ?? itemYear;
+
+  const steps: FallbackSearchStep[] = [];
+  const seen = new Set<string>();
+  const addStep = (query: string, useCategories: boolean) => {
+    const normalized = query.trim();
+    if (!normalized) return;
+    const key = `${useCategories ? '1' : '0'}:${normalized.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    steps.push({ query: normalized, useCategories });
+  };
+
+  if (primaryName) {
+    // 1. Тот же основной запрос, но без ограничения категорий (RuTor/seleZen/NNM-Club часто кладут сериалы в нестандартные категории)
+    addStep(primaryYear ? `${primaryName} ${primaryYear}` : primaryName, false);
+
+    // 2. Если год сезона из TMDB и год в карточке отличаются (например 2027 vs 2026) — пробуем альтернативный год
+    if (itemYear && itemYear !== primaryYear) {
+      addStep(`${primaryName} ${itemYear}`, false);
+    }
+    // На стыке годов (премьера в декабре 2026 / январе 2027) на трекерах часто указан предыдущий год
+    if (primaryYear) {
+      const prevYear = String(Number(primaryYear) - 1);
+      if (prevYear !== itemYear) {
+        addStep(`${primaryName} ${prevYear}`, false);
+      }
+    }
+
+    // 3. Русское/локализованное название + год без категорий (русские трекеры индексируют "Гарри Поттер / Harry Potter (2026)")
+    if (localName && localName.toLowerCase() !== primaryName.toLowerCase()) {
+      addStep(primaryYear ? `${localName} ${primaryYear}` : localName, false);
+      if (itemYear && itemYear !== primaryYear) {
+        addStep(`${localName} ${itemYear}`, false);
+      }
+    }
+
+    // 4. Для сериалов — запрос с явным маркером сезона S01 / S02 (отсекает фильмы франшизы и не зависит от года)
+    if (input.type === 'tv' && input.targetSeason && input.targetSeason > 0) {
+      const seasonTag = `S${String(input.targetSeason).padStart(2, '0')}`;
+      addStep(`${primaryName} ${seasonTag}`, false);
+    }
+  }
+
+  return steps;
 }
