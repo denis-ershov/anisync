@@ -57,21 +57,23 @@ test('future day match still works for tomorrow', () => {
   assert.equal(belongsToScheduleDay(anime, 0, now, TZ), false);
 });
 
-test('anime with next episode in 7 days (same weekday) does not go to today, goes to catching-up', () => {
-  const now = new Date('2026-07-24T19:30:00+03:00'); // Пятница
+test('anime aired earlier today (provider shifted next episode by +7 days) stays in today schedule', () => {
+  const now = new Date('2026-07-24T19:30:00+03:00'); // Пятница 19:30
   const anime = {
     watchStatus: 'watching' as const,
-    nextEpisodeDate: '2026-07-31T17:00:00+03:00', // Следующая пятница (+7 дней)
+    nextEpisodeDate: '2026-07-31T17:00:00+03:00', // Следующая пятница 17:00 (+7 дней, серия вышла сегодня в 17:00)
+    episodesAired: 4,
+    status: 'ongoing',
   };
 
   const latest = getLatestAiredInstant(anime, now, TZ);
-  assert.equal(latest, null);
-  assert.equal(isRecentlyAiredForToday(anime, now, TZ), false);
-  assert.equal(belongsToScheduleDay(anime, 0, now, TZ), false);
+  assert.equal(latest?.toISOString(), '2026-07-24T14:00:00.000Z');
+  assert.equal(isRecentlyAiredForToday(anime, now, TZ), true);
+  assert.equal(belongsToScheduleDay(anime, 0, now, TZ), true);
   for (let dayIndex = 1; dayIndex <= 6; dayIndex += 1) {
     assert.equal(belongsToScheduleDay(anime, dayIndex, now, TZ), false);
   }
-  assert.equal(belongsToCatchingUp(anime, now, TZ), true);
+  assert.equal(belongsToCatchingUp(anime, now, TZ), false);
 });
 
 test('episode in +6 days matches day 6 (last day of 7-day schedule)', () => {

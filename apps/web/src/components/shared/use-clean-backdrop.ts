@@ -6,6 +6,7 @@ export type UseCleanBackdropInput = {
   enabled?: boolean;
   existingBackdropUrl?: string | null;
   tmdbId?: number | null;
+  malId?: number | null;
   mediaType?: 'movie' | 'tv';
   title?: string | null;
   altTitle?: string | null;
@@ -14,14 +15,14 @@ export type UseCleanBackdropInput = {
 };
 
 /**
- * Клиентский хук для ленивой загрузки чистого TMDB backdrop без текста (`iso_639_1 === null`).
- * Если `existingBackdropUrl` уже передан (например, из AniList bannerImage или TMDB),
- * дополнительный сетевой запрос не выполняется.
+ * Клиентский хук для ленивой загрузки чистого 16:9 backdrop без текста (TMDB / Taizen).
+ * Если `existingBackdropUrl` уже передан, дополнительный сетевой запрос не выполняется.
  */
 export function useCleanBackdrop({
   enabled = true,
   existingBackdropUrl,
   tmdbId,
+  malId,
   mediaType = 'tv',
   title,
   altTitle,
@@ -29,16 +30,18 @@ export function useCleanBackdrop({
   isAnime = false,
 }: UseCleanBackdropInput): string | null {
   const hasTitle = Boolean((title && title.trim().length >= 2) || (altTitle && altTitle.trim().length >= 2));
+  const hasMalId = malId != null && Number.isFinite(malId) && malId > 0;
   const canQuery =
     enabled &&
     !existingBackdropUrl &&
-    ((tmdbId != null && tmdbId > 0) || hasTitle);
+    ((tmdbId != null && tmdbId > 0) || hasMalId || hasTitle);
 
   const { data } = useQuery<string | null>({
     queryKey: [
       'clean-backdrop',
       mediaType,
       tmdbId ?? null,
+      malId ?? null,
       title ?? '',
       altTitle ?? '',
       year ?? null,
@@ -52,6 +55,7 @@ export function useCleanBackdrop({
       if (tmdbId != null && tmdbId > 0) {
         params.set('tmdbId', String(tmdbId));
       } else {
+        if (hasMalId) params.set('malId', String(Math.trunc(malId!)));
         if (title && title.trim().length >= 2) params.set('title', title.trim());
         if (altTitle && altTitle.trim().length >= 2) params.set('altTitle', altTitle.trim());
         if (year && Number.isFinite(year)) params.set('year', String(year));

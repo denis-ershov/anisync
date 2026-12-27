@@ -795,10 +795,11 @@ function ProfileCollection() {
                     title={entry.title}
                     posterUrl={item.coverImage}
                     backdropQuery={{
+                      malId: item.malId ?? null,
                       title: item.titleRomaji || item.titleRussian,
                       altTitle: item.titleRussian,
                       year: item.releaseYear || null,
-                      mediaType: 'tv',
+                      mediaType: item.format?.toLowerCase() === 'movie' ? 'movie' : 'tv',
                       isAnime: true,
                     }}
                     kind="anime"

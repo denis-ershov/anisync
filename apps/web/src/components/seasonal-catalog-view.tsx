@@ -202,7 +202,8 @@ export function SeasonalCatalogView() {
 
   const detailBackdrop = useCleanBackdrop({
     enabled: Boolean(detailItem),
-    existingBackdropUrl: detailItem?.bannerImage ?? null,
+    malId: detailItem?.malId ?? null,
+    existingBackdropUrl: detailItem?.malId ? null : (detailItem?.bannerImage ?? null),
     mediaType: detailItem?.kind?.toLowerCase() === 'movie' ? 'movie' : 'tv',
     title: detailItem?.titleSecondary || detailItem?.title || null,
     altTitle: detailItem?.title || null,
@@ -658,6 +659,7 @@ export function SeasonalCatalogView() {
                 posterUrl={item.coverImage}
                 backdropUrl={item.bannerImage ?? null}
                 backdropQuery={{
+                  malId: item.malId ?? null,
                   title: item.titleSecondary || item.title,
                   altTitle: item.title,
                   year: selected.year,

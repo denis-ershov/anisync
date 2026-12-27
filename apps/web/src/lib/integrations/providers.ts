@@ -20,6 +20,7 @@ import type {
 } from './provider-types';
 import { ProviderHttpError } from './provider-types';
 import {
+  formatFuzzyDate,
   mapLibraryStatusToAniList,
   mapLibraryStatusToMal,
   normalizeAniListStatus,
@@ -1169,12 +1170,8 @@ const aniListProvider: ProviderAdapter = {
             ? entry.media.episodes
             : null,
       duration: entry.media.duration ?? null,
-      airedOn: entry.media.startDate?.year
-        ? `${entry.media.startDate.year}-${String(entry.media.startDate.month || 1).padStart(2, '0')}-${String(entry.media.startDate.day || 1).padStart(2, '0')}`
-        : null,
-      releasedOn: entry.media.startDate?.year
-        ? `${entry.media.startDate.year}-${String(entry.media.startDate.month || 1).padStart(2, '0')}-${String(entry.media.startDate.day || 1).padStart(2, '0')}`
-        : null,
+      airedOn: formatFuzzyDate(entry.media.startDate),
+      releasedOn: formatFuzzyDate(entry.media.startDate),
       season: entry.media.season && entry.media.seasonYear ? `${entry.media.season.toLowerCase()}_${entry.media.seasonYear}` : null,
       url: `https://anilist.co/anime/${entry.media.id}`,
       coverImage: entry.media.coverImage?.extraLarge || entry.media.coverImage?.large || entry.media.coverImage?.medium || null,
@@ -1268,12 +1265,8 @@ const aniListProvider: ProviderAdapter = {
             ? media.episodes
             : null,
       duration: media.duration ?? null,
-      airedOn: media.startDate?.year
-        ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}`
-        : null,
-      releasedOn: media.startDate?.year
-        ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}`
-        : null,
+      airedOn: formatFuzzyDate(media.startDate),
+      releasedOn: formatFuzzyDate(media.startDate),
       season: media.season && media.seasonYear ? `${media.season.toLowerCase()}_${media.seasonYear}` : null,
       url: `https://anilist.co/anime/${media.id}`,
       coverImage: media.coverImage?.extraLarge || media.coverImage?.large || media.coverImage?.medium || null,
@@ -1362,12 +1355,8 @@ const aniListProvider: ProviderAdapter = {
             ? media.episodes
             : null,
       duration: media.duration ?? null,
-      airedOn: media.startDate?.year
-        ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}`
-        : null,
-      releasedOn: media.startDate?.year
-        ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}`
-        : null,
+      airedOn: formatFuzzyDate(media.startDate),
+      releasedOn: formatFuzzyDate(media.startDate),
       season: media.season && media.seasonYear ? `${media.season.toLowerCase()}_${media.seasonYear}` : null,
       url: `https://anilist.co/anime/${media.id}`,
       coverImage: media.coverImage?.extraLarge || media.coverImage?.large || media.coverImage?.medium || null,

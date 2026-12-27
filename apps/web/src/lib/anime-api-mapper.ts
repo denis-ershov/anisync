@@ -77,10 +77,20 @@ export function mapLibraryEntryToAnime(raw: RawLibraryAnime): Anime {
 
   const watchStatus = normalizeWatchStatus(raw.watchStatus ?? raw.watch_status);
   const numericId = Number(raw.id ?? raw.animeId ?? 0);
+  const rawMalId = Number(raw.malId ?? raw.mal_id);
+  const malId = Number.isFinite(rawMalId) && rawMalId > 0 ? Math.trunc(rawMalId) : null;
+  const format =
+    typeof raw.format === 'string' && raw.format
+      ? raw.format
+      : typeof raw.kind === 'string' && raw.kind
+        ? raw.kind
+        : null;
 
   return {
     id: Number.isFinite(numericId) ? numericId : 0,
     animeId: typeof raw.animeId === 'number' ? raw.animeId : undefined,
+    malId,
+    format,
     titleRomaji,
     titleRussian: titleRu,
     coverImage: String(raw.coverImage ?? raw.cover_image ?? ''),

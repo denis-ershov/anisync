@@ -39,6 +39,9 @@
 4. Outbound после refresh: (a) состояние primary → others; (b) только intentional pending (`manual_update` / `retry_sync`).
 5. Secondary ≠ primary; при смене primary совпадающий secondary сбрасывается.
 6. Schedule: PTW + `currently_airing` импортируется даже без `nextEpisodeDate` (MAL).
+7. Неполные даты анонсов (`YYYY`, `YYYY-MM`) хранятся без синтеза `YYYY-01-01` (`formatFuzzyDate`) и не попадают в слоты конкретных дней расписания (`isExactIsoDateString`).
+8. Еженедельные онгоинги, вышедшие сегодня раньше по времени (когда провайдер уже сдвинул `nextEpisodeDate` на `+7 дней`), удерживаются на сегодняшнем дне (`getAiredEarlierTodayInstant`) с защитой от премьер через 7 дней.
+9. Фоны аниме (`GET /api/media/backdrop?anime=1&malId=...`) разрешаются каскадом: `Taizen GraphQL (idMal → exact tmdbId)` → TMDB textless 16:9 → Taizen 4K/HD `artwork` (`lang: null`) → Taizen `bannerImage` → строгий TMDB title fallback (с проверкой совпадения токенов названия).
 
 ## Primary unavailable (Shikimori цензура / удалён каталог)
 

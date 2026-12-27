@@ -17,6 +17,41 @@ export function normalizeShikimoriDate(date?: { date?: string | null } | null) {
   return date?.date || null;
 }
 
+/**
+ * Форматирует нечёткую дату AniList (`{ year, month, day }`) с сохранением реальной точности:
+ * - есть year + month + day → `YYYY-MM-DD`
+ * - есть year + month → `YYYY-MM`
+ * - есть только year → `YYYY`
+ * Никогда не подставляет фиктивное 1 января (`YYYY-01-01`).
+ */
+export function formatFuzzyDate(
+  date?: { year?: number | null; month?: number | null; day?: number | null } | null
+): string | null {
+  if (!date?.year || !Number.isFinite(date.year)) {
+    return null;
+  }
+  const yyyy = String(Math.trunc(date.year)).padStart(4, '0');
+  if (!date.month || !Number.isFinite(date.month)) {
+    return yyyy;
+  }
+  const mm = String(Math.trunc(date.month)).padStart(2, '0');
+  if (!date.day || !Number.isFinite(date.day)) {
+    return `${yyyy}-${mm}`;
+  }
+  const dd = String(Math.trunc(date.day)).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * Возвращает `true`, только если строка содержит полную календарную дату `YYYY-MM-DD`
+ * (или ISO timestamp с ней). Неполные даты вроде `"2027"` или `"2027-01"` возвращают `false`,
+ * чтобы `new Date("2027")` не превращал их в 1 января.
+ */
+export function isExactIsoDateString(raw?: string | null): boolean {
+  if (!raw) return false;
+  return /^\d{4}-\d{2}-\d{2}(?:$|T|\s)/.test(raw.trim());
+}
+
 export function normalizeAniListStatus(status?: string | null): LibraryStatus {
   switch (status) {
     case 'CURRENT':

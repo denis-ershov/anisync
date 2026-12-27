@@ -1,4 +1,5 @@
 import type { LibraryStatus, ProviderLibraryEntry } from '@/lib/integrations/provider-types';
+import { isExactIsoDateString } from '@/lib/integrations/provider-utils';
 
 /** Смотрю + Буду смотреть (+ пересмотр как активный просмотр). */
 export const SCHEDULE_IMPORT_STATUSES: readonly LibraryStatus[] = [
@@ -53,7 +54,7 @@ export function getScheduleRelevantDate(entry: {
     }
   }
 
-  if (entry.watchStatus === 'planned' && entry.airedOn) {
+  if (entry.watchStatus === 'planned' && entry.airedOn && isExactIsoDateString(entry.airedOn)) {
     const aired = new Date(entry.airedOn);
     if (!Number.isNaN(aired.getTime())) {
       return aired;

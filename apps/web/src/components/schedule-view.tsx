@@ -382,6 +382,8 @@ export function ScheduleView() {
             watchStatus: anime.watch_status as LibraryStatus,
             nextEpisodeDate: anime.next_episode_date,
             airedOn: anime.aired_on,
+            episodesAired: anime.episodes_aired,
+            status: anime.status,
           },
           now,
           { timeZone }
@@ -408,6 +410,8 @@ export function ScheduleView() {
               watchStatus: anime.watch_status as LibraryStatus,
               nextEpisodeDate: anime.next_episode_date,
               airedOn: anime.aired_on,
+              episodesAired: anime.episodes_aired,
+              status: anime.status,
             },
             index,
             now,
@@ -885,9 +889,10 @@ export function ScheduleView() {
               title={anime.title}
               posterUrl={anime.cover_image}
               backdropQuery={{
+                malId: anime.malId ?? null,
                 title: anime.title_en || anime.title,
                 altTitle: anime.title,
-                mediaType: 'tv',
+                mediaType: anime.kind?.toLowerCase() === 'movie' ? 'movie' : 'tv',
                 isAnime: true,
               }}
               kind="anime"

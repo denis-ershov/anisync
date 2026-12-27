@@ -149,6 +149,8 @@ export type Studio = {
 export type Anime = {
   id: number;
   animeId?: number;
+  malId?: number | null;
+  format?: string | null;
   titleRussian: string;
   titleRomaji: string;
   coverImage: string;

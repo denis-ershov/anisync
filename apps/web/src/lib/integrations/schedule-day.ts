@@ -1,5 +1,6 @@
 import type { LibraryStatus } from '@/lib/integrations/provider-types';
 import { isCatchingUpImportStatus, isScheduleImportStatus } from '@/lib/integrations/library-schedule-import';
+import { isExactIsoDateString } from '@/lib/integrations/provider-utils';
 import {
   addDaysToDateKey,
   diffDateKeys,
@@ -7,11 +8,87 @@ import {
   zonedDateKey,
 } from '@/lib/timezone';
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 export type ScheduleAnimeDateFields = {
   watchStatus: LibraryStatus;
   nextEpisodeDate?: string | null;
   airedOn?: string | null;
+  episodesAired?: number | null;
+  /** Медиа-статус провайдера (`ongoing`, `anons`, `not_yet_aired`, `releasing` и т.п.). */
+  status?: string | null;
 };
+
+/**
+ * Проверяет, пригоден ли `airedOn` как конкретный день календаря для planned-анонса.
+ * Отсекает неполные даты (`"2027"`, `"2027-01"`) и устаревшие синтетические `"YYYY-01-01"`
+ * у анонсов без `nextEpisodeDate`.
+ */
+export function isReliablePlannedAiredDate(anime: ScheduleAnimeDateFields): boolean {
+  if (!anime.airedOn || !isExactIsoDateString(anime.airedOn)) {
+    return false;
+  }
+  const trimmed = anime.airedOn.trim();
+  // Защита от уже сохранённых в БД артефактов `YYYY-01-01` из старого маппера AniList
+  if (/^\d{4}-01-01(?:$|T|\s)/.test(trimmed) && !anime.nextEpisodeDate) {
+    const st = String(anime.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const isUnstarted =
+      st === 'anons' ||
+      st === 'not_yet_aired' ||
+      st === 'not_yet_released' ||
+      (anime.episodesAired != null && anime.episodesAired === 0 && st !== 'ongoing' && st !== 'releasing' && st !== 'currently_airing');
+    if (isUnstarted) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Определяет, выходила ли серия еженедельного онгоинга СЕГОДНЯ раньше по времени,
+ * когда провайдер (Shikimori / AniList) уже сдвинул `nextEpisodeDate` на следующую неделю (+7 дней).
+ * Возвращает момент сегодняшнего эфира (`nextEpisodeDate - 7 дней`) или `null`.
+ */
+export function getAiredEarlierTodayInstant(
+  anime: ScheduleAnimeDateFields,
+  now: Date = new Date(),
+  options?: ScheduleDayOptions
+): Date | null {
+  if (!anime.nextEpisodeDate) {
+    return null;
+  }
+  const next = new Date(anime.nextEpisodeDate);
+  if (Number.isNaN(next.getTime()) || next.getTime() <= now.getTime()) {
+    return null;
+  }
+
+  const tz = zone(options);
+  const todayKey = zonedDateKey(now, tz);
+  const prevSlot = new Date(next.getTime() - WEEK_MS);
+  if (prevSlot.getTime() > now.getTime()) {
+    return null;
+  }
+  if (zonedDateKey(prevSlot, tz) !== todayKey) {
+    return null;
+  }
+
+  // Защита от премьер, стартующих ровно через 7 дней (сегодня серий ещё не было)
+  const st = String(anime.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (st === 'anons' || st === 'not_yet_aired' || st === 'not_yet_released') {
+    return null;
+  }
+  if (anime.episodesAired != null && anime.episodesAired <= 0) {
+    return null;
+  }
+  if (anime.airedOn && isExactIsoDateString(anime.airedOn)) {
+    const airedKey = anime.airedOn.trim().slice(0, 10);
+    if (airedKey > todayKey) {
+      return null;
+    }
+  }
+
+  return prevSlot;
+}
 
 export type ScheduleDayOptions = {
   /** IANA timezone. Defaults to Europe/Moscow when omitted. */
@@ -35,7 +112,7 @@ export function getScheduleReleaseDateKey(
     }
   }
 
-  if (anime.watchStatus === 'planned' && anime.airedOn) {
+  if (anime.watchStatus === 'planned' && isReliablePlannedAiredDate(anime) && anime.airedOn) {
     const date = new Date(anime.airedOn);
     if (!Number.isNaN(date.getTime())) {
       return zonedDateKey(date, tz);
@@ -66,7 +143,7 @@ export function getRawScheduleInstant(anime: ScheduleAnimeDateFields): Date | nu
     const date = new Date(anime.nextEpisodeDate);
     return Number.isNaN(date.getTime()) ? null : date;
   }
-  if (anime.watchStatus === 'planned' && anime.airedOn) {
+  if (anime.watchStatus === 'planned' && isReliablePlannedAiredDate(anime) && anime.airedOn) {
     const date = new Date(anime.airedOn);
     return Number.isNaN(date.getTime()) ? null : date;
   }
@@ -83,17 +160,12 @@ export function getLatestAiredInstant(
   now: Date = new Date(),
   options?: ScheduleDayOptions
 ): Date | null {
-  void options;
   const next = getRawScheduleInstant(anime);
-  if (!next) {
-    return null;
-  }
-
-  if (next.getTime() <= now.getTime()) {
+  if (next && next.getTime() <= now.getTime()) {
     return next;
   }
 
-  return null;
+  return getAiredEarlierTodayInstant(anime, now, options);
 }
 
 /**
@@ -207,7 +279,7 @@ export function getScheduleSortInstant(anime: ScheduleAnimeSortFields): Date | n
 
   const status = anime.watchStatus ?? anime.watch_status;
   const airedRaw = anime.airedOn ?? anime.aired_on;
-  if (status === 'planned' && airedRaw) {
+  if (status === 'planned' && airedRaw && isExactIsoDateString(airedRaw)) {
     const date = new Date(airedRaw);
     if (!Number.isNaN(date.getTime())) {
       return date;

@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { diffDateKeys, isValidDateKey, parseEnumParam } from '@/lib/ui/url-query';
 import { addDaysToDateKey, resolveTimeZone, zonedDateKey } from '@/lib/timezone';
+import { getAiredEarlierTodayInstant } from '@/lib/integrations/schedule-day';
 import { useAnimeEntry } from '@/hooks/use-anime-entry';
 import { clearModalParams, updateUrl, useGameUrl } from '@/hooks/use-url-query-sync';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -94,10 +95,27 @@ function getDayOffsetForIsoDate(isoDate: string | null | undefined, todayKey: st
   return diffDays !== null && diffDays >= 0 && diffDays <= 6 ? diffDays : null;
 }
 
-function getDayOffsetForAnime(anime: Anime, todayKey: string, zone: string): number | null {
+function getDayOffsetForAnime(
+  anime: Anime,
+  todayKey: string,
+  zone: string,
+  now: Date = new Date()
+): number | null {
   if (anime.nextEpisodeDate) {
     const byDate = getDayOffsetForIsoDate(anime.nextEpisodeDate, todayKey, zone);
     if (byDate !== null) return byDate;
+
+    const airedEarlier = getAiredEarlierTodayInstant(
+      {
+        watchStatus: anime.watchStatus,
+        nextEpisodeDate: anime.nextEpisodeDate,
+        episodesAired: anime.episodesAired ?? null,
+        status: anime.status,
+      },
+      now,
+      { timeZone: zone },
+    );
+    if (airedEarlier) return 0;
   }
   return null;
 }
@@ -120,7 +138,9 @@ function HeroFeatureCard({
     enabled: event.kind !== 'game',
     existingBackdropUrl: event.backdropUrl,
     tmdbId: event.tmdbId,
-    mediaType: event.kind === 'movie' ? 'movie' : 'tv',
+    malId: event.anime?.malId ?? null,
+    mediaType:
+      event.kind === 'movie' || event.anime?.format?.toLowerCase() === 'movie' ? 'movie' : 'tv',
     title: event.originalTitle || event.title,
     altTitle: event.title,
     isAnime: event.kind === 'anime',
@@ -388,13 +408,26 @@ function WeekContent() {
         status: anime.status,
       });
 
-      const nextEp =
-        aired != null
+      const airedEarlierToday = getAiredEarlierTodayInstant(
+        {
+          watchStatus: anime.watchStatus,
+          nextEpisodeDate: anime.nextEpisodeDate,
+          episodesAired: anime.episodesAired ?? null,
+          status: anime.status,
+        },
+        new Date(),
+        { timeZone },
+      );
+
+      const nextEp = airedEarlierToday
+        ? (aired ?? (anime.watchedEpisodes ?? 0) + 1)
+        : aired != null
           ? Math.min(anime.totalEpisodes || aired + 1, aired + 1)
           : (anime.watchedEpisodes ?? 0) + 1;
-      const timeLabel = anime.nextEpisodeDate
+      const effectiveAirDate = airedEarlierToday ?? (anime.nextEpisodeDate ? new Date(anime.nextEpisodeDate) : null);
+      const timeLabel = effectiveAirDate
         ? new Intl.DateTimeFormat(intlLocale, { timeZone, hour: '2-digit', minute: '2-digit' }).format(
-            new Date(anime.nextEpisodeDate),
+            effectiveAirDate,
           )
         : null;
       const displayTitle =
@@ -1016,9 +1049,13 @@ function WeekContent() {
                   ? undefined
                   : {
                       tmdbId: ev.tmdbId,
+                      malId: ev.anime?.malId ?? null,
                       title: ev.originalTitle || ev.title,
                       altTitle: ev.title,
-                      mediaType: ev.kind === 'movie' ? 'movie' : 'tv',
+                      mediaType:
+                        ev.kind === 'movie' || ev.anime?.format?.toLowerCase() === 'movie'
+                          ? 'movie'
+                          : 'tv',
                       isAnime: ev.kind === 'anime',
                     }
               }
@@ -1138,9 +1175,13 @@ function WeekContent() {
                       ? undefined
                       : {
                           tmdbId: ev.tmdbId,
+                          malId: ev.anime?.malId ?? null,
                           title: ev.originalTitle || ev.title,
                           altTitle: ev.title,
-                          mediaType: ev.kind === 'movie' ? 'movie' : 'tv',
+                          mediaType:
+                            ev.kind === 'movie' || ev.anime?.format?.toLowerCase() === 'movie'
+                              ? 'movie'
+                              : 'tv',
                           isAnime: Boolean(ev.anime),
                         }
                   }

@@ -1,5 +1,9 @@
 import { cacheRead, cacheWrite } from '@/lib/cache/store';
 import { env } from '@/lib/config';
+import {
+  fetchTaizenAnimeArtwork,
+  pickBestTaizenArtworkBackdrop,
+} from '@/lib/integrations/taizen/client';
 import { createLogger } from '@/lib/observability/logger';
 
 const log = createLogger('integrations:tmdb:backdrops');
@@ -21,6 +25,10 @@ export type TmdbBackdropImage = {
 
 type TmdbSearchCandidate = {
   id: number;
+  name?: string;
+  title?: string;
+  original_name?: string;
+  original_title?: string;
   backdrop_path?: string | null;
   genre_ids?: number[];
   origin_country?: string[];
@@ -29,6 +37,46 @@ type TmdbSearchCandidate = {
   first_air_date?: string;
   release_date?: string;
 };
+
+function tokenizeTitle(raw?: string | null): string[] {
+  if (!raw) return [];
+  return raw
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+}
+
+/**
+ * Вычисляет коэффициент совпадения названия кандидата TMDB с запросом (0..1).
+ * Защищает от подстановки фонов чужих аниме при поиске по строке.
+ */
+export function computeTmdbTitleMatchScore(
+  query: string,
+  candidateNames: Array<string | null | undefined>,
+): number {
+  const qTokens = tokenizeTitle(query);
+  if (qTokens.length === 0) return 0;
+  const qNorm = qTokens.join(' ');
+
+  let best = 0;
+  for (const cand of candidateNames) {
+    const cTokens = tokenizeTitle(cand);
+    if (cTokens.length === 0) continue;
+    const cNorm = cTokens.join(' ');
+    if (cNorm === qNorm) return 1;
+    if (cNorm.includes(qNorm) || qNorm.includes(cNorm)) {
+      best = Math.max(best, 0.85);
+      continue;
+    }
+    const cSet = new Set(cTokens);
+    const matched = qTokens.filter((tok) => cSet.has(tok)).length;
+    const ratio = matched / Math.max(qTokens.length, 1);
+    best = Math.max(best, ratio);
+  }
+  return best;
+}
 
 /**
  * Выбирает лучший широкий backdrop без текста (`iso_639_1 === null`).
@@ -115,34 +163,50 @@ export function buildTmdbSearchQueries(rawTitles: Array<string | null | undefine
 
 function pickBestSearchCandidate(
   results: TmdbSearchCandidate[] | undefined,
-  options?: { isAnime?: boolean; year?: number | null },
+  options?: { isAnime?: boolean; year?: number | null; query?: string },
 ): TmdbSearchCandidate | null {
   if (!results || results.length === 0) return null;
 
   const isAnime = Boolean(options?.isAnime);
   const year = options?.year ?? null;
+  const query = options?.query ?? '';
 
-  const scored = results.map((item, idx) => {
-    let score = 0;
-    if (item.backdrop_path) score += 25;
-    if (isAnime) {
-      if (item.genre_ids?.includes(16)) score += 40; // Animation
-      if (item.origin_country?.includes('JP') || item.original_language === 'ja') score += 30;
-    }
-    if (year) {
-      const dateStr = item.first_air_date || item.release_date || '';
-      const itemYear = Number.parseInt(dateStr.slice(0, 4), 10);
-      if (Number.isFinite(itemYear)) {
-        const diff = Math.abs(itemYear - year);
-        if (diff === 0) score += 15;
-        else if (diff <= 4) score += 8; // сиквел сериала часто выходит на 1-4 года позже 1-го сезона
+  const scored = results
+    .map((item, idx) => {
+      const titleMatch = query
+        ? computeTmdbTitleMatchScore(query, [
+            item.name,
+            item.title,
+            item.original_name,
+            item.original_title,
+          ])
+        : 1;
+
+      // Для аниме отсекаем явные ложные совпадения с чужими сериалами
+      if (isAnime && query && titleMatch < 0.45) {
+        return null;
       }
-    }
-    // Небольшой бонус за позицию в выдаче TMDB и популярность
-    score += Math.max(0, 10 - idx * 2);
-    score += Math.min(10, (item.popularity ?? 0) / 20);
-    return { item, score };
-  });
+
+      let score = titleMatch * 60;
+      if (item.backdrop_path) score += 20;
+      if (isAnime) {
+        if (item.genre_ids?.includes(16)) score += 35; // Animation
+        if (item.origin_country?.includes('JP') || item.original_language === 'ja') score += 25;
+      }
+      if (year) {
+        const dateStr = item.first_air_date || item.release_date || '';
+        const itemYear = Number.parseInt(dateStr.slice(0, 4), 10);
+        if (Number.isFinite(itemYear)) {
+          const diff = Math.abs(itemYear - year);
+          if (diff === 0) score += 15;
+          else if (diff <= 4) score += 8;
+        }
+      }
+      score += Math.max(0, 8 - idx * 2);
+      score += Math.min(8, (item.popularity ?? 0) / 25);
+      return { item, score };
+    })
+    .filter((x): x is { item: TmdbSearchCandidate; score: number } => x !== null);
 
   scored.sort((a, b) => b.score - a.score);
   return scored[0]?.item ?? null;
@@ -226,7 +290,7 @@ export async function resolveCleanBackdropByTitle(
         language: 'en-US',
       });
 
-      const best = pickBestSearchCandidate(searchRes?.results, { isAnime, year });
+      const best = pickBestSearchCandidate(searchRes?.results, { isAnime, year, query });
       if (!best?.id) continue;
 
       const cleanUrl =
@@ -242,4 +306,90 @@ export async function resolveCleanBackdropByTitle(
 
   await cacheWrite(cacheKey, { url: null }, BACKDROP_MISS_TTL_MS);
   return null;
+}
+
+/**
+ * Каскадное разрешение чистого 16:9 фона для аниме:
+ * 1) Taizen по `malId` → точный `tmdbId` (`theMovieDbTv` / `theMovieDbMovie`) → TMDB textless 16:9 backdrop;
+ * 2) Taizen `artwork` (`SHOW4KBACKGROUND` / `SHOWBACKGROUND` без текста);
+ * 3) Taizen `bannerImage`;
+ * 4) Fallback: строгий поиск TMDB по названию (с проверкой совпадения токенов названия).
+ */
+export async function resolveCleanAnimeBackdrop(options: {
+  malId?: number | null;
+  title?: string | null;
+  altTitles?: Array<string | null | undefined>;
+  year?: number | null;
+  mediaType?: 'tv' | 'movie';
+}): Promise<string | null> {
+  const malId = options.malId && Number.isFinite(options.malId) && options.malId > 0
+    ? Math.trunc(options.malId)
+    : null;
+
+  if (malId) {
+    const malCacheKey = `anime:clean_backdrop:mal:${malId}:v1`;
+    const cached = await cacheRead<{ url: string | null }>(malCacheKey);
+    if (cached) {
+      return cached.url;
+    }
+
+    const taizen = await fetchTaizenAnimeArtwork(malId);
+    if (taizen) {
+      // 1. Точный TMDB ID (приоритет movie если явно movie или нет tv)
+      const primaryTmdb: Array<{ type: 'tv' | 'movie'; id: number }> = [];
+      if (options.mediaType === 'movie') {
+        if (taizen.tmdbMovieId) primaryTmdb.push({ type: 'movie', id: taizen.tmdbMovieId });
+        if (taizen.tmdbTvId) primaryTmdb.push({ type: 'tv', id: taizen.tmdbTvId });
+      } else {
+        if (taizen.tmdbTvId) primaryTmdb.push({ type: 'tv', id: taizen.tmdbTvId });
+        if (taizen.tmdbMovieId) primaryTmdb.push({ type: 'movie', id: taizen.tmdbMovieId });
+      }
+
+      for (const ref of primaryTmdb) {
+        const tmdbUrl = await resolveCleanBackdropByTmdbId(ref.type, ref.id);
+        if (tmdbUrl) {
+          await cacheWrite(malCacheKey, { url: tmdbUrl }, BACKDROP_CACHE_TTL_MS);
+          return tmdbUrl;
+        }
+      }
+
+      // 2. 4K/HD textless фон из Taizen artwork
+      const taizenArt = pickBestTaizenArtworkBackdrop(taizen.artwork);
+      if (taizenArt) {
+        await cacheWrite(malCacheKey, { url: taizenArt }, BACKDROP_CACHE_TTL_MS);
+        return taizenArt;
+      }
+
+      // 3. Широкий баннер Taizen
+      if (taizen.bannerImage) {
+        await cacheWrite(malCacheKey, { url: taizen.bannerImage }, BACKDROP_CACHE_TTL_MS);
+        return taizen.bannerImage;
+      }
+    }
+
+    // 4. Fallback по названию со строгой проверкой совпадения
+    const fallbackUrl = options.title
+      ? await resolveCleanBackdropByTitle(options.title, {
+          altTitles: options.altTitles,
+          year: options.year,
+          mediaType: options.mediaType,
+          isAnime: true,
+        })
+      : null;
+
+    await cacheWrite(
+      malCacheKey,
+      { url: fallbackUrl },
+      fallbackUrl ? BACKDROP_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS,
+    );
+    return fallbackUrl;
+  }
+
+  if (!options.title) return null;
+  return resolveCleanBackdropByTitle(options.title, {
+    altTitles: options.altTitles,
+    year: options.year,
+    mediaType: options.mediaType,
+    isAnime: true,
+  });
 }

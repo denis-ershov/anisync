@@ -201,7 +201,8 @@ export function AnimeDetailModal({
 
   const cleanBackdrop = useCleanBackdrop({
     enabled: open,
-    mediaType: 'tv',
+    malId: anime.malId ?? null,
+    mediaType: anime.format?.toLowerCase() === 'movie' ? 'movie' : 'tv',
     title: anime.titleRomaji || anime.titleRussian,
     altTitle: anime.titleRussian || null,
     year: anime.releaseYear || null,

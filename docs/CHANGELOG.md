@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-27 · fix/anime-schedule-dates-today-and-taizen-backdrops · Фикс дат `2027-01-01`, удержание вышедших сегодня серий и точные фоны аниме (Taizen → TMDB)
+
+- **Изменённые и добавленные файлы:** `apps/web/src/lib/integrations/provider-utils.ts`, `apps/web/src/lib/integrations/providers.ts`, `apps/web/src/lib/integrations/schedule-day.ts`, `apps/web/src/lib/integrations/library-schedule-import.ts`, `apps/web/src/lib/integrations/taizen/client.ts`, `apps/web/src/lib/integrations/tmdb/backdrops.ts`, `apps/web/src/app/api/media/backdrop/route.ts`, `apps/web/src/components/shared/use-clean-backdrop.ts`, `apps/web/src/components/schedule-view.tsx`, `apps/web/src/components/week/my-week-view.tsx`, `apps/web/src/components/anime-detail-modal.tsx`, `apps/web/src/components/seasonal-catalog-view.tsx`, `apps/web/src/components/profile/profile-collection-section.tsx`, `apps/web/tests/anime-schedule-and-backdrops.test.ts`, `docs/modules/ANIME_ARCHITECTURE.md`, `docs/CHANGELOG.md`.
+- **Неполные даты анонсов (`2027-01-01`):** в `providers.ts` добавлен `formatFuzzyDate` (сохраняет реальную точность `YYYY` / `YYYY-MM` / `YYYY-MM-DD`, не подставляя `|| 1`), а в `schedule-day.ts` и `library-schedule-import.ts` добавлена строгая проверка `isExactIsoDateString` и отсев устаревших `YYYY-01-01` у анонсов без `nextEpisodeDate`.
+- **Удержание вышедших сегодня серий:** добавлен `getAiredEarlierTodayInstant` в `schedule-day.ts` и подключён в `/anime` (`schedule-view.tsx`) и «Моей неделе» (`my-week-view.tsx`) — аниме, вышедшие сегодня, больше не скрываются после того, как провайдер сдвинул `nextEpisodeDate` на `+7 дней` (с защитой от премьер через 7 дней).
+- **Точные 16:9 фоны аниме (`Taizen → TMDB`):** добавлен клиент `taizen/client.ts` (30-дневный кеш кросс-ID `idMal → tmdbTvId/tmdbMovieId` и 4K/HD `artwork`), обновлён `/api/media/backdrop` и `useCleanBackdrop` (прокинут `malId` и корректный `mediaType` `movie|tv` во всех аниме-компонентах), а в fallback-поиске TMDB по названию добавлена строгая проверка совпадения токенов названия (`computeTmdbTitleMatchScore`).
+- Миграций БД и breaking changes нет.
+
 ## 2026-12-26 · feat/openstream-tws-integration · Интеграция с OpenStream TWS (TWS_URL / TWS_API_KEY) с обратной совместимостью Prowlarr
 
 - **Изменённые файлы:** `apps/web/src/lib/integrations/prowlarr/client.ts`, `apps/web/src/lib/integrations/prowlarr/health.ts`, `apps/web/src/lib/torrents/watcher/identity.ts`, `apps/web/src/lib/torrents/watcher/release-links.ts`, `apps/web/src/lib/integrations/telegram/download-token.ts`, `apps/web/src/lib/services/torrent-local-store.ts`, `apps/web/src/app/api/torrents/health/route.ts`, `apps/web/src/lib/config.ts`, `.env.example`, `docs/modules/TORRENTS_ARCHITECTURE.md`, `docs/CHANGELOG.md`.
