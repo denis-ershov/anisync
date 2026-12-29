@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-29 · fix/media-card-title-below-artwork · Отображение названия тайтла под изображением во всех карточках `MediaCard`
+
+- **Изменённые файлы:** `apps/web/src/components/shared/media-card.tsx`, `docs/CHANGELOG.md`.
+- Название тайтла (`title`) перенесено под изображение в `.media-body` для всех карточек (Аниме, Сезоны, Моя неделя, Релизы, Торренты, Профиль) с `line-clamp-2`, кликом для открытия подробностей и hover-тултипом для длинных названий. На самом изображении остаётся чистый кадр/постер (или прозрачный логотип поверх кадра), благодаря чему русское название всегда читается даже при оригинальном/английском логотипе, а ряды карточек выровнены по одной линии.
+- Миграций БД и breaking changes нет.
+
 ## 2026-12-29 · feat/persistent-media-cache-and-locked-metadata · Персистентный кеш медиа (БД + WebP на диске + localStorage + SW) и защита ручных метаданных
 
 - **Изменённые и добавленные файлы:** `apps/web/src/lib/db/schema.ts`, `apps/web/drizzle/0021_media_visual_cache_and_locks.sql`, `apps/web/drizzle/meta/_journal.json`, `apps/web/src/lib/media/asset-cache.ts`, `apps/web/src/app/api/media/asset/[hash]/route.ts`, `apps/web/src/lib/integrations/tmdb/backdrops.ts`, `apps/web/src/lib/integrations/telegram/backdrop-banner.ts`, `apps/web/src/lib/torrents/types.ts`, `apps/web/src/app/api/torrents/watchlist/[id]/route.ts`, `apps/web/src/lib/services/torrent-local-store.ts`, `apps/web/src/lib/services/torrent-metadata-refresh-service.ts`, `apps/web/src/components/shared/use-clean-backdrop.ts`, `apps/web/src/components/torrents/torrent-metadata-refresh-settings.tsx`, `apps/web/src/components/torrents/torrent-preferences-dialog.tsx`, `apps/web/src/app/sw.ts`, `apps/web/messages/ru.json`, `apps/web/messages/en.json`, `apps/web/Dockerfile`, `docker-compose.yml`, `apps/web/tests/tmdb-backdrops.test.ts`, `apps/web/tests/torrent-metadata-refresh.test.ts`, `docs/modules/TORRENTS_ARCHITECTURE.md`, `docs/CHANGELOG.md`.

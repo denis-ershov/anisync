@@ -144,7 +144,12 @@ export function MediaCard({
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(11,12,23,0.26),transparent_28%,rgba(9,10,22,0.12)_45%,rgba(11,10,21,0.92)_100%)]"
+            className={cn(
+              'pointer-events-none absolute inset-0',
+              showLogo
+                ? 'bg-[linear-gradient(180deg,rgba(11,12,23,0.26),transparent_28%,rgba(9,10,22,0.12)_48%,rgba(11,10,21,0.88)_100%)]'
+                : 'bg-[linear-gradient(180deg,rgba(11,12,23,0.32),transparent_36%,transparent_72%,rgba(11,10,21,0.28)_100%)]',
+            )}
           />
           {stamp ? (
             <span className="pointer-events-none absolute left-2.5 top-2.5 z-[1] inline-flex min-h-7 max-w-[calc(100%-64px)] items-center gap-1.5 truncate rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/85 px-2 py-1 text-xs font-bold leading-none text-white backdrop-blur-md">
@@ -152,36 +157,17 @@ export function MediaCard({
             </span>
           ) : null}
 
-          <span className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] bg-gradient-to-t from-[#0b0a15]/85 via-[#0b0a15]/45 to-transparent px-3.5 pb-3 pt-11">
-            {showLogo && effectiveLogo ? (
-              <span className="flex items-end">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={effectiveLogo}
-                  alt={safeTitle}
-                  loading="lazy"
-                  decoding="async"
-                  onError={() => setLogoFailed(true)}
-                  className="max-h-[46px] max-w-[78%] w-auto object-contain object-left drop-shadow-[0_3px_10px_rgba(0,0,0,0.92)] sm:max-h-[54px]"
-                />
-              </span>
-            ) : (
-              <strong
-                title={safeTitle}
-                className="line-clamp-2 text-[15px] font-extrabold leading-[1.2] tracking-[-0.025em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)] sm:text-[17px]"
-              >
-                {safeTitle}
-              </strong>
-            )}
-          </span>
-
-          {/* Всплывающая подсказка с полным названием для длинных тайтлов и карточек с логотипом */}
-          {isLongTitle || showLogo ? (
-            <span
-              role="tooltip"
-              className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-[3] translate-y-1 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/95 px-3 py-2 text-xs font-bold leading-snug text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover/art:translate-y-0 group-hover/art:opacity-100 group-focus-visible/art:translate-y-0 group-focus-visible/art:opacity-100"
-            >
-              {safeTitle}
+          {showLogo && effectiveLogo ? (
+            <span className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex items-end px-3.5 pb-3 pt-10">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={effectiveLogo}
+                alt={safeTitle}
+                loading="lazy"
+                decoding="async"
+                onError={() => setLogoFailed(true)}
+                className="max-h-[46px] max-w-[78%] w-auto object-contain object-left drop-shadow-[0_3px_10px_rgba(0,0,0,0.92)] sm:max-h-[54px]"
+              />
             </span>
           ) : null}
         </button>
@@ -191,7 +177,35 @@ export function MediaCard({
         ) : null}
       </div>
 
-      <div className="media-body flex min-w-0 flex-1 flex-col gap-3 p-3.5 sm:p-4">
+      <div className="media-body flex min-w-0 flex-1 flex-col gap-2.5 p-3.5 sm:p-4">
+        <div className="group/title relative min-w-0">
+          {onOpen ? (
+            <button
+              type="button"
+              onClick={onOpen}
+              title={safeTitle}
+              className="block w-full cursor-pointer text-left text-[15px] font-extrabold leading-[1.25] tracking-[-0.02em] text-foreground transition-colors hover:text-[var(--iris)] focus-visible:outline-offset-2 sm:text-[16px]"
+            >
+              <span className="line-clamp-2">{safeTitle}</span>
+            </button>
+          ) : (
+            <strong
+              title={safeTitle}
+              className="line-clamp-2 block text-[15px] font-extrabold leading-[1.25] tracking-[-0.02em] text-foreground sm:text-[16px]"
+            >
+              {safeTitle}
+            </strong>
+          )}
+          {isLongTitle ? (
+            <span
+              role="tooltip"
+              className="pointer-events-none absolute inset-x-0 bottom-full z-[4] mb-1.5 translate-y-1 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/95 px-3 py-2 text-xs font-bold leading-snug text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover/title:translate-y-0 group-hover/title:opacity-100 group-focus-within/title:translate-y-0 group-focus-within/title:opacity-100"
+            >
+              {safeTitle}
+            </span>
+          ) : null}
+        </div>
+
         {metaLine ? (
           <div className="flex min-w-0 flex-nowrap items-center justify-between gap-2 text-xs font-semibold text-muted-foreground">
             {metaLine}
