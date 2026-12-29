@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-29 · fix/torrents-cyrillic-voice-and-tws-scan-pacing · Исправление кириллических меток озвучки и бережный батч-скан для OpenStream TWS
+
+- **Изменённые файлы:** `apps/web/src/lib/torrents/watcher/filters.ts`, `apps/web/src/lib/services/torrent-watcher-service.ts`, `apps/web/tests/torrent-watcher.test.ts`, `docs/modules/TORRENTS_ARCHITECTURE.md`, `docs/CHANGELOG.md`.
+- **Фильтр русской озвучки (`filters.ts`):** в `RUSSIAN_VOICE_PATTERNS` добавлены кириллические трекерные метки `Р` и `Д` (`| Р |`, `| Д |`, `| D, Р |`, `| Р2 |`), которые релизеры на RuTor часто набирают в русской раскладке (исправлен пропуск релиза *Знакомство с Факерами: Новая глава / Focker In-Law (2026) WEBRip 1080p | Р | Смотри Кино*).
+- **Бережный батч-скан для OpenStream TWS (`torrent-watcher-service.ts`):** добавлена стратегия `getWatcherScanStrategy(provider)` — при работе через TWS снижен параллелизм (`concurrency: 2` вместо `5`), добавлена пауза `1200 мс` между тайтлами в `mapPool` и отключён пустой `imdbId`-only fallback, который возвращал ленту последних раздач и выжигал rate-limit трекеров в TWS. Для Prowlarr сохранено прежнее поведение (`concurrency: 5`, `allowImdbFallback: true`).
+- **Тесты (`torrent-watcher.test.ts`):** добавлены юнит-тесты на кириллические метки озвучки и на `getWatcherScanStrategy`. Миграций БД и breaking changes нет.
+
 ## 2026-12-29 · fix/movie-digital-release-dates-exclude-watchmode-theatrical · Исправление подмены цифровых релизов театральными датами из Watchmode
 
 - **Изменённые файлы:** `apps/web/src/lib/services/movie-digital-release-date-service.ts`, `apps/web/src/lib/services/movie-digital-release-pick.ts`, `apps/web/src/lib/integrations/tmdb/client.ts`, `apps/web/tests/movie-digital-release-date-service.test.ts`, `docs/modules/MOVIE_DIGITAL_RELEASE_ARCHITECTURE.md`, `docs/CHANGELOG.md`.

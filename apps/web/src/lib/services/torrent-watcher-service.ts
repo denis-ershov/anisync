@@ -42,8 +42,37 @@ import type { TorrentReleaseCandidate } from '@/lib/torrents/types';
 const log = createLogger('torrents:watcher');
 
 const CONCURRENCY = 5;
+const TWS_CONCURRENCY = 2;
+const TWS_ITEM_DELAY_MS = 1200;
 const LAST_WATCHER_RUN_CACHE_KEY = 'torrents:watcher:last-run';
 const LAST_WATCHER_RUN_TTL_MS = 24 * 60 * 60 * 1000;
+
+export type WatcherScanStrategy = {
+  concurrency: number;
+  itemDelayMs: number;
+  allowImdbFallback: boolean;
+};
+
+/**
+ * Стратегия опроса индексатора.
+ * Для OpenStream TWS снижаем burst-параллелизм, добавляем мягкий pacing между тайтлами
+ * и отключаем пустой `imdbId`-only fallback (трекеры без нативного поиска по IMDb
+ * возвращают на него ленту последних раздач и выжигают rate-limit).
+ */
+export function getWatcherScanStrategy(provider: 'tws' | 'prowlarr'): WatcherScanStrategy {
+  if (provider === 'tws') {
+    return {
+      concurrency: TWS_CONCURRENCY,
+      itemDelayMs: TWS_ITEM_DELAY_MS,
+      allowImdbFallback: false,
+    };
+  }
+  return {
+    concurrency: CONCURRENCY,
+    itemDelayMs: 0,
+    allowImdbFallback: true,
+  };
+}
 
 let lastWatcherRunAt: string | null = null;
 
@@ -268,8 +297,10 @@ async function searchForItem(
       }
     }
 
-    // Крайний fallback по IMDb ID без жёстких подкатегорий
-    if (primaryFiltered.length === 0 && /^tt\d+$/i.test(item.imdbId)) {
+    // Крайний fallback по IMDb ID без жёстких подкатегорий (только для Prowlarr;
+    // в OpenStream TWS голый imdbId-запрос без текста возвращает главную страницу трекера и сжигает rate-limit)
+    const strategy = getWatcherScanStrategy(client.provider);
+    if (strategy.allowImdbFallback && primaryFiltered.length === 0 && /^tt\d+$/i.test(item.imdbId)) {
       try {
         const imdbFound = await client.searchByImdb(item.imdbId, {
           type: item.type === 'tv' ? 'tvsearch' : 'movie',
@@ -824,7 +855,8 @@ async function processItem(client: ProwlarrClient, item: WatchlistRow): Promise<
 async function mapPool<T, R>(
   items: T[],
   concurrency: number,
-  worker: (item: T) => Promise<R>
+  worker: (item: T) => Promise<R>,
+  delayMs = 0
 ): Promise<R[]> {
   const results: R[] = [];
   let index = 0;
@@ -834,6 +866,9 @@ async function mapPool<T, R>(
       const current = index;
       index += 1;
       results[current] = await worker(items[current]);
+      if (delayMs > 0 && index < items.length) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
     }
   }
 
@@ -1194,22 +1229,28 @@ export class TorrentWatcherService {
       return { scanned: 0, notified: 0, skipped: false };
     }
 
-    const counts = await mapPool(rows, CONCURRENCY, async (item) => {
-      try {
-        return await processItem(client, item);
-      } catch (error) {
-        if (error instanceof MonitorUnavailable) {
-          log.warn({ id: item.id }, 'Индексатор недоступен при проверке записи мониторинга');
-        } else {
-          log.error({ id: item.id }, 'Не удалось обработать запись мониторинга');
+    const strategy = getWatcherScanStrategy(client.provider);
+    const counts = await mapPool(
+      rows,
+      strategy.concurrency,
+      async (item) => {
+        try {
+          return await processItem(client, item);
+        } catch (error) {
+          if (error instanceof MonitorUnavailable) {
+            log.warn({ id: item.id }, 'Индексатор недоступен при проверке записи мониторинга');
+          } else {
+            log.error({ id: item.id }, 'Не удалось обработать запись мониторинга');
+          }
+          await db
+            .update(torrentWatchlist)
+            .set({ lastChecked: new Date(), updatedAt: new Date() })
+            .where(eq(torrentWatchlist.id, item.id));
+          return 0;
         }
-        await db
-          .update(torrentWatchlist)
-          .set({ lastChecked: new Date(), updatedAt: new Date() })
-          .where(eq(torrentWatchlist.id, item.id));
-        return 0;
-      }
-    });
+      },
+      strategy.itemDelayMs
+    );
 
     await recordLastWatcherRunAt();
     return {

@@ -21,7 +21,10 @@ import {
 } from '@/lib/torrents/watcher/filters';
 import { extractEpisodeInfo, extractSeasonFromTitle } from '@/lib/torrents/watcher/parsers';
 import { torrentBytesToMagnet } from '@/lib/torrents/watcher/torrent-file';
-import { shouldAdoptExistingRelease } from '@/lib/services/torrent-watcher-service';
+import {
+  getWatcherScanStrategy,
+  shouldAdoptExistingRelease,
+} from '@/lib/services/torrent-watcher-service';
 import { pickShowSeasonAirYear } from '@/lib/integrations/tmdb/client';
 
 test('extractInfoHashFromMagnet parses btih', () => {
@@ -963,4 +966,62 @@ test('isNonVideoCategoryRelease filters audio/books/games while keeping TV, Movi
   assert.equal(isNonVideoCategoryRelease({ title: 'TV', categories: [{ id: 5040 }] }), false);
   assert.equal(isNonVideoCategoryRelease({ title: 'Custom RuTor', categories: [{ id: 100004 }] }), false);
   assert.equal(isNonVideoCategoryRelease({ title: 'No categories' }), false);
+});
+
+test('matchesPreferredAudio recognizes Cyrillic tracker voice markers (| Р |, | Д |, | D, Р |) and rejects subtitle-only', () => {
+  // Кириллическая Р (U+0420) вместо латинской P — реальный кейс RuTor
+  assert.equal(
+    matchesPreferredAudio(
+      {
+        title:
+          'Знакомство с Факерами: Новая глава / Focker In-Law (2026) WEBRip 1080p | \u0420 | Смотри Кино',
+      },
+      'russian'
+    ),
+    true
+  );
+  // Кириллическая Д (U+0414)
+  assert.equal(
+    matchesPreferredAudio(
+      {
+        title: 'Фильм / Movie (2026) WEB-DL 1080p | \u0414 | Линия',
+      },
+      'russian'
+    ),
+    true
+  );
+  // Смешанные латинские/кириллические метки
+  assert.equal(
+    matchesPreferredAudio(
+      {
+        title: 'Фильм / Movie (2026) WEB-DL 1080p | D, \u04202 | Студия',
+      },
+      'russian'
+    ),
+    true
+  );
+  // Релиз только с субтитрами не должен проходить фильтр russian
+  assert.equal(
+    matchesPreferredAudio(
+      {
+        title:
+          'Голодные игры: Рассвет жатвы / The Hunger Games: Sunrise on the Reaping (2026) WEB-DL 1080p | SUB',
+      },
+      'russian'
+    ),
+    false
+  );
+});
+
+test('getWatcherScanStrategy throttles TWS scans and disables noisy imdbId-only fallback while preserving Prowlarr defaults', () => {
+  assert.deepEqual(getWatcherScanStrategy('tws'), {
+    concurrency: 2,
+    itemDelayMs: 1200,
+    allowImdbFallback: false,
+  });
+  assert.deepEqual(getWatcherScanStrategy('prowlarr'), {
+    concurrency: 5,
+    itemDelayMs: 0,
+    allowImdbFallback: true,
+  });
 });
