@@ -27,6 +27,7 @@ export type TorrentWatchlistUpdateInput = Partial<
 export type TorrentWatchlistItem = TorrentWatchlistPreferences & {
   id: number;
   imdbId: string;
+  tmdbId: number | null;
   title: string;
   originalTitle: string | null;
   type: 'movie' | 'tv' | string;

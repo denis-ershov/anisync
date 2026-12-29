@@ -323,6 +323,7 @@ export class TorrentMetadataRefreshService {
     return {
       id: updatedRow.id,
       imdbId: updatedRow.imdbId,
+      tmdbId: updatedRow.tmdbId ?? null,
       title: updatedRow.title ?? updatedRow.imdbId,
       originalTitle: updatedRow.originalTitle,
       type: updatedRow.type ?? 'movie',

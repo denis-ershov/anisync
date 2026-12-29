@@ -162,6 +162,7 @@ function mapRow(
   return {
     id: row.id,
     imdbId: row.imdbId,
+    tmdbId: row.tmdbId ?? null,
     title: row.title ?? row.imdbId,
     originalTitle: row.originalTitle,
     type: row.type ?? 'movie',

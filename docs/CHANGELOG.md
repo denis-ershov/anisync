@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-29 · feat/media-external-source-badges · Чистые бейджи внешних сайтов (IMDb, TMDB, Trakt, Letterboxd) и проброс `tmdbId` в торренты
+
+- **Изменённые файлы:** `apps/web/src/lib/torrents/types.ts`, `apps/web/src/lib/services/torrent-local-store.ts`, `apps/web/src/lib/services/torrent-metadata-refresh-service.ts`, `apps/web/src/components/shared/page-primitives.tsx`, `apps/web/src/components/torrents/torrent-watchlist-detail-modal.tsx`, `apps/web/src/components/torrents/torrent-watchlist-card.tsx`, `apps/web/src/components/releases/release-detail-modal.tsx`, `docs/CHANGELOG.md`.
+- **Чистые бейджи источников:** заменены подписи `IMDb tt...` / `IMDb · tt...` / `tt...` на аккуратный бейдж **IMDb** (с ID в `title`-подсказке при наведении).
+- **Дополнительные бейджи по известным ID:** в `SourceChip` добавлены тона `tmdb`, `trakt`, `letterboxd`; в `TorrentWatchlistItem` проброшен `tmdbId` из БД (также ускоряет точный подбор backdrop/логотипа). В модалках торрентов и релизов выводятся кликабельные бейджи **IMDb**, **TMDB** (если известен `tmdbId`), **Trakt** и **Letterboxd** (для фильмов).
+- Миграций БД и breaking changes нет.
+
 ## 2026-12-29 · fix/pagination-grid-alignment-24-48-96 · Выравнивание пагинации (`24 / 48 / 96`) под сетки карточек без висящих строк
 
 - **Изменённые файлы:** `apps/web/src/lib/ui/catalog-pagination.ts`, `apps/web/src/lib/services/release-catalog-aggregator.ts`, `apps/web/src/lib/services/releases-precompute-service.ts`, `apps/web/src/components/releases/releases-discover-view.tsx`, `apps/web/src/components/releases/releases-watchlist-view.tsx`, `apps/web/src/components/torrents/torrents-watchlist-view.tsx`, `apps/web/tests/catalog-pagination.test.ts`, `apps/web/tests/url-query.test.ts`, `docs/CHANGELOG.md`.

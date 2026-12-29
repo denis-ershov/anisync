@@ -129,28 +129,39 @@ export function ViewModeSwitch({
   );
 }
 
+export type SourceChipTone = 'iris' | 'imdb' | 'tmdb' | 'trakt' | 'letterboxd';
+
+const SOURCE_CHIP_TONE_CLASSES: Record<SourceChipTone, string> = {
+  iris: 'bg-[var(--iris)]/12 text-[var(--iris)] hover:bg-[var(--iris)]/22',
+  imdb: 'bg-amber-400/15 text-amber-500 hover:bg-amber-400/25 dark:text-amber-300',
+  tmdb: 'bg-sky-400/15 text-sky-600 hover:bg-sky-400/25 dark:text-sky-300',
+  trakt: 'bg-rose-500/15 text-rose-600 hover:bg-rose-500/25 dark:text-rose-300',
+  letterboxd: 'bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/25 dark:text-emerald-300',
+};
+
 export function SourceChip({
   href,
   label,
+  title,
   tone = 'iris',
   className,
 }: {
   href: string;
   label: string;
-  tone?: 'iris' | 'imdb';
+  title?: string;
+  tone?: SourceChipTone;
   className?: string;
 }) {
   return (
     <a
       href={href}
+      title={title}
       target="_blank"
       rel="noopener noreferrer"
       onClick={(e) => e.stopPropagation()}
       className={cn(
         'inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius-control)] px-2.5 text-xs font-bold transition-colors',
-        tone === 'imdb'
-          ? 'bg-amber-400/15 text-amber-500 hover:bg-amber-400/25 dark:text-amber-300'
-          : 'bg-[var(--iris)]/12 text-[var(--iris)] hover:bg-[var(--iris)]/22',
+        SOURCE_CHIP_TONE_CLASSES[tone],
         className,
       )}
     >

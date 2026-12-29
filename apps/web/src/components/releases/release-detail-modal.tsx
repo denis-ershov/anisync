@@ -274,12 +274,32 @@ export function ReleaseDetailModal() {
             <div className="flex flex-wrap gap-2">
               {imdbId ? (
                 <SourceChip
-                  href={`https://www.imdb.com/title/${imdbId}`}
-                  label={`IMDb · ${imdbId}`}
+                  href={`https://www.imdb.com/title/${imdbId}/`}
+                  label="IMDb"
+                  title={`IMDb (${imdbId})`}
                   tone="imdb"
                 />
               ) : null}
-              <SourceChip href={tmdbUrl} label="TMDB" />
+              <SourceChip
+                href={tmdbUrl}
+                label="TMDB"
+                title={`TMDB (${display.tmdbId})`}
+                tone="tmdb"
+              />
+              {imdbId ? (
+                <SourceChip
+                  href={`https://trakt.tv/search/imdb/${imdbId}`}
+                  label="Trakt"
+                  tone="trakt"
+                />
+              ) : null}
+              {display.type === 'movie' && imdbId ? (
+                <SourceChip
+                  href={`https://letterboxd.com/imdb/${imdbId}/`}
+                  label="Letterboxd"
+                  tone="letterboxd"
+                />
+              ) : null}
             </div>
           </>
         )

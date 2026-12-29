@@ -203,7 +203,8 @@ export function TorrentWatchlistCard({
                         : `${episodeProgress.aired}`}
                     </span>
                     <SourceChip
-                      label={item.imdbId}
+                      label="IMDb"
+                      title={`IMDb (${item.imdbId})`}
                       href={`https://www.imdb.com/title/${item.imdbId}/`}
                       tone="imdb"
                     />
@@ -240,6 +241,7 @@ export function TorrentWatchlistCard({
         backdropUrl={item.backdropUrl}
         logoUrl={item.logoUrl}
         backdropQuery={{
+          tmdbId: item.tmdbId,
           title: item.originalTitle || item.title,
           altTitle: item.title,
           year: item.year ? Number.parseInt(String(item.year), 10) : null,

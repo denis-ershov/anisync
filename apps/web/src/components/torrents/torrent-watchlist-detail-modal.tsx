@@ -104,6 +104,7 @@ export function TorrentWatchlistDetailModal({
   const visuals = useMediaVisuals({
     enabled: open && (!item.backdropUrl || !item.logoUrl),
     existingBackdropUrl: item.backdropUrl,
+    tmdbId: item.tmdbId,
     mediaType: item.type === 'movie' ? 'movie' : 'tv',
     title: item.originalTitle || item.title,
     altTitle: item.title,
@@ -280,11 +281,36 @@ export function TorrentWatchlistDetailModal({
             ) : null}
 
             <div className="flex flex-wrap items-center gap-2">
-              <SourceChip
-                label={`IMDb ${item.imdbId}`}
-                href={`https://www.imdb.com/title/${item.imdbId}/`}
-                tone="imdb"
-              />
+              {/^tt\d+$/i.test(item.imdbId) ? (
+                <SourceChip
+                  label="IMDb"
+                  title={`IMDb (${item.imdbId})`}
+                  href={`https://www.imdb.com/title/${item.imdbId}/`}
+                  tone="imdb"
+                />
+              ) : null}
+              {item.tmdbId && item.tmdbId > 0 ? (
+                <SourceChip
+                  label="TMDB"
+                  title={`TMDB (${item.tmdbId})`}
+                  href={`https://www.themoviedb.org/${item.type === 'movie' ? 'movie' : 'tv'}/${item.tmdbId}`}
+                  tone="tmdb"
+                />
+              ) : null}
+              {/^tt\d+$/i.test(item.imdbId) ? (
+                <SourceChip
+                  label="Trakt"
+                  href={`https://trakt.tv/search/imdb/${item.imdbId}`}
+                  tone="trakt"
+                />
+              ) : null}
+              {item.type === 'movie' && /^tt\d+$/i.test(item.imdbId) ? (
+                <SourceChip
+                  label="Letterboxd"
+                  href={`https://letterboxd.com/imdb/${item.imdbId}/`}
+                  tone="letterboxd"
+                />
+              ) : null}
             </div>
 
             {episodeProgress ? (
