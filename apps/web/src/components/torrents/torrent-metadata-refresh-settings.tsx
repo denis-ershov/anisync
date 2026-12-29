@@ -9,8 +9,10 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
+  LayoutTemplate,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   Star,
   Tags,
   Type,
@@ -35,6 +37,8 @@ const FIELD_ICONS: Record<
   React.ComponentType<{ className?: string }>
 > = {
   posters: ImageIcon,
+  backdrops: LayoutTemplate,
+  logos: Sparkles,
   ratings: Star,
   genres: Tags,
   plot: FileText,

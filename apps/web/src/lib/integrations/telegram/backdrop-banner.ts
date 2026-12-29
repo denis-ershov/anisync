@@ -150,6 +150,19 @@ async function fetchAllowedBuffer(
   url: string,
   options?: { allowCustomPublicUrl?: boolean },
 ): Promise<Buffer | null> {
+  if (url.startsWith('/api/media/asset/')) {
+    const hash = url.slice('/api/media/asset/'.length).trim();
+    const { getOrFetchMediaAssetBuffer } = await import('@/lib/media/asset-cache');
+    const local = await getOrFetchMediaAssetBuffer(hash);
+    if (local && 'buffer' in local) {
+      return local.buffer;
+    }
+    if (local && 'redirectUrl' in local) {
+      url = local.redirectUrl;
+    } else {
+      return null;
+    }
+  }
   if (!isAllowedBannerImageUrl(url, options)) {
     log.warn({ url }, 'Blocked disallowed image host for backdrop banner');
     return null;

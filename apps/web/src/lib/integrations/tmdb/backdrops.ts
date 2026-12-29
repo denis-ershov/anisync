@@ -1,10 +1,14 @@
+import { and, eq } from 'drizzle-orm';
+
 import { cacheRead, cacheWrite } from '@/lib/cache/store';
 import { env } from '@/lib/config';
+import { db, mediaVisualCache } from '@/lib/db';
 import { fetchFanartLogo } from '@/lib/integrations/fanart/client';
 import {
   fetchTaizenAnimeArtwork,
   pickBestTaizenArtworkBackdrop,
 } from '@/lib/integrations/taizen/client';
+import { registerMediaAsset } from '@/lib/media/asset-cache';
 import { createLogger } from '@/lib/observability/logger';
 
 const log = createLogger('integrations:tmdb:backdrops');
@@ -13,8 +17,9 @@ const TMDB_API_BASE = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w1280';
 const TMDB_LOGO_PNG_BASE = 'https://image.tmdb.org/t/p/w500';
 const TMDB_LOGO_ORIG_BASE = 'https://image.tmdb.org/t/p/original';
-const BACKDROP_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const BACKDROP_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (L1/Redis)
 const BACKDROP_MISS_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const DB_MISS_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days for empty DB entries
 const TVDB_ID_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 export type TmdbBackdropImage = {
@@ -362,6 +367,88 @@ async function fetchTmdbJson<T>(path: string, params: Record<string, string> = {
   }
 }
 
+async function readVisualCacheFromDb(
+  entityType: string,
+  entityKey: string,
+): Promise<MediaVisualAssets | null> {
+  try {
+    const [row] = await db
+      .select()
+      .from(mediaVisualCache)
+      .where(
+        and(
+          eq(mediaVisualCache.entityType, entityType),
+          eq(mediaVisualCache.entityKey, entityKey),
+        ),
+      )
+      .limit(1);
+    if (!row) return null;
+    const hasHit = Boolean(row.backdropUrl || row.logoUrl);
+    if (!hasHit && Date.now() - row.updatedAt.getTime() > DB_MISS_TTL_MS) {
+      return null;
+    }
+    return {
+      backdropUrl: row.backdropUrl ?? null,
+      isCleanBackdrop: row.isCleanBackdrop,
+      logoUrl: row.logoUrl ?? null,
+      logoLang: row.logoLang ?? null,
+      tmdbId: row.tmdbId ?? null,
+      mediaType:
+        row.mediaType === 'movie' || row.mediaType === 'tv' ? row.mediaType : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function localizeVisualAssets(visuals: MediaVisualAssets): Promise<MediaVisualAssets> {
+  const [localBackdrop, localLogo] = await Promise.all([
+    visuals.backdropUrl ? registerMediaAsset(visuals.backdropUrl, 'backdrop') : Promise.resolve(null),
+    visuals.logoUrl ? registerMediaAsset(visuals.logoUrl, 'logo') : Promise.resolve(null),
+  ]);
+  return {
+    ...visuals,
+    backdropUrl: localBackdrop ?? visuals.backdropUrl,
+    logoUrl: localLogo ?? visuals.logoUrl,
+  };
+}
+
+async function writeVisualCacheToDb(
+  entityType: string,
+  entityKey: string,
+  visuals: MediaVisualAssets,
+): Promise<void> {
+  try {
+    await db
+      .insert(mediaVisualCache)
+      .values({
+        entityType,
+        entityKey,
+        backdropUrl: visuals.backdropUrl,
+        isCleanBackdrop: visuals.isCleanBackdrop,
+        logoUrl: visuals.logoUrl,
+        logoLang: visuals.logoLang,
+        tmdbId: visuals.tmdbId ?? null,
+        mediaType: visuals.mediaType ?? null,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [mediaVisualCache.entityType, mediaVisualCache.entityKey],
+        set: {
+          backdropUrl: visuals.backdropUrl,
+          isCleanBackdrop: visuals.isCleanBackdrop,
+          logoUrl: visuals.logoUrl,
+          logoLang: visuals.logoLang,
+          tmdbId: visuals.tmdbId ?? null,
+          mediaType: visuals.mediaType ?? null,
+          updatedAt: new Date(),
+        },
+      });
+  } catch {
+    // ignore DB cache write failures in isolated/offline environments
+  }
+}
+
 /**
  * Каскадное разрешение backdrop + прозрачного логотипа по точному `tmdbId`:
  * - Фон: приоритет чистого textless (`iso_639_1 === null`); если нет — fallback с `isCleanBackdrop: false`.
@@ -372,7 +459,7 @@ async function fetchTmdbJson<T>(path: string, params: Record<string, string> = {
 export async function resolveMediaVisualsByTmdbId(
   mediaType: 'movie' | 'tv',
   tmdbId: number,
-  options?: { isAnime?: boolean; originalLanguage?: string | null },
+  options?: { isAnime?: boolean; originalLanguage?: string | null; forceRefresh?: boolean },
 ): Promise<MediaVisualAssets> {
   if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
     return { backdropUrl: null, isCleanBackdrop: true, logoUrl: null, logoLang: null };
@@ -380,10 +467,24 @@ export async function resolveMediaVisualsByTmdbId(
 
   const isAnime = Boolean(options?.isAnime);
   const origLang = (options?.originalLanguage || '').trim().toLowerCase() || (isAnime ? 'ja' : '');
-  const cacheKey = `media:visuals:${mediaType}:${Math.trunc(tmdbId)}:${isAnime ? 'anime' : 'std'}:${origLang || 'def'}:v1`;
-  const cached = await cacheRead<MediaVisualAssets>(cacheKey);
-  if (cached) {
-    return cached;
+  const dbType = `tmdb_${mediaType}${isAnime ? '_anime' : ''}`;
+  const dbKey = `${Math.trunc(tmdbId)}:${origLang || 'def'}`;
+  const cacheKey = `media:visuals:${mediaType}:${Math.trunc(tmdbId)}:${isAnime ? 'anime' : 'std'}:${origLang || 'def'}:v2`;
+
+  if (!options?.forceRefresh) {
+    const cached = await cacheRead<MediaVisualAssets>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+    const dbCached = await readVisualCacheFromDb(dbType, dbKey);
+    if (dbCached) {
+      await cacheWrite(
+        cacheKey,
+        dbCached,
+        dbCached.backdropUrl || dbCached.logoUrl ? BACKDROP_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS,
+      );
+      return dbCached;
+    }
   }
 
   const includeLangs = Array.from(
@@ -453,15 +554,16 @@ export async function resolveMediaVisualsByTmdbId(
     }
   }
 
-  const result: MediaVisualAssets = {
+  const result = await localizeVisualAssets({
     backdropUrl: pickedBackdrop.url,
     isCleanBackdrop: pickedBackdrop.isClean,
     logoUrl,
     logoLang,
     tmdbId: Math.trunc(tmdbId),
     mediaType,
-  };
+  });
 
+  await writeVisualCacheToDb(dbType, dbKey, result);
   await cacheWrite(
     cacheKey,
     result,
@@ -485,6 +587,7 @@ export async function resolveMediaVisualsByTitle(
     year?: number | null;
     mediaType?: 'tv' | 'movie';
     isAnime?: boolean;
+    forceRefresh?: boolean;
   },
 ): Promise<MediaVisualAssets> {
   const queries = buildTmdbSearchQueries([title, ...(options?.altTitles ?? [])]);
@@ -495,11 +598,24 @@ export async function resolveMediaVisualsByTitle(
   const mediaType = options?.mediaType ?? 'tv';
   const year = options?.year && Number.isFinite(options.year) ? Math.floor(options.year) : null;
   const isAnime = Boolean(options?.isAnime);
-  const cacheKey = `media:visuals:q:${mediaType}:${isAnime ? 'anime' : 'std'}:${queries.join('|').toLowerCase()}:${year ?? 'any'}:v1`;
+  const dbType = `title_${mediaType}${isAnime ? '_anime' : ''}`;
+  const dbKey = `${queries.join('|').toLowerCase()}:${year ?? 'any'}`.slice(0, 240);
+  const cacheKey = `media:visuals:q:${mediaType}:${isAnime ? 'anime' : 'std'}:${queries.join('|').toLowerCase()}:${year ?? 'any'}:v2`;
 
-  const cached = await cacheRead<MediaVisualAssets>(cacheKey);
-  if (cached) {
-    return cached;
+  if (!options?.forceRefresh) {
+    const cached = await cacheRead<MediaVisualAssets>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+    const dbCached = await readVisualCacheFromDb(dbType, dbKey);
+    if (dbCached) {
+      await cacheWrite(
+        cacheKey,
+        dbCached,
+        dbCached.backdropUrl || dbCached.logoUrl ? BACKDROP_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS,
+      );
+      return dbCached;
+    }
   }
 
   const typesToTry: Array<'tv' | 'movie'> = mediaType === 'movie' ? ['movie', 'tv'] : ['tv', 'movie'];
@@ -520,10 +636,14 @@ export async function resolveMediaVisualsByTitle(
       const visuals = await resolveMediaVisualsByTmdbId(currentType, best.id, {
         isAnime,
         originalLanguage: best.original_language ?? null,
+        forceRefresh: options?.forceRefresh,
       });
 
-      const resolvedBackdrop =
-        visuals.backdropUrl ?? (best.backdrop_path ? `${TMDB_IMAGE_BASE}${best.backdrop_path}` : null);
+      const fallbackBackdrop =
+        !visuals.backdropUrl && best.backdrop_path
+          ? await registerMediaAsset(`${TMDB_IMAGE_BASE}${best.backdrop_path}`, 'backdrop')
+          : null;
+      const resolvedBackdrop = visuals.backdropUrl ?? fallbackBackdrop;
 
       if (resolvedBackdrop || visuals.logoUrl) {
         const result: MediaVisualAssets = {
@@ -532,6 +652,7 @@ export async function resolveMediaVisualsByTitle(
           tmdbId: best.id,
           mediaType: currentType,
         };
+        await writeVisualCacheToDb(dbType, dbKey, result);
         await cacheWrite(cacheKey, result, BACKDROP_CACHE_TTL_MS);
         return result;
       }
@@ -544,6 +665,7 @@ export async function resolveMediaVisualsByTitle(
     logoUrl: null,
     logoLang: null,
   };
+  await writeVisualCacheToDb(dbType, dbKey, empty);
   await cacheWrite(cacheKey, empty, BACKDROP_MISS_TTL_MS);
   return empty;
 }
@@ -574,6 +696,7 @@ export async function resolveAnimeMediaVisuals(options: {
   altTitles?: Array<string | null | undefined>;
   year?: number | null;
   mediaType?: 'tv' | 'movie';
+  forceRefresh?: boolean;
 }): Promise<MediaVisualAssets> {
   const malId =
     options.malId && Number.isFinite(options.malId) && options.malId > 0
@@ -581,10 +704,23 @@ export async function resolveAnimeMediaVisuals(options: {
       : null;
 
   if (malId) {
-    const malCacheKey = `anime:visuals:mal:${malId}:v1`;
-    const cached = await cacheRead<MediaVisualAssets>(malCacheKey);
-    if (cached) {
-      return cached;
+    const dbType = 'mal_anime';
+    const dbKey = String(malId);
+    const malCacheKey = `anime:visuals:mal:${malId}:v2`;
+    if (!options.forceRefresh) {
+      const cached = await cacheRead<MediaVisualAssets>(malCacheKey);
+      if (cached) {
+        return cached;
+      }
+      const dbCached = await readVisualCacheFromDb(dbType, dbKey);
+      if (dbCached) {
+        await cacheWrite(
+          malCacheKey,
+          dbCached,
+          dbCached.backdropUrl || dbCached.logoUrl ? BACKDROP_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS,
+        );
+        return dbCached;
+      }
     }
 
     const taizen = await fetchTaizenAnimeArtwork(malId);
@@ -607,6 +743,7 @@ export async function resolveAnimeMediaVisuals(options: {
         const visuals = await resolveMediaVisualsByTmdbId(ref.type, ref.id, {
           isAnime: true,
           originalLanguage: 'ja',
+          forceRefresh: options.forceRefresh,
         });
         if (!bestLogo.url && visuals.logoUrl) {
           bestLogo = {
@@ -617,6 +754,7 @@ export async function resolveAnimeMediaVisuals(options: {
           };
         }
         if (visuals.backdropUrl) {
+          await writeVisualCacheToDb(dbType, dbKey, visuals);
           await cacheWrite(malCacheKey, visuals, BACKDROP_CACHE_TTL_MS);
           return visuals;
         }
@@ -624,27 +762,29 @@ export async function resolveAnimeMediaVisuals(options: {
 
       const taizenArt = pickBestTaizenArtworkBackdrop(taizen.artwork);
       if (taizenArt) {
-        const result: MediaVisualAssets = {
+        const result = await localizeVisualAssets({
           backdropUrl: taizenArt,
           isCleanBackdrop: true,
           logoUrl: bestLogo.url,
           logoLang: bestLogo.lang,
           tmdbId: bestLogo.tmdbId,
           mediaType: bestLogo.mediaType,
-        };
+        });
+        await writeVisualCacheToDb(dbType, dbKey, result);
         await cacheWrite(malCacheKey, result, BACKDROP_CACHE_TTL_MS);
         return result;
       }
 
       if (taizen.bannerImage) {
-        const result: MediaVisualAssets = {
+        const result = await localizeVisualAssets({
           backdropUrl: taizen.bannerImage,
           isCleanBackdrop: true,
           logoUrl: bestLogo.url,
           logoLang: bestLogo.lang,
           tmdbId: bestLogo.tmdbId,
           mediaType: bestLogo.mediaType,
-        };
+        });
+        await writeVisualCacheToDb(dbType, dbKey, result);
         await cacheWrite(malCacheKey, result, BACKDROP_CACHE_TTL_MS);
         return result;
       }
@@ -656,9 +796,11 @@ export async function resolveAnimeMediaVisuals(options: {
           year: options.year,
           mediaType: options.mediaType,
           isAnime: true,
+          forceRefresh: options.forceRefresh,
         })
       : { backdropUrl: null, isCleanBackdrop: true, logoUrl: null, logoLang: null };
 
+    await writeVisualCacheToDb(dbType, dbKey, fallback);
     await cacheWrite(
       malCacheKey,
       fallback,
@@ -675,6 +817,7 @@ export async function resolveAnimeMediaVisuals(options: {
     year: options.year,
     mediaType: options.mediaType,
     isAnime: true,
+    forceRefresh: options.forceRefresh,
   });
 }
 

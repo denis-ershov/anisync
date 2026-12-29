@@ -45,7 +45,9 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
 RUN addgroup --system --gid 1001 nodejs \
-  && adduser --system --uid 1001 nextjs
+  && adduser --system --uid 1001 nextjs \
+  && mkdir -p /data/media-cache \
+  && chown -R nextjs:nodejs /data/media-cache
 
 # Monorepo standalone layout: server.js lives under apps/web/
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./

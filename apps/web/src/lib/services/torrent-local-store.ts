@@ -170,6 +170,9 @@ function mapRow(
     posterUrl: row.posterUrl,
     backdropUrl: row.backdropUrl ?? null,
     logoUrl: row.logoUrl ?? null,
+    lockedMetadataFields: Array.isArray(row.lockedMetadataFields)
+      ? row.lockedMetadataFields
+      : [],
     year: row.year,
     genre: row.genre,
     plot: row.plot ?? null,
@@ -525,6 +528,22 @@ export class TorrentLocalStore {
       }
     }
 
+    let autoBackdropUrl: string | null = null;
+    let autoLogoUrl: string | null = null;
+    if (metadata?.tmdbId) {
+      try {
+        const { resolveMediaVisualsByTmdbId } = await import('@/lib/integrations/tmdb/backdrops');
+        const visuals = await resolveMediaVisualsByTmdbId(
+          metadata.type === 'movie' ? 'movie' : 'tv',
+          metadata.tmdbId,
+        );
+        autoBackdropUrl = visuals.backdropUrl;
+        autoLogoUrl = visuals.isCleanBackdrop ? visuals.logoUrl : null;
+      } catch {
+        // noop
+      }
+    }
+
     const [row] = await db
       .insert(torrentWatchlist)
       .values({
@@ -534,6 +553,8 @@ export class TorrentLocalStore {
         originalTitle: metadata?.originalTitle,
         type: metadata?.type,
         posterUrl: metadata?.posterUrl,
+        backdropUrl: autoBackdropUrl,
+        logoUrl: autoLogoUrl,
         year: metadata?.year,
         genre: metadata?.genre,
         plot: metadata?.plot,
@@ -569,6 +590,52 @@ export class TorrentLocalStore {
     itemId: number,
     input: TorrentWatchlistUpdateInput
   ): Promise<TorrentWatchlistItem> {
+    const [existing] = await db
+      .select()
+      .from(torrentWatchlist)
+      .where(and(eq(torrentWatchlist.id, itemId), eq(torrentWatchlist.userId, userId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new Error('Watchlist item not found');
+    }
+
+    // Автоматически фиксируем поля, отредактированные пользователем вручную,
+    // чтобы автообновление метаданных их не затирало. Очистка URL снимает фиксацию.
+    const locked = new Set(
+      Array.isArray(existing.lockedMetadataFields) ? existing.lockedMetadataFields : [],
+    );
+
+    if (
+      (input.title !== undefined && input.title !== (existing.title ?? existing.imdbId)) ||
+      (input.originalTitle !== undefined && input.originalTitle !== (existing.originalTitle ?? null))
+    ) {
+      locked.add('titles');
+    }
+    if (input.year !== undefined && input.year !== (existing.year ?? null)) {
+      locked.add('details');
+    }
+    if (input.genre !== undefined && input.genre !== (existing.genre ?? null)) {
+      locked.add('genres');
+    }
+    if (input.posterUrl !== undefined && input.posterUrl !== (existing.posterUrl ?? null)) {
+      if (input.posterUrl) locked.add('posters');
+      else locked.delete('posters');
+    }
+    if (input.backdropUrl !== undefined && input.backdropUrl !== (existing.backdropUrl ?? null)) {
+      if (input.backdropUrl) locked.add('backdrops');
+      else locked.delete('backdrops');
+    }
+    if (input.logoUrl !== undefined && input.logoUrl !== (existing.logoUrl ?? null)) {
+      if (input.logoUrl) locked.add('logos');
+      else locked.delete('logos');
+    }
+    if (Array.isArray(input.unlockMetadataFields)) {
+      for (const field of input.unlockMetadataFields) {
+        locked.delete(field);
+      }
+    }
+
     const [row] = await db
       .update(torrentWatchlist)
       .set({
@@ -579,6 +646,7 @@ export class TorrentLocalStore {
         ...(input.posterUrl !== undefined ? { posterUrl: input.posterUrl } : {}),
         ...(input.backdropUrl !== undefined ? { backdropUrl: input.backdropUrl } : {}),
         ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
+        lockedMetadataFields: Array.from(locked),
         ...(input.targetSeason !== undefined ? { targetSeason: input.targetSeason } : {}),
         ...(input.preferredQuality !== undefined
           ? { preferredQuality: input.preferredQuality }

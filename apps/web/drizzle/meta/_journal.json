@@ -148,6 +148,13 @@
       "when": 1798550000000,
       "tag": "0020_torrent_watchlist_backdrop_logo",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798554000000,
+      "tag": "0021_media_visual_cache_and_locks",
+      "breakpoints": true
     }
   ]
 }

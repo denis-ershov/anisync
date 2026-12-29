@@ -769,6 +769,10 @@
       "refreshAllSuccess": "Refreshed {updated} of {total} titles",
       "posters": "Posters",
       "postersHint": "Cover art and posters from TMDB",
+      "backdrops": "Backdrops",
+      "backdropsHint": "Wide 16:9 backdrops from TMDB cached locally",
+      "logos": "Logos",
+      "logosHint": "Transparent RU/EN logos from TMDB & Fanart.tv",
       "ratings": "Ratings",
       "ratingsHint": "IMDb / TMDB user ratings and scores",
       "genres": "Categories & Genres",
@@ -912,7 +916,9 @@
         "backdropUrlHint": "Optional. Overrides automatic 16:9 backdrop in cards and Telegram; clear to restore auto-selection.",
         "logoUrl": "Logo URL (PNG/SVG)",
         "logoUrlHint": "Optional. Transparent logo overlay on backdrop; clear to restore TMDB/Fanart.tv auto-selection.",
-        "visualPreview": "Cover preview"
+        "visualPreview": "Cover preview",
+        "lockedHint": "Manually edited fields are protected from auto-refresh:",
+        "unlockAll": "Unlock all"
       }
     },
     "errors": {

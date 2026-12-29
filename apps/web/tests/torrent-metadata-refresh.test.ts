@@ -54,6 +54,7 @@ function createRow(
     telegramChatId: null,
     backdropUrl: null,
     logoUrl: null,
+    lockedMetadataFields: [],
     digitalReleaseDate: null,
     nextEpisodeSeason: null,
     nextEpisodeNumber: null,
@@ -575,4 +576,34 @@ test('getTorrentEpisodeProgress uses TMDB progress first, falls back to latestRe
       percent: 100,
     }
   );
+});
+
+test('computeMetadataUpdate updates backdrops/logos when enabled and never overwrites lockedMetadataFields', () => {
+  const row = createRow({
+    title: 'Моё ручное название',
+    backdropUrl: 'https://cdn.example.com/my-backdrop.jpg',
+    logoUrl: 'https://cdn.example.com/my-logo.png',
+    lockedMetadataFields: ['titles', 'logos'],
+  });
+
+  const update = computeMetadataUpdate(
+    row,
+    {
+      title: 'TMDB Title',
+      originalTitle: 'TMDB Original',
+      backdropUrl: '/api/media/asset/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      logoUrl: '/api/media/asset/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      rating: '8.9',
+    },
+    ['titles', 'backdrops', 'logos', 'ratings']
+  );
+
+  // titles и logos заблокированы вручную — не должны перезаписаться
+  assert.equal(update.title, undefined);
+  assert.equal(update.originalTitle, undefined);
+  assert.equal(update.logoUrl, undefined);
+
+  // backdrops и ratings не заблокированы — обновляются штатно
+  assert.equal(update.backdropUrl, '/api/media/asset/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  assert.equal(update.rating, '8.9');
 });

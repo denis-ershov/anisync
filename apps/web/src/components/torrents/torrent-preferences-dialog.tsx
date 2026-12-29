@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, ChevronDown, Loader2, Pin, PinOff, Search, Send, Settings2 } from 'lucide-react';
+import { Check, ChevronDown, Loader2, Lock, Pin, PinOff, Search, Send, Settings2, Unlock } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { useQueryClient } from '@tanstack/react-query';
@@ -157,6 +157,7 @@ export function TorrentPreferencesDialog({
   triggerVariant?: 'card' | 'modal';
 }) {
   const t = useTranslations('Torrents.preferences');
+  const tFields = useTranslations('Torrents.metadataRefresh');
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [metadataOpen, setMetadataOpen] = useState(false);
@@ -471,6 +472,33 @@ export function TorrentPreferencesDialog({
               </button>
             </CollapsibleTrigger>
             <CollapsibleContent className="border-t border-border px-4 pb-4 pt-4">
+              {item.lockedMetadataFields && item.lockedMetadataFields.length > 0 ? (
+                <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--iris)]/25 bg-[var(--iris)]/10 px-3 py-2 text-xs">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-foreground">
+                    <Lock className="size-3.5 shrink-0 text-[var(--iris)]" aria-hidden />
+                    <span className="font-semibold">{t('metadata.lockedHint')}</span>
+                    <span className="font-bold text-[var(--iris)]">
+                      {item.lockedMetadataFields.map((f) => tFields(f)).join(', ')}
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    className="h-7 gap-1 px-2 text-xs font-bold text-[var(--iris)] hover:bg-[var(--iris)]/15"
+                    onClick={() =>
+                      update.mutate({
+                        id: item.id,
+                        input: { unlockMetadataFields: [...item.lockedMetadataFields] },
+                      })
+                    }
+                  >
+                    <Unlock className="size-3" aria-hidden />
+                    {t('metadata.unlockAll')}
+                  </Button>
+                </div>
+              ) : null}
               <div className="grid gap-3.5 sm:grid-cols-2">
                 <div className="space-y-1.5 sm:col-span-2">
                   <Label htmlFor={`meta-title-${item.id}`} className="text-xs font-bold text-muted-foreground">

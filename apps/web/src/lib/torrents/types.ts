@@ -1,3 +1,5 @@
+import type { TorrentMetadataRefreshField } from '@/lib/types';
+
 export type TorrentWatchlistPreferences = {
   targetSeason: number | null;
   preferredQuality: string | null;
@@ -22,7 +24,9 @@ export type TorrentWatchlistMetadata = {
 export type TorrentWatchlistUpdateInput = Partial<
   Omit<TorrentWatchlistPreferences, 'pinnedReleaseKey' | 'pinnedReleaseTitle'>
 > &
-  Partial<TorrentWatchlistMetadata>;
+  Partial<TorrentWatchlistMetadata> & {
+    unlockMetadataFields?: TorrentMetadataRefreshField[];
+  };
 
 export type TorrentWatchlistItem = TorrentWatchlistPreferences & {
   id: number;
@@ -35,6 +39,7 @@ export type TorrentWatchlistItem = TorrentWatchlistPreferences & {
   posterUrl: string | null;
   backdropUrl: string | null;
   logoUrl: string | null;
+  lockedMetadataFields: TorrentMetadataRefreshField[];
   year: string | null;
   genre: string | null;
   plot: string | null;

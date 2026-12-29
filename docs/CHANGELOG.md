@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-29 · feat/persistent-media-cache-and-locked-metadata · Персистентный кеш медиа (БД + WebP на диске + localStorage + SW) и защита ручных метаданных
+
+- **Изменённые и добавленные файлы:** `apps/web/src/lib/db/schema.ts`, `apps/web/drizzle/0021_media_visual_cache_and_locks.sql`, `apps/web/drizzle/meta/_journal.json`, `apps/web/src/lib/media/asset-cache.ts`, `apps/web/src/app/api/media/asset/[hash]/route.ts`, `apps/web/src/lib/integrations/tmdb/backdrops.ts`, `apps/web/src/lib/integrations/telegram/backdrop-banner.ts`, `apps/web/src/lib/torrents/types.ts`, `apps/web/src/app/api/torrents/watchlist/[id]/route.ts`, `apps/web/src/lib/services/torrent-local-store.ts`, `apps/web/src/lib/services/torrent-metadata-refresh-service.ts`, `apps/web/src/components/shared/use-clean-backdrop.ts`, `apps/web/src/components/torrents/torrent-metadata-refresh-settings.tsx`, `apps/web/src/components/torrents/torrent-preferences-dialog.tsx`, `apps/web/src/app/sw.ts`, `apps/web/messages/ru.json`, `apps/web/messages/en.json`, `apps/web/Dockerfile`, `docker-compose.yml`, `apps/web/tests/tmdb-backdrops.test.ts`, `apps/web/tests/torrent-metadata-refresh.test.ts`, `docs/modules/TORRENTS_ARCHITECTURE.md`, `docs/CHANGELOG.md`.
+- **Миграция БД (`0021_media_visual_cache_and_locks.sql`):**
+  - Добавлена таблица `media_visual_cache` — персистентный БД-кеш найденных backdrops и логотипов (без повторных обращений к TMDB/Fanart.tv/Taizen до ручного/автообновления).
+  - Добавлена таблица `media_assets` — реестр локально кешированных WebP-файлов (защита от SSRF: `/api/media/asset/[hash]` принимает только 32-hex хеш).
+  - Добавлена колонка `locked_metadata_fields` (`jsonb`, default `[]`) в `torrent_watchlist`.
+- **Локальный WebP-кеш на диске (`/api/media/asset/[hash]`, volume `media-cache`):** сервер однократно скачивает и сжимает картинки через `sharp` в WebP (`backdrop` 1280px, `logo` 640px) с лимитом диска 1 ГБ и `Cache-Control: public, max-age=2592000, immutable` — полная независимость от доступности Cloudflare и внешних CDN.
+- **Клиентский кеш (`use-clean-backdrop.ts`, `sw.ts`):** добавлен `localStorage` LRU-кеш (до 800 записей, TTL 30 дней) как `initialData` для мгновенной отрисовки после F5 без мигания + правило `CacheFirst` (30 дней, 500 файлов) для `/api/media/asset/*` в PWA Service Worker.
+- **Настройки автообновления 3×3 и защита ручных правок:** добавлены независимые поля `backdrops` и `logos` (итого 9 полей = 3×3). При ручном редактировании метаданных в `torrent-preferences-dialog.tsx` изменённые поля автоматически фиксируются в `locked_metadata_fields` и никогда не перезаписываются автообновлением; очистка URL или кнопка «Сбросить защиту» возвращают автоподбор.
+- Breaking changes нет.
+
 ## 2026-12-29 · feat/media-external-source-badges · Чистые бейджи внешних сайтов (IMDb, TMDB, Trakt, Letterboxd) и проброс `tmdbId` в торренты
 
 - **Изменённые файлы:** `apps/web/src/lib/torrents/types.ts`, `apps/web/src/lib/services/torrent-local-store.ts`, `apps/web/src/lib/services/torrent-metadata-refresh-service.ts`, `apps/web/src/components/shared/page-primitives.tsx`, `apps/web/src/components/torrents/torrent-watchlist-detail-modal.tsx`, `apps/web/src/components/torrents/torrent-watchlist-card.tsx`, `apps/web/src/components/releases/release-detail-modal.tsx`, `docs/CHANGELOG.md`.

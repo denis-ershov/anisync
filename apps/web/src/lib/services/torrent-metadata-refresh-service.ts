@@ -13,6 +13,10 @@ import {
   getShowEpisodeForDisplay,
   getShowEpisodeProgress,
 } from '@/lib/integrations/tmdb/client';
+import {
+  resolveMediaVisualsByTitle,
+  resolveMediaVisualsByTmdbId,
+} from '@/lib/integrations/tmdb/backdrops';
 import { MovieDigitalReleaseDateService } from '@/lib/services/movie-digital-release-date-service';
 import { createLogger } from '@/lib/observability/logger';
 import type { TorrentWatchlistItem } from '@/lib/torrents/types';
@@ -54,6 +58,8 @@ export function computeMetadataUpdate(
     originalTitle?: string | null;
     type?: 'movie' | 'tv' | null;
     posterUrl?: string | null;
+    backdropUrl?: string | null;
+    logoUrl?: string | null;
     year?: string | null;
     genre?: string | null;
     plot?: string | null;
@@ -69,11 +75,24 @@ export function computeMetadataUpdate(
   fields: TorrentMetadataRefreshField[]
 ): Partial<typeof torrentWatchlist.$inferInsert> {
   const update: Partial<typeof torrentWatchlist.$inferInsert> = {};
-  const active = new Set(fields);
+  const locked = new Set(Array.isArray(row.lockedMetadataFields) ? row.lockedMetadataFields : []);
+  const active = new Set(fields.filter((f) => !locked.has(f)));
 
   if (active.has('posters')) {
     if (metadata.posterUrl !== undefined) {
       update.posterUrl = metadata.posterUrl ?? row.posterUrl;
+    }
+  }
+
+  if (active.has('backdrops')) {
+    if (metadata.backdropUrl !== undefined) {
+      update.backdropUrl = metadata.backdropUrl ?? row.backdropUrl;
+    }
+  }
+
+  if (active.has('logos')) {
+    if (metadata.logoUrl !== undefined) {
+      update.logoUrl = metadata.logoUrl ?? row.logoUrl;
     }
   }
 
@@ -204,19 +223,59 @@ export class TorrentMetadataRefreshService {
 
     let updatedRow = row;
 
-    if (metadata) {
-      const updateData = computeMetadataUpdate(row, metadata, activeFields);
-      const [persisted] = await db
-        .update(torrentWatchlist)
-        .set({
-          ...updateData,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(torrentWatchlist.id, itemId), eq(torrentWatchlist.userId, userId)))
-        .returning();
+    const lockedSet = new Set(
+      Array.isArray(row.lockedMetadataFields) ? row.lockedMetadataFields : [],
+    );
+    const shouldRefreshBackdrop = activeFields.includes('backdrops') && !lockedSet.has('backdrops');
+    const shouldRefreshLogo = activeFields.includes('logos') && !lockedSet.has('logos');
 
-      if (persisted) {
-        updatedRow = persisted;
+    let freshVisuals: { backdropUrl?: string | null; logoUrl?: string | null } = {};
+    if (shouldRefreshBackdrop || shouldRefreshLogo) {
+      const effectiveTmdbId = metadata?.tmdbId ?? row.tmdbId;
+      const effectiveType: 'movie' | 'tv' =
+        (metadata?.type ?? row.type) === 'movie' ? 'movie' : 'tv';
+      const effectiveYear = metadata?.year ?? row.year;
+      const parsedYear = effectiveYear ? Number.parseInt(String(effectiveYear), 10) : null;
+      const visuals = effectiveTmdbId
+        ? await resolveMediaVisualsByTmdbId(effectiveType, effectiveTmdbId, {
+            forceRefresh: Boolean(options?.force),
+          }).catch(() => null)
+        : await resolveMediaVisualsByTitle(
+            metadata?.originalTitle || row.originalTitle || metadata?.title || row.title || row.imdbId,
+            {
+              altTitles: [metadata?.title, row.title].filter(Boolean),
+              mediaType: effectiveType,
+              year: Number.isFinite(parsedYear) ? parsedYear : null,
+              forceRefresh: Boolean(options?.force),
+            },
+          ).catch(() => null);
+      if (visuals) {
+        freshVisuals = {
+          backdropUrl: visuals.backdropUrl,
+          logoUrl: visuals.isCleanBackdrop ? visuals.logoUrl : null,
+        };
+      }
+    }
+
+    if (metadata || freshVisuals.backdropUrl !== undefined || freshVisuals.logoUrl !== undefined) {
+      const updateData = computeMetadataUpdate(
+        row,
+        { ...(metadata ?? {}), ...freshVisuals },
+        activeFields,
+      );
+      if (Object.keys(updateData).length > 0) {
+        const [persisted] = await db
+          .update(torrentWatchlist)
+          .set({
+            ...updateData,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(torrentWatchlist.id, itemId), eq(torrentWatchlist.userId, userId)))
+          .returning();
+
+        if (persisted) {
+          updatedRow = persisted;
+        }
       }
     }
 
@@ -331,6 +390,9 @@ export class TorrentMetadataRefreshService {
       posterUrl: updatedRow.posterUrl,
       backdropUrl: updatedRow.backdropUrl ?? null,
       logoUrl: updatedRow.logoUrl ?? null,
+      lockedMetadataFields: Array.isArray(updatedRow.lockedMetadataFields)
+        ? updatedRow.lockedMetadataFields
+        : [],
       year: updatedRow.year,
       genre: updatedRow.genre,
       plot: updatedRow.plot ?? null,

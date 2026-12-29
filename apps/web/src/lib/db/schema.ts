@@ -41,6 +41,8 @@ export const apiKeyScopes = ['read:anime', 'read:releases'] as const;
 export type ApiKeyScope = (typeof apiKeyScopes)[number];
 export const torrentMetadataRefreshFields = [
   'posters',
+  'backdrops',
+  'logos',
   'ratings',
   'genres',
   'plot',
@@ -540,6 +542,10 @@ export const torrentWatchlist = pgTable(
     telegramChatId: text('telegram_chat_id'),
     backdropUrl: text('backdrop_url'),
     logoUrl: text('logo_url'),
+    lockedMetadataFields: jsonb('locked_metadata_fields')
+      .$type<TorrentMetadataRefreshField[]>()
+      .default([])
+      .notNull(),
     digitalReleaseDate: text('digital_release_date'),
     nextEpisodeSeason: integer('next_episode_season'),
     nextEpisodeNumber: integer('next_episode_number'),
@@ -857,6 +863,45 @@ export type NewTorrentWatchlistEntry = typeof torrentWatchlist.$inferInsert;
 
 export type TorrentRelease = typeof torrentReleases.$inferSelect;
 export type NewTorrentRelease = typeof torrentReleases.$inferInsert;
+
+/** Персистентный кеш найденных backdrops и логотипов (TMDB / Fanart.tv / Taizen). */
+export const mediaVisualCache = pgTable(
+  'media_visual_cache',
+  {
+    id: serial('id').primaryKey(),
+    entityType: text('entity_type').notNull(),
+    entityKey: text('entity_key').notNull(),
+    backdropUrl: text('backdrop_url'),
+    isCleanBackdrop: boolean('is_clean_backdrop').default(true).notNull(),
+    logoUrl: text('logo_url'),
+    logoLang: text('logo_lang'),
+    tmdbId: integer('tmdb_id'),
+    mediaType: text('media_type'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    entityUniqueIdx: uniqueIndex('media_visual_cache_entity_idx').on(
+      table.entityType,
+      table.entityKey,
+    ),
+  }),
+);
+
+/** Реестр локально закешированных на диске медиа-файлов (`/api/media/asset/[hash]`). */
+export const mediaAssets = pgTable(
+  'media_assets',
+  {
+    hash: text('hash').primaryKey(),
+    sourceUrl: text('source_url').notNull(),
+    kind: text('kind').notNull(),
+    contentType: text('content_type'),
+    byteSize: integer('byte_size'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    updatedIdx: index('media_assets_updated_idx').on(table.updatedAt),
+  }),
+);
 
 export type TorrentNotificationLog = typeof torrentNotificationLog.$inferSelect;
 export type NewTorrentNotificationLog = typeof torrentNotificationLog.$inferInsert;

@@ -1,6 +1,6 @@
 import { defaultCache } from '@serwist/next/worker';
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
-import { NetworkOnly, Serwist } from 'serwist';
+import { CacheFirst, ExpirationPlugin, NetworkOnly, Serwist } from 'serwist';
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -25,7 +25,22 @@ const serwist = new Serwist({
   clientsClaim: true,
   navigationPreload: true,
   runtimeCaching: [
-    // Все API-маршруты приложения строго NetworkOnly: приватные данные не должны
+    // Публичные локально-кешированные медиа-ассеты (WebP фоны и логотипы) — CacheFirst на 30 дней.
+    {
+      matcher: ({ url, sameOrigin }) =>
+        sameOrigin && url.pathname.startsWith('/api/media/asset/'),
+      handler: new CacheFirst({
+        cacheName: 'anisync-media-assets-v1',
+        plugins: [
+          new ExpirationPlugin({
+            maxEntries: 500,
+            maxAgeSeconds: 30 * 24 * 60 * 60,
+            purgeOnQuotaError: true,
+          }),
+        ],
+      }),
+    },
+    // Все остальные API-маршруты приложения строго NetworkOnly: приватные данные не должны
     // оседать в Cache Storage и показываться другому аккаунту на общем устройстве.
     {
       matcher: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/'),

@@ -53,9 +53,12 @@ services:
     restart: unless-stopped
     ports:
       - '3000'
+    volumes:
+      - media-cache:/data/media-cache
     environment:
       NODE_ENV: production
       ANISYNC_PROCESS: web
+      MEDIA_CACHE_DIR: /data/media-cache
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
       APP_BASE_URL: ${APP_BASE_URL}
       NEXT_PUBLIC_BASE_URL: ${NEXT_PUBLIC_BASE_URL}
@@ -104,9 +107,12 @@ services:
     <<: *anisync-image
     restart: unless-stopped
     command: ['node', '--import', 'tsx', 'scripts/worker.ts']
+    volumes:
+      - media-cache:/data/media-cache
     environment:
       NODE_ENV: production
       ANISYNC_PROCESS: worker
+      MEDIA_CACHE_DIR: /data/media-cache
       RUN_MIGRATIONS: 'false'
       APP_BASE_URL: ${APP_BASE_URL}
       NEXT_PUBLIC_BASE_URL: ${NEXT_PUBLIC_BASE_URL}
@@ -163,3 +169,6 @@ services:
     depends_on:
       worker:
         condition: service_started
+
+volumes:
+  media-cache:

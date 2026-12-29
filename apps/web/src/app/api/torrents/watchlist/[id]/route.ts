@@ -10,6 +10,10 @@ import {
   updateTorrentPreferences,
 } from '@/lib/services/torrent-facade';
 import { withSloRoute, type SloRouteContext } from '@/lib/api/with-slo';
+import {
+  torrentMetadataRefreshFields,
+  type TorrentMetadataRefreshField,
+} from '@/lib/types';
 
 async function deleteHandler(request: NextRequest, context: SloRouteContext) {
   const guard = assertTorrentServiceReady();
@@ -94,6 +98,15 @@ async function patchHandler(request: NextRequest, context: SloRouteContext) {
         : {}),
       ...(Object.hasOwn(body, 'logoUrl')
         ? { logoUrl: optionalHttpUrl(body.logoUrl, 1000) }
+        : {}),
+      ...(Object.hasOwn(body, 'unlockMetadataFields') && Array.isArray(body.unlockMetadataFields)
+        ? {
+            unlockMetadataFields: body.unlockMetadataFields.filter(
+              (f): f is TorrentMetadataRefreshField =>
+                typeof f === 'string' &&
+                (torrentMetadataRefreshFields as readonly string[]).includes(f),
+            ),
+          }
         : {}),
       ...(Object.hasOwn(body, 'targetSeason')
         ? { targetSeason: nullableInteger(body.targetSeason, 1, 99) }

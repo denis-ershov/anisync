@@ -240,3 +240,21 @@ test('buildTelegramBackdropBannerUrl builds banner URL only for clean backdrop +
     'https://anisync.ru/api/media/backdrop-banner?watchlistId=42&v=1798550000000',
   );
 });
+
+test('computeMediaAssetHash and extractMediaAssetHash produce deterministic 32-hex local asset paths', async () => {
+  const { computeMediaAssetHash, extractMediaAssetHash, isLocalMediaAssetUrl } = await import(
+    '@/lib/media/asset-cache'
+  );
+  const hash1 = computeMediaAssetHash('https://image.tmdb.org/t/p/w1280/abc.jpg', 'backdrop');
+  const hash2 = computeMediaAssetHash('https://image.tmdb.org/t/p/w1280/abc.jpg', 'backdrop');
+  const hashLogo = computeMediaAssetHash('https://image.tmdb.org/t/p/w1280/abc.jpg', 'logo');
+
+  assert.equal(hash1, hash2);
+  assert.match(hash1, /^[a-f0-9]{32}$/);
+  assert.notEqual(hash1, hashLogo);
+
+  const localPath = `/api/media/asset/${hash1}`;
+  assert.equal(isLocalMediaAssetUrl(localPath), true);
+  assert.equal(extractMediaAssetHash(localPath), hash1);
+  assert.equal(extractMediaAssetHash('/api/media/asset/not-a-hash'), null);
+});
