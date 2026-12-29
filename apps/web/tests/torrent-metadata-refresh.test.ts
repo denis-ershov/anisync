@@ -52,6 +52,8 @@ function createRow(
     lastNotifiedEpisode: 0,
     seasonEpisodeCount: null,
     telegramChatId: null,
+    backdropUrl: null,
+    logoUrl: null,
     digitalReleaseDate: null,
     nextEpisodeSeason: null,
     nextEpisodeNumber: null,

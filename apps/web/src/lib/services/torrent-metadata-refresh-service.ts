@@ -328,6 +328,8 @@ export class TorrentMetadataRefreshService {
       type: updatedRow.type ?? 'movie',
       enabled: updatedRow.enabled,
       posterUrl: updatedRow.posterUrl,
+      backdropUrl: updatedRow.backdropUrl ?? null,
+      logoUrl: updatedRow.logoUrl ?? null,
       year: updatedRow.year,
       genre: updatedRow.genre,
       plot: updatedRow.plot ?? null,

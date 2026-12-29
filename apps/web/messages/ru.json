@@ -907,7 +907,12 @@
         "originalTitle": "Оригинальное название",
         "year": "Год",
         "genre": "Жанр",
-        "posterUrl": "URL постера"
+        "posterUrl": "URL постера",
+        "backdropUrl": "URL фона (backdrop)",
+        "backdropUrlHint": "Необязательно. Переопределяет автоматический 16:9 фон в карточках и Telegram; очистите поле, чтобы вернуть автоподбор.",
+        "logoUrl": "URL логотипа (PNG/SVG)",
+        "logoUrlHint": "Необязательно. Прозрачный логотип поверх фона; очистите поле, чтобы вернуть автоподбор из TMDB/Fanart.tv.",
+        "visualPreview": "Предпросмотр обложки"
       }
     },
     "errors": {

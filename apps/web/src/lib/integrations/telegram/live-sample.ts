@@ -153,19 +153,33 @@ export async function buildLiveWatchlistMessageInput(options: {
 
   const mediaType: 'movie' | 'tv' = isMovie ? 'movie' : 'tv';
   const parsedYear = year ? Number.parseInt(String(year), 10) : null;
+  const customBackdrop = item.backdropUrl?.trim() || null;
+  const customLogo = item.logoUrl?.trim() || null;
   const backdropUrl = options.showMedia
     ? await (async () => {
-        const visuals =
-          tmdbId && tmdbId > 0
-            ? await resolveMediaVisualsByTmdbId(mediaType, tmdbId)
-            : await resolveMediaVisualsByTitle(item.originalTitle || item.title || item.imdbId, {
-                altTitles: item.title ? [item.title] : [],
-                mediaType,
-                year: Number.isFinite(parsedYear) ? parsedYear : null,
-              });
+        const autoVisuals =
+          customBackdrop && customLogo
+            ? null
+            : tmdbId && tmdbId > 0
+              ? await resolveMediaVisualsByTmdbId(mediaType, tmdbId)
+              : await resolveMediaVisualsByTitle(item.originalTitle || item.title || item.imdbId, {
+                  altTitles: item.title ? [item.title] : [],
+                  mediaType,
+                  year: Number.isFinite(parsedYear) ? parsedYear : null,
+                });
+        const visuals = {
+          backdropUrl: customBackdrop ?? autoVisuals?.backdropUrl ?? null,
+          isCleanBackdrop: customBackdrop ? true : (autoVisuals?.isCleanBackdrop ?? true),
+          logoUrl: customLogo ?? autoVisuals?.logoUrl ?? null,
+          logoLang: customLogo ? 'custom' : (autoVisuals?.logoLang ?? null),
+          tmdbId: autoVisuals?.tmdbId ?? tmdbId,
+          mediaType: autoVisuals?.mediaType ?? mediaType,
+        };
         return buildTelegramBackdropBannerUrl(options.appBaseUrl, visuals, {
           mediaType,
           tmdbId,
+          watchlistId: customBackdrop || customLogo ? item.id : null,
+          cacheBust: item.updatedAt ? item.updatedAt.getTime() : null,
           title: item.originalTitle || item.title || item.imdbId,
           altTitle: item.title,
           year: Number.isFinite(parsedYear) ? parsedYear : null,

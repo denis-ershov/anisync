@@ -142,6 +142,8 @@ function resetFormState(item: TorrentWatchlistItem) {
     year: item.year ?? '',
     genre: item.genre ?? '',
     posterUrl: item.posterUrl ?? '',
+    backdropUrl: item.backdropUrl ?? '',
+    logoUrl: item.logoUrl ?? '',
   };
 }
 
@@ -169,6 +171,8 @@ export function TorrentPreferencesDialog({
   const [year, setYear] = useState(item.year ?? '');
   const [genre, setGenre] = useState(item.genre ?? '');
   const [posterUrl, setPosterUrl] = useState(item.posterUrl ?? '');
+  const [backdropUrl, setBackdropUrl] = useState(item.backdropUrl ?? '');
+  const [logoUrl, setLogoUrl] = useState(item.logoUrl ?? '');
   const queryClient = useQueryClient();
   const update = useUpdateTorrentWatchlistItem();
   const pin = usePinTorrentRelease();
@@ -202,6 +206,8 @@ export function TorrentPreferencesDialog({
     setYear(next.year);
     setGenre(next.genre);
     setPosterUrl(next.posterUrl);
+    setBackdropUrl(next.backdropUrl);
+    setLogoUrl(next.logoUrl);
     setMetadataOpen(false);
     setNotifyFeedback(null);
     setNotifyFeedbackReason(null);
@@ -219,7 +225,9 @@ export function TorrentPreferencesDialog({
     originalTitle !== (item.originalTitle ?? '') ||
     year !== (item.year ?? '') ||
     genre !== (item.genre ?? '') ||
-    posterUrl !== (item.posterUrl ?? '');
+    posterUrl !== (item.posterUrl ?? '') ||
+    backdropUrl !== (item.backdropUrl ?? '') ||
+    logoUrl !== (item.logoUrl ?? '');
 
   const buildUpdateInput = (): TorrentWatchlistUpdateInput => ({
     preferredQuality: quality.trim() || null,
@@ -233,6 +241,8 @@ export function TorrentPreferencesDialog({
     year: year.trim() || null,
     genre: genre.trim() || null,
     posterUrl: posterUrl.trim() || null,
+    backdropUrl: backdropUrl.trim() || null,
+    logoUrl: logoUrl.trim() || null,
   });
 
   const searchCandidates = async () => {
@@ -522,6 +532,69 @@ export function TorrentPreferencesDialog({
                     placeholder="https://"
                   />
                 </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor={`meta-backdrop-${item.id}`} className="text-xs font-bold text-muted-foreground">
+                    {t('metadata.backdropUrl')}
+                  </Label>
+                  <Input
+                    id={`meta-backdrop-${item.id}`}
+                    type="url"
+                    className="min-h-11 bg-background"
+                    value={backdropUrl}
+                    onChange={(event) => setBackdropUrl(event.target.value)}
+                    placeholder="https://"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {t('metadata.backdropUrlHint')}
+                  </p>
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor={`meta-logo-${item.id}`} className="text-xs font-bold text-muted-foreground">
+                    {t('metadata.logoUrl')}
+                  </Label>
+                  <Input
+                    id={`meta-logo-${item.id}`}
+                    type="url"
+                    className="min-h-11 bg-background"
+                    value={logoUrl}
+                    onChange={(event) => setLogoUrl(event.target.value)}
+                    placeholder="https://...png"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {t('metadata.logoUrlHint')}
+                  </p>
+                </div>
+                {backdropUrl.trim() || logoUrl.trim() ? (
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      {t('metadata.visualPreview')}
+                    </span>
+                    <div className="relative aspect-[16/9] w-full max-w-[340px] overflow-hidden rounded-[var(--radius-control)] border border-border bg-[#0e101d]">
+                      {backdropUrl.trim() ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={backdropUrl.trim()}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                      ) : null}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0a15]/90 via-[#0b0a15]/25 to-transparent"
+                      />
+                      {logoUrl.trim() ? (
+                        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-end">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={logoUrl.trim()}
+                            alt={title || item.title}
+                            className="max-h-11 max-w-[75%] w-auto object-contain object-left drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]"
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </CollapsibleContent>
           </Collapsible>

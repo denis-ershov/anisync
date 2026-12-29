@@ -102,13 +102,16 @@ export function TorrentWatchlistDetailModal({
   };
 
   const visuals = useMediaVisuals({
-    enabled: open,
+    enabled: open && (!item.backdropUrl || !item.logoUrl),
+    existingBackdropUrl: item.backdropUrl,
     mediaType: item.type === 'movie' ? 'movie' : 'tv',
     title: item.originalTitle || item.title,
     altTitle: item.title,
     year: item.year ? Number.parseInt(String(item.year), 10) : null,
+    fetchLogo: !item.logoUrl,
   });
-  const cleanBackdrop = visuals.backdropUrl;
+  const cleanBackdrop = item.backdropUrl || visuals.backdropUrl;
+  const effectiveLogo = item.logoUrl || visuals.logoUrl;
 
   const toggleMutation = useToggleTorrentWatchlistItem();
   const deleteMutation = useDeleteTorrentWatchlistItem();
@@ -184,7 +187,7 @@ export function TorrentWatchlistDetailModal({
         }
         posterUrl={item.posterUrl}
         backdropUrl={cleanBackdrop}
-        logoUrl={visuals.logoUrl}
+        logoUrl={effectiveLogo}
         kind={item.type === 'movie' ? 'movie' : 'show'}
         rating={item.rating != null && item.rating > 0 ? item.rating.toFixed(1) : null}
         badges={[

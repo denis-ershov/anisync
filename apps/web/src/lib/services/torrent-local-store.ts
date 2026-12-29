@@ -167,6 +167,8 @@ function mapRow(
     type: row.type ?? 'movie',
     enabled: row.enabled,
     posterUrl: row.posterUrl,
+    backdropUrl: row.backdropUrl ?? null,
+    logoUrl: row.logoUrl ?? null,
     year: row.year,
     genre: row.genre,
     plot: row.plot ?? null,
@@ -574,6 +576,8 @@ export class TorrentLocalStore {
         ...(input.year !== undefined ? { year: input.year } : {}),
         ...(input.genre !== undefined ? { genre: input.genre } : {}),
         ...(input.posterUrl !== undefined ? { posterUrl: input.posterUrl } : {}),
+        ...(input.backdropUrl !== undefined ? { backdropUrl: input.backdropUrl } : {}),
+        ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
         ...(input.targetSeason !== undefined ? { targetSeason: input.targetSeason } : {}),
         ...(input.preferredQuality !== undefined
           ? { preferredQuality: input.preferredQuality }

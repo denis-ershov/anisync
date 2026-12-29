@@ -907,7 +907,12 @@
         "originalTitle": "Original title",
         "year": "Year",
         "genre": "Genre",
-        "posterUrl": "Poster URL"
+        "posterUrl": "Poster URL",
+        "backdropUrl": "Backdrop URL",
+        "backdropUrlHint": "Optional. Overrides automatic 16:9 backdrop in cards and Telegram; clear to restore auto-selection.",
+        "logoUrl": "Logo URL (PNG/SVG)",
+        "logoUrlHint": "Optional. Transparent logo overlay on backdrop; clear to restore TMDB/Fanart.tv auto-selection.",
+        "visualPreview": "Cover preview"
       }
     },
     "errors": {

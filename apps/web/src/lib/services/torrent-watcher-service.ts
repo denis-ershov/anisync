@@ -507,22 +507,36 @@ async function notifyChannels(input: {
   const appBaseUrl = env.APP_BASE_URL || env.NEXT_PUBLIC_BASE_URL || null;
   const itemMediaType: 'movie' | 'tv' = input.item.type === 'movie' ? 'movie' : 'tv';
   const itemYear = input.item.year ? Number.parseInt(String(input.item.year), 10) : null;
+  const customBackdrop = input.item.backdropUrl?.trim() || null;
+  const customLogo = input.item.logoUrl?.trim() || null;
   const backdropUrl = showMedia
     ? await (async () => {
-        const visuals =
-          input.item.tmdbId && input.item.tmdbId > 0
-            ? await resolveMediaVisualsByTmdbId(itemMediaType, input.item.tmdbId)
-            : await resolveMediaVisualsByTitle(
-                input.item.originalTitle || input.item.title || input.item.imdbId,
-                {
-                  altTitles: input.item.title ? [input.item.title] : [],
-                  mediaType: itemMediaType,
-                  year: Number.isFinite(itemYear) ? itemYear : null,
-                },
-              );
+        const autoVisuals =
+          customBackdrop && customLogo
+            ? null
+            : input.item.tmdbId && input.item.tmdbId > 0
+              ? await resolveMediaVisualsByTmdbId(itemMediaType, input.item.tmdbId)
+              : await resolveMediaVisualsByTitle(
+                  input.item.originalTitle || input.item.title || input.item.imdbId,
+                  {
+                    altTitles: input.item.title ? [input.item.title] : [],
+                    mediaType: itemMediaType,
+                    year: Number.isFinite(itemYear) ? itemYear : null,
+                  },
+                );
+        const visuals = {
+          backdropUrl: customBackdrop ?? autoVisuals?.backdropUrl ?? null,
+          isCleanBackdrop: customBackdrop ? true : (autoVisuals?.isCleanBackdrop ?? true),
+          logoUrl: customLogo ?? autoVisuals?.logoUrl ?? null,
+          logoLang: customLogo ? 'custom' : (autoVisuals?.logoLang ?? null),
+          tmdbId: autoVisuals?.tmdbId ?? input.item.tmdbId,
+          mediaType: autoVisuals?.mediaType ?? itemMediaType,
+        };
         return buildTelegramBackdropBannerUrl(appBaseUrl, visuals, {
           mediaType: itemMediaType,
           tmdbId: input.item.tmdbId,
+          watchlistId: customBackdrop || customLogo ? input.item.id : null,
+          cacheBust: input.item.updatedAt ? input.item.updatedAt.getTime() : null,
           title: input.item.originalTitle || input.item.title || input.item.imdbId,
           altTitle: input.item.title,
           year: Number.isFinite(itemYear) ? itemYear : null,

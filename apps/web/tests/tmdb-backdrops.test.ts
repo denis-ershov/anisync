@@ -203,4 +203,40 @@ test('buildTelegramBackdropBannerUrl builds banner URL only for clean backdrop +
   assert.equal(isAllowedBannerImageUrl('https://assets.fanart.tv/fanart/a.png'), true);
   assert.equal(isAllowedBannerImageUrl('http://169.254.169.254/latest/meta-data/'), false);
   assert.equal(isAllowedBannerImageUrl('https://evil.example.com/a.png'), false);
+
+  // Кастомные публичные URL для переопределений пользователя
+  assert.equal(
+    isAllowedBannerImageUrl('https://cdn.example.com/custom-logo.png', {
+      allowCustomPublicUrl: true,
+    }),
+    true,
+  );
+  assert.equal(
+    isAllowedBannerImageUrl('http://127.0.0.1/secret.png', { allowCustomPublicUrl: true }),
+    false,
+  );
+  assert.equal(
+    isAllowedBannerImageUrl('http://192.168.1.10/secret.png', { allowCustomPublicUrl: true }),
+    false,
+  );
+  assert.equal(
+    isAllowedBannerImageUrl('http://redis:6379/', { allowCustomPublicUrl: true }),
+    false,
+  );
+
+  // Ссылка на баннер с watchlistId + cacheBust для ручных переопределений
+  const watchlistBanner = buildTelegramBackdropBannerUrl(
+    'https://anisync.ru',
+    {
+      backdropUrl: 'https://cdn.example.com/bg.jpg',
+      isCleanBackdrop: true,
+      logoUrl: 'https://cdn.example.com/logo.png',
+      logoLang: 'custom',
+    },
+    { mediaType: 'movie', watchlistId: 42, cacheBust: 1798550000000 },
+  );
+  assert.equal(
+    watchlistBanner,
+    'https://anisync.ru/api/media/backdrop-banner?watchlistId=42&v=1798550000000',
+  );
 });

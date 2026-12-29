@@ -538,6 +538,8 @@ export const torrentWatchlist = pgTable(
     airedEpisodes: integer('aired_episodes'),
     seasonEpisodeCount: integer('season_episode_count'),
     telegramChatId: text('telegram_chat_id'),
+    backdropUrl: text('backdrop_url'),
+    logoUrl: text('logo_url'),
     digitalReleaseDate: text('digital_release_date'),
     nextEpisodeSeason: integer('next_episode_season'),
     nextEpisodeNumber: integer('next_episode_number'),

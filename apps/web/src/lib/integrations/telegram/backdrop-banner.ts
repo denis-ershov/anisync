@@ -20,11 +20,53 @@ const ALLOWED_IMAGE_HOSTS = new Set([
   'artworks.thetvdb.com',
 ]);
 
-export function isAllowedBannerImageUrl(rawUrl: string): boolean {
+function isPrivateOrLocalHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    h === 'localhost' ||
+    h === '0.0.0.0' ||
+    h === '::1' ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal') ||
+    h.endsWith('.localhost')
+  ) {
+    return true;
+  }
+  // IPv4 private / loopback / link-local / CGNAT
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (ipv4) {
+    const a = Number(ipv4[1]);
+    const b = Number(ipv4[2]);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  // IPv6 private / link-local (fc00::/7, fe80::/10)
+  if (h.includes(':') && /^(?:fc|fd|fe[89ab])/i.test(h)) {
+    return true;
+  }
+  // Single-label internal Docker hostnames (no dot)
+  if (!h.includes('.')) {
+    return true;
+  }
+  return false;
+}
+
+export function isAllowedBannerImageUrl(
+  rawUrl: string,
+  options?: { allowCustomPublicUrl?: boolean },
+): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-    return ALLOWED_IMAGE_HOSTS.has(parsed.hostname.toLowerCase());
+    const host = parsed.hostname.toLowerCase();
+    if (ALLOWED_IMAGE_HOSTS.has(host)) return true;
+    if (options?.allowCustomPublicUrl) {
+      return !isPrivateOrLocalHostname(host);
+    }
+    return false;
   } catch {
     return false;
   }
@@ -42,6 +84,8 @@ export function buildTelegramBackdropBannerUrl(
   query: {
     mediaType: 'movie' | 'tv';
     tmdbId?: number | null;
+    watchlistId?: number | null;
+    cacheBust?: number | string | null;
     title?: string | null;
     altTitle?: string | null;
     year?: number | null;
@@ -69,6 +113,14 @@ export function buildTelegramBackdropBannerUrl(
   }
 
   const params = new URLSearchParams();
+  if (query.watchlistId && Number.isFinite(query.watchlistId) && query.watchlistId > 0) {
+    params.set('watchlistId', String(Math.trunc(query.watchlistId)));
+    if (query.cacheBust != null && String(query.cacheBust).trim()) {
+      params.set('v', String(query.cacheBust));
+    }
+    return `${base}/api/media/backdrop-banner?${params.toString()}`;
+  }
+
   const effectiveType = visuals.mediaType ?? query.mediaType;
   params.set('type', effectiveType);
 
@@ -94,8 +146,11 @@ export function buildTelegramBackdropBannerUrl(
   return `${base}/api/media/backdrop-banner?${params.toString()}`;
 }
 
-async function fetchAllowedBuffer(url: string): Promise<Buffer | null> {
-  if (!isAllowedBannerImageUrl(url)) {
+async function fetchAllowedBuffer(
+  url: string,
+  options?: { allowCustomPublicUrl?: boolean },
+): Promise<Buffer | null> {
+  if (!isAllowedBannerImageUrl(url, options)) {
     log.warn({ url }, 'Blocked disallowed image host for backdrop banner');
     return null;
   }
@@ -133,11 +188,12 @@ const BOTTOM_GRADIENT_SVG = Buffer.from(
 export async function renderBackdropWithLogo(
   backdropUrl: string,
   logoUrl: string,
+  options?: { allowCustomPublicUrl?: boolean },
 ): Promise<Buffer | null> {
   try {
     const [backdropBuf, logoBuf] = await Promise.all([
-      fetchAllowedBuffer(backdropUrl),
-      fetchAllowedBuffer(logoUrl),
+      fetchAllowedBuffer(backdropUrl, options),
+      fetchAllowedBuffer(logoUrl, options),
     ]);
     if (!backdropBuf || !logoBuf) return null;
 

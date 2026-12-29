@@ -60,6 +60,20 @@ async function patchHandler(request: NextRequest, context: SloRouteContext) {
     const body = (await request.json()) as Record<string, unknown>;
     const text = (value: unknown, max = 100) =>
       value === null || value === '' ? null : String(value).trim().slice(0, max);
+    const optionalHttpUrl = (value: unknown, max = 1000) => {
+      if (value === null || value === '') return null;
+      const trimmed = String(value).trim().slice(0, max);
+      if (!trimmed) return null;
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+          throw new Error('Value must be a valid http(s) URL');
+        }
+        return parsed.toString();
+      } catch {
+        throw new Error('Value must be a valid http(s) URL');
+      }
+    };
     const requiredText = (value: unknown, max = 200) => {
       const trimmed = String(value ?? '').trim().slice(0, max);
       if (!trimmed) {
@@ -75,6 +89,12 @@ async function patchHandler(request: NextRequest, context: SloRouteContext) {
       ...(Object.hasOwn(body, 'year') ? { year: text(body.year, 4) } : {}),
       ...(Object.hasOwn(body, 'genre') ? { genre: text(body.genre, 100) } : {}),
       ...(Object.hasOwn(body, 'posterUrl') ? { posterUrl: text(body.posterUrl, 500) } : {}),
+      ...(Object.hasOwn(body, 'backdropUrl')
+        ? { backdropUrl: optionalHttpUrl(body.backdropUrl, 1000) }
+        : {}),
+      ...(Object.hasOwn(body, 'logoUrl')
+        ? { logoUrl: optionalHttpUrl(body.logoUrl, 1000) }
+        : {}),
       ...(Object.hasOwn(body, 'targetSeason')
         ? { targetSeason: nullableInteger(body.targetSeason, 1, 99) }
         : {}),

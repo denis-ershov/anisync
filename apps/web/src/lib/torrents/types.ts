@@ -15,6 +15,8 @@ export type TorrentWatchlistMetadata = {
   year: string | null;
   genre: string | null;
   posterUrl: string | null;
+  backdropUrl: string | null;
+  logoUrl: string | null;
 };
 
 export type TorrentWatchlistUpdateInput = Partial<
@@ -30,6 +32,8 @@ export type TorrentWatchlistItem = TorrentWatchlistPreferences & {
   type: 'movie' | 'tv' | string;
   enabled: boolean;
   posterUrl: string | null;
+  backdropUrl: string | null;
+  logoUrl: string | null;
   year: string | null;
   genre: string | null;
   plot: string | null;

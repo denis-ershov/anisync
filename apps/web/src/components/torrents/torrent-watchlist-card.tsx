@@ -237,6 +237,8 @@ export function TorrentWatchlistCard({
       <MediaCard
         title={item.title}
         posterUrl={item.posterUrl}
+        backdropUrl={item.backdropUrl}
+        logoUrl={item.logoUrl}
         backdropQuery={{
           title: item.originalTitle || item.title,
           altTitle: item.title,
