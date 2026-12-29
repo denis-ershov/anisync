@@ -23,7 +23,7 @@ import {
   EpisodeProgressMeter,
   MediaDetailDialog,
   SourceChip,
-  useCleanBackdrop,
+  useMediaVisuals,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -199,7 +199,7 @@ export function AnimeDetailModal({
     }
   }, [anime, open, applyEntry]);
 
-  const cleanBackdrop = useCleanBackdrop({
+  const visuals = useMediaVisuals({
     enabled: open,
     malId: anime.malId ?? null,
     mediaType: anime.format?.toLowerCase() === 'movie' ? 'movie' : 'tv',
@@ -208,6 +208,7 @@ export function AnimeDetailModal({
     year: anime.releaseYear || null,
     isAnime: true,
   });
+  const cleanBackdrop = visuals.backdropUrl;
 
   const primaryTitle = anime.titleRussian || anime.titleRomaji;
   const secondaryTitle =
@@ -399,6 +400,7 @@ export function AnimeDetailModal({
         originalTitle={secondaryTitle}
         posterUrl={anime.coverImage}
         backdropUrl={cleanBackdrop}
+        logoUrl={visuals.logoUrl}
         kind="anime"
         rating={anime.rating}
         badges={[

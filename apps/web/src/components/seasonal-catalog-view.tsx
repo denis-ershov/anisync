@@ -25,7 +25,7 @@ import {
   SourceChip,
   StateBlock,
   SubNav,
-  useCleanBackdrop,
+  useMediaVisuals,
   ViewModeSwitch,
   type CatalogViewMode,
 } from '@/components/shared';
@@ -200,7 +200,7 @@ export function SeasonalCatalogView() {
     },
   );
 
-  const detailBackdrop = useCleanBackdrop({
+  const detailVisuals = useMediaVisuals({
     enabled: Boolean(detailItem),
     malId: detailItem?.malId ?? null,
     existingBackdropUrl: detailItem?.malId ? null : (detailItem?.bannerImage ?? null),
@@ -210,6 +210,7 @@ export function SeasonalCatalogView() {
     year: selected.year,
     isAnime: true,
   });
+  const detailBackdrop = detailVisuals.backdropUrl;
 
   const requestId = useRef(0);
   const loadSeason = useCallback(
@@ -820,6 +821,7 @@ export function SeasonalCatalogView() {
           originalTitle={detailItem.titleSecondary}
           posterUrl={detailItem.coverImage}
           backdropUrl={detailBackdrop}
+          logoUrl={detailVisuals.logoUrl}
           kind={detailItem.kind?.toLowerCase() === 'movie' ? 'movie' : 'anime'}
           rating={detailItem.score}
           badges={[

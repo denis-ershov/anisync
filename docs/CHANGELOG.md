@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-29 · feat/media-backdrops-with-logos-fanart-and-telegram-banner · Прозрачные логотипы поверх backdrops (TMDB + Fanart.tv) в Web UI и обложках Telegram
+
+- **Изменённые и добавленные файлы:** `apps/web/src/lib/integrations/fanart/client.ts`, `apps/web/src/lib/integrations/tmdb/backdrops.ts`, `apps/web/src/lib/integrations/telegram/backdrop-banner.ts`, `apps/web/src/app/api/media/backdrop/route.ts`, `apps/web/src/app/api/media/backdrop-banner/route.ts`, `apps/web/src/components/shared/use-clean-backdrop.ts`, `apps/web/src/components/shared/index.ts`, `apps/web/src/components/shared/media-card.tsx`, `apps/web/src/components/shared/media-detail-dialog.tsx`, `apps/web/src/components/week/my-week-view.tsx`, `apps/web/src/components/releases/release-detail-modal.tsx`, `apps/web/src/components/torrents/torrent-watchlist-detail-modal.tsx`, `apps/web/src/components/anime-detail-modal.tsx`, `apps/web/src/components/seasonal-catalog-view.tsx`, `apps/web/src/lib/services/torrent-watcher-service.ts`, `apps/web/src/lib/integrations/telegram/live-sample.ts`, `apps/web/src/lib/integrations/telegram/prepare.ts`, `apps/web/src/lib/config.ts`, `.env.example`, `docker-compose.yml`, `apps/web/tests/tmdb-backdrops.test.ts`, `docs/modules/TORRENTS_ARCHITECTURE.md`, `docs/CHANGELOG.md`.
+- **Интеграция Fanart.tv v3 + TMDB `/images` (`fanart/client.ts`, `tmdb/backdrops.ts`):**
+  - Добавлен клиент `Fanart.tv v3` (`FANART_TV_API_KEY`, 7-дневный кеш, резолв `tvdb_id` из TMDB `external_ids` для сериалов с 30-дневным кешем).
+  - Реализован единый каскад `resolveMediaVisualsByTmdbId` / `resolveMediaVisualsByTitle` / `resolveAnimeMediaVisuals`:
+    - **Фон:** приоритет textless (`iso_639_1 === null`); если чистого нет — fallback с флагом `isCleanBackdrop: false` (поверх него логотип не накладывается).
+    - **Логотип (фильмы и сериалы):** `TMDB (ru)` → `Fanart.tv (ru)` → `TMDB (en)` → `Fanart.tv (en)` → текстовый заголовок.
+    - **Логотип (аниме):** `TMDB (ja/orig)` → `TMDB (en)` → `Fanart.tv (ja/en)` → текстовый заголовок.
+- **Web UI (`MediaCard`, `MediaDetailDialog`, `HeroFeatureCard`, все 4 модалки):** в режиме «Кадры», в hero-блоке «Моей недели» и в шапках модалок поверх чистого backdrop отображается прозрачный логотип (с fallback на текстовый заголовок при отсутствии или ошибке загрузки и hover-подсказкой с русским названием).
+- **Telegram обложка (`backdrop-banner.ts`, `/api/media/backdrop-banner`):** при наличии чистого backdrop + логотипа формируется кешируемая (`max-age=604800`) 1280×720 JPEG-обложка через `sharp` (градиент + логотип с тенью снизу слева, с allowlist хостов против SSRF), при этом текст, прогресс, таблица, озвучки и кнопки Telegram Rich Message остаются 100% нативными.
+- **Конфигурация и тесты:** `FANART_TV_API_KEY` добавлен в `config.ts`, `.env.example`, `docker-compose.yml` (`web` и `worker`) и Coolify; добавлены юнит-тесты в `tmdb-backdrops.test.ts`. Миграций БД и breaking changes нет.
+
 ## 2026-12-29 · fix/torrents-cyrillic-voice-and-tws-scan-pacing · Исправление кириллических меток озвучки и бережный батч-скан для OpenStream TWS
 
 - **Изменённые файлы:** `apps/web/src/lib/torrents/watcher/filters.ts`, `apps/web/src/lib/services/torrent-watcher-service.ts`, `apps/web/tests/torrent-watcher.test.ts`, `docs/modules/TORRENTS_ARCHITECTURE.md`, `docs/CHANGELOG.md`.

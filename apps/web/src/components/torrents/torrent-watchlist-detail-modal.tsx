@@ -18,7 +18,7 @@ import {
   EpisodeProgressMeter,
   MediaDetailDialog,
   SourceChip,
-  useCleanBackdrop,
+  useMediaVisuals,
 } from '@/components/shared';
 import { TorrentPreferencesDialog } from '@/components/torrents/torrent-preferences-dialog';
 import { Button } from '@/components/ui/button';
@@ -101,13 +101,14 @@ export function TorrentWatchlistDetailModal({
     if (next) setReleasesPage(1);
   };
 
-  const cleanBackdrop = useCleanBackdrop({
+  const visuals = useMediaVisuals({
     enabled: open,
     mediaType: item.type === 'movie' ? 'movie' : 'tv',
     title: item.originalTitle || item.title,
     altTitle: item.title,
     year: item.year ? Number.parseInt(String(item.year), 10) : null,
   });
+  const cleanBackdrop = visuals.backdropUrl;
 
   const toggleMutation = useToggleTorrentWatchlistItem();
   const deleteMutation = useDeleteTorrentWatchlistItem();
@@ -183,6 +184,7 @@ export function TorrentWatchlistDetailModal({
         }
         posterUrl={item.posterUrl}
         backdropUrl={cleanBackdrop}
+        logoUrl={visuals.logoUrl}
         kind={item.type === 'movie' ? 'movie' : 'show'}
         rating={item.rating != null && item.rating > 0 ? item.rating.toFixed(1) : null}
         badges={[

@@ -11,7 +11,11 @@ import {
   normalizeTelegramStyle,
   type TelegramTorrentEventType,
 } from '@/lib/integrations/telegram/layout';
-import { resolveCleanBackdropByTitle } from '@/lib/integrations/tmdb/backdrops';
+import { buildTelegramBackdropBannerUrl } from '@/lib/integrations/telegram/backdrop-banner';
+import {
+  resolveMediaVisualsByTitle,
+  resolveMediaVisualsByTmdbId,
+} from '@/lib/integrations/tmdb/backdrops';
 import { isIndexerDownload } from '@/lib/integrations/telegram/download-token';
 import { classifyRelease, episodeInfo } from '@/lib/integrations/telegram/episode';
 import { env } from '@/lib/config';
@@ -500,12 +504,30 @@ async function notifyChannels(input: {
   const showMedia = sendTelegram && prefs?.telegramShowMedia !== false && input.changeType !== 'error';
   const showDescription = prefs?.telegramShowDescription !== false;
 
+  const appBaseUrl = env.APP_BASE_URL || env.NEXT_PUBLIC_BASE_URL || null;
+  const itemMediaType: 'movie' | 'tv' = input.item.type === 'movie' ? 'movie' : 'tv';
+  const itemYear = input.item.year ? Number.parseInt(String(input.item.year), 10) : null;
   const backdropUrl = showMedia
-    ? await resolveCleanBackdropByTitle(input.item.originalTitle || input.item.title || input.item.imdbId, {
-        altTitles: input.item.title ? [input.item.title] : [],
-        mediaType: input.item.type === 'movie' ? 'movie' : 'tv',
-        year: input.item.year ? Number.parseInt(String(input.item.year), 10) : null,
-      }).catch(() => null)
+    ? await (async () => {
+        const visuals =
+          input.item.tmdbId && input.item.tmdbId > 0
+            ? await resolveMediaVisualsByTmdbId(itemMediaType, input.item.tmdbId)
+            : await resolveMediaVisualsByTitle(
+                input.item.originalTitle || input.item.title || input.item.imdbId,
+                {
+                  altTitles: input.item.title ? [input.item.title] : [],
+                  mediaType: itemMediaType,
+                  year: Number.isFinite(itemYear) ? itemYear : null,
+                },
+              );
+        return buildTelegramBackdropBannerUrl(appBaseUrl, visuals, {
+          mediaType: itemMediaType,
+          tmdbId: input.item.tmdbId,
+          title: input.item.originalTitle || input.item.title || input.item.imdbId,
+          altTitle: input.item.title,
+          year: Number.isFinite(itemYear) ? itemYear : null,
+        });
+      })().catch(() => null)
     : null;
 
   const epInfo = episodeInfo(input.releaseTitle);
@@ -578,7 +600,7 @@ async function notifyChannels(input: {
     progressScale: telegramProgressScale,
     showMedia,
     showDescription,
-    appBaseUrl: env.APP_BASE_URL || env.NEXT_PUBLIC_BASE_URL || null,
+    appBaseUrl,
     links,
   };
 

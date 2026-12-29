@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Star } from 'lucide-react';
 
 import { MediaArtwork } from '@/components/shared/media-artwork';
@@ -19,6 +19,7 @@ type MediaDetailDialogProps = {
   originalTitle?: string | null;
   posterUrl?: string | null;
   backdropUrl?: string | null;
+  logoUrl?: string | null;
   kind?: 'anime' | 'movie' | 'show';
   rating?: number | string | null;
   badges?: string[];
@@ -41,6 +42,7 @@ export function MediaDetailDialog({
   originalTitle,
   posterUrl,
   backdropUrl,
+  logoUrl,
   kind = 'anime',
   rating,
   badges = [],
@@ -51,6 +53,13 @@ export function MediaDetailDialog({
   footer,
   className,
 }: MediaDetailDialogProps) {
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [logoUrl]);
+
+  const showLogo = Boolean(logoUrl && !logoFailed);
   const cleanTags = tags
     .map((item) => (item == null ? '' : String(item).trim()))
     .filter(Boolean);
@@ -105,15 +114,38 @@ export function MediaDetailDialog({
                 ))}
               </div>
 
-              <DialogTitle className="mt-3 text-2xl font-extrabold leading-[1.13] tracking-[-0.03em] text-white sm:text-3xl">
-                {title}
-              </DialogTitle>
-              {originalTitle && originalTitle !== title ? (
-                <DialogDescription className="mt-1 text-sm font-medium text-white/80">
-                  {originalTitle}
-                </DialogDescription>
+              {showLogo && logoUrl ? (
+                <>
+                  <DialogTitle className="sr-only">{title}</DialogTitle>
+                  <div className="mt-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={logoUrl}
+                      alt={title}
+                      onError={() => setLogoFailed(true)}
+                      className="max-h-[54px] max-w-[min(340px,85%)] w-auto object-contain object-left drop-shadow-[0_4px_14px_rgba(0,0,0,0.88)] sm:max-h-[68px]"
+                    />
+                  </div>
+                  <DialogDescription className="mt-2 text-sm font-semibold text-white/90">
+                    {title}
+                    {originalTitle && originalTitle !== title ? (
+                      <span className="font-normal text-white/70"> · {originalTitle}</span>
+                    ) : null}
+                  </DialogDescription>
+                </>
               ) : (
-                <DialogDescription className="sr-only">{title}</DialogDescription>
+                <>
+                  <DialogTitle className="mt-3 text-2xl font-extrabold leading-[1.13] tracking-[-0.03em] text-white sm:text-3xl">
+                    {title}
+                  </DialogTitle>
+                  {originalTitle && originalTitle !== title ? (
+                    <DialogDescription className="mt-1 text-sm font-medium text-white/80">
+                      {originalTitle}
+                    </DialogDescription>
+                  ) : (
+                    <DialogDescription className="sr-only">{title}</DialogDescription>
+                  )}
+                </>
               )}
 
               {cleanTags.length > 0 ? (

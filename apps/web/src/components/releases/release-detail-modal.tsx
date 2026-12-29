@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 
 import { ReleaseProgress } from './release-progress';
 import { useReleasesModule } from '@/components/releases/releases-module-context';
-import { MediaDetailDialog, SourceChip, useCleanBackdrop } from '@/components/shared';
+import { MediaDetailDialog, SourceChip, useMediaVisuals } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 import { isClientFeatureEnabled } from '@/lib/feature-flags';
@@ -110,11 +110,12 @@ export function ReleaseDetailModal() {
   }, [display, locale]);
 
   const posterUrl = display?.posterPath ? `${TMDB_IMAGE_BASE}${display.posterPath}` : null;
-  const cleanBackdrop = useCleanBackdrop({
+  const visuals = useMediaVisuals({
     enabled: open && Boolean(tmdbId),
     tmdbId,
     mediaType: contentType === 'movie' ? 'movie' : 'tv',
   });
+  const cleanBackdrop = visuals.backdropUrl;
   const durationLabel = formatDuration(detail?.duration, t);
 
   // Digital / schedule dates живут в catalog/watchlist item; detail API для movie теперь тоже канонический digital.
@@ -234,6 +235,7 @@ export function ReleaseDetailModal() {
       originalTitle={display.originalTitle}
       posterUrl={posterUrl}
       backdropUrl={cleanBackdrop}
+      logoUrl={visuals.logoUrl}
       kind={display.type === 'movie' ? 'movie' : 'show'}
       rating={display.rating}
       badges={[

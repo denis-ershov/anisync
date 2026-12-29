@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { MediaArtwork } from '@/components/shared/media-artwork';
 import {
-  useCleanBackdrop,
+  useMediaVisuals,
   type UseCleanBackdropInput,
 } from '@/components/shared/use-clean-backdrop';
 import { cn } from '@/lib/utils';
@@ -15,6 +15,7 @@ type MediaCardProps = {
   title: string;
   posterUrl?: string | null;
   backdropUrl?: string | null;
+  logoUrl?: string | null;
   /**
    * Опциональные параметры для автоматической ленивой подгрузки чистого TMDB backdrop
    * в режиме «Кадры» (`frames`), когда `backdropUrl` ещё не задан.
@@ -44,6 +45,7 @@ export function MediaCard({
   title,
   posterUrl,
   backdropUrl,
+  logoUrl,
   backdropQuery,
   kind = 'anime',
   mode = 'frames',
@@ -59,11 +61,12 @@ export function MediaCard({
   const isFrames = mode === 'frames';
   const cardRef = useRef<HTMLElement | null>(null);
   const [inView, setInView] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
 
-  const shouldLazyResolveBackdrop = Boolean(isFrames && !backdropUrl && backdropQuery);
+  const shouldLazyResolveVisuals = Boolean(isFrames && backdropQuery && (!backdropUrl || !logoUrl));
 
   useEffect(() => {
-    if (!shouldLazyResolveBackdrop || inView) return;
+    if (!shouldLazyResolveVisuals || inView) return;
     const node = cardRef.current;
     if (!node || typeof IntersectionObserver === 'undefined') {
       setInView(true);
@@ -80,20 +83,29 @@ export function MediaCard({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [shouldLazyResolveBackdrop, inView]);
+  }, [shouldLazyResolveVisuals, inView]);
 
-  const resolvedBackdrop = useCleanBackdrop({
-    enabled: shouldLazyResolveBackdrop && inView,
+  const visuals = useMediaVisuals({
+    enabled: shouldLazyResolveVisuals && inView,
     existingBackdropUrl: backdropUrl,
     tmdbId: backdropQuery?.tmdbId,
+    malId: backdropQuery?.malId,
     mediaType: backdropQuery?.mediaType ?? (kind === 'movie' ? 'movie' : 'tv'),
     title: backdropQuery?.title,
     altTitle: backdropQuery?.altTitle,
     year: backdropQuery?.year,
     isAnime: backdropQuery?.isAnime ?? kind === 'anime',
+    fetchLogo: isFrames && !logoUrl && kind !== 'game',
   });
 
-  const effectiveBackdrop = backdropUrl || resolvedBackdrop;
+  const effectiveBackdrop = backdropUrl || visuals.backdropUrl;
+  const effectiveLogo = logoUrl || (visuals.isCleanBackdrop ? visuals.logoUrl : null);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [effectiveLogo]);
+
+  const showLogo = Boolean(isFrames && effectiveLogo && !logoFailed);
   const safeTitle = typeof title === 'string' ? title : '';
   const isLongTitle = safeTitle.length > 34;
 
@@ -141,16 +153,30 @@ export function MediaCard({
           ) : null}
 
           <span className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] bg-gradient-to-t from-[#0b0a15]/85 via-[#0b0a15]/45 to-transparent px-3.5 pb-3 pt-11">
-            <strong
-              title={safeTitle}
-              className="line-clamp-2 text-[15px] font-extrabold leading-[1.2] tracking-[-0.025em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)] sm:text-[17px]"
-            >
-              {safeTitle}
-            </strong>
+            {showLogo && effectiveLogo ? (
+              <span className="flex items-end">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={effectiveLogo}
+                  alt={safeTitle}
+                  loading="lazy"
+                  decoding="async"
+                  onError={() => setLogoFailed(true)}
+                  className="max-h-[46px] max-w-[78%] w-auto object-contain object-left drop-shadow-[0_3px_10px_rgba(0,0,0,0.92)] sm:max-h-[54px]"
+                />
+              </span>
+            ) : (
+              <strong
+                title={safeTitle}
+                className="line-clamp-2 text-[15px] font-extrabold leading-[1.2] tracking-[-0.025em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)] sm:text-[17px]"
+              >
+                {safeTitle}
+              </strong>
+            )}
           </span>
 
-          {/* Всплывающая подсказка с полным названием для длинных тайтлов */}
-          {isLongTitle ? (
+          {/* Всплывающая подсказка с полным названием для длинных тайтлов и карточек с логотипом */}
+          {isLongTitle || showLogo ? (
             <span
               role="tooltip"
               className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-[3] translate-y-1 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/95 px-3 py-2 text-xs font-bold leading-snug text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover/art:translate-y-0 group-hover/art:opacity-100 group-focus-visible/art:translate-y-0 group-focus-visible/art:opacity-100"

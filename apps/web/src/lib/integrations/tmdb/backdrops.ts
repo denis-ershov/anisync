@@ -1,5 +1,6 @@
 import { cacheRead, cacheWrite } from '@/lib/cache/store';
 import { env } from '@/lib/config';
+import { fetchFanartLogo } from '@/lib/integrations/fanart/client';
 import {
   fetchTaizenAnimeArtwork,
   pickBestTaizenArtworkBackdrop,
@@ -10,8 +11,11 @@ const log = createLogger('integrations:tmdb:backdrops');
 
 const TMDB_API_BASE = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w1280';
+const TMDB_LOGO_PNG_BASE = 'https://image.tmdb.org/t/p/w500';
+const TMDB_LOGO_ORIG_BASE = 'https://image.tmdb.org/t/p/original';
 const BACKDROP_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const BACKDROP_MISS_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const TVDB_ID_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 export type TmdbBackdropImage = {
   file_path: string;
@@ -21,6 +25,15 @@ export type TmdbBackdropImage = {
   aspect_ratio?: number;
   vote_average?: number;
   vote_count?: number;
+};
+
+export type MediaVisualAssets = {
+  backdropUrl: string | null;
+  isCleanBackdrop: boolean;
+  logoUrl: string | null;
+  logoLang: string | null;
+  tmdbId?: number | null;
+  mediaType?: 'movie' | 'tv';
 };
 
 type TmdbSearchCandidate = {
@@ -113,6 +126,121 @@ export function pickBestCleanBackdrop(
 
   const best = sorted[0];
   return best?.file_path ? `${TMDB_IMAGE_BASE}${best.file_path}` : null;
+}
+
+/**
+ * Выбирает лучший backdrop и отмечает, чистый ли он (`iso_639_1 === null`)
+ * или содержит вшитый текст (`isCleanBackdrop: false`).
+ * Если чистого фона нет, ищет среди предпочтительных языков (`ru` → `en` → любой для кино, `ja` → `en` → любой для аниме).
+ */
+export function pickBestBackdropWithMeta(
+  backdrops: TmdbBackdropImage[] | null | undefined,
+  options?: { isAnime?: boolean },
+): { url: string | null; isClean: boolean } {
+  if (!backdrops || backdrops.length === 0) {
+    return { url: null, isClean: true };
+  }
+
+  const valid = backdrops.filter((img) => Boolean(img?.file_path));
+  if (valid.length === 0) {
+    return { url: null, isClean: true };
+  }
+
+  const sortPool = (pool: TmdbBackdropImage[]) =>
+    [...pool].sort((a, b) => {
+      const aHd = (a.width ?? 0) >= 1280 ? 1 : 0;
+      const bHd = (b.width ?? 0) >= 1280 ? 1 : 0;
+      if (aHd !== bHd) return bHd - aHd;
+
+      const aVotes = a.vote_count ?? 0;
+      const bVotes = b.vote_count ?? 0;
+      const aScore = (a.vote_average ?? 0) * Math.min(aVotes, 20);
+      const bScore = (b.vote_average ?? 0) * Math.min(bVotes, 20);
+      if (aScore !== bScore) return bScore - aScore;
+
+      return (b.width ?? 0) - (a.width ?? 0);
+    });
+
+  const textless = valid.filter((img) => img.iso_639_1 === null || img.iso_639_1 === '');
+  if (textless.length > 0) {
+    const best = sortPool(textless)[0];
+    return { url: best?.file_path ? `${TMDB_IMAGE_BASE}${best.file_path}` : null, isClean: true };
+  }
+
+  const preferredOrder = options?.isAnime ? ['ja', 'en'] : ['ru', 'en'];
+  for (const lang of preferredOrder) {
+    const byLang = valid.filter((img) => (img.iso_639_1 || '').toLowerCase() === lang);
+    if (byLang.length > 0) {
+      const best = sortPool(byLang)[0];
+      return { url: best?.file_path ? `${TMDB_IMAGE_BASE}${best.file_path}` : null, isClean: false };
+    }
+  }
+
+  const fallback = sortPool(valid)[0];
+  return { url: fallback?.file_path ? `${TMDB_IMAGE_BASE}${fallback.file_path}` : null, isClean: false };
+}
+
+/**
+ * Выбирает лучший прозрачный логотип из TMDB `logos` по приоритету языков.
+ * PNG отдаём через `w500` (быстро и чётко), векторные SVG — через `original`.
+ */
+export function pickBestTmdbLogo(
+  logos: TmdbBackdropImage[] | null | undefined,
+  preferredLangs: string[],
+): { url: string; lang: string } | null {
+  if (!logos || logos.length === 0) return null;
+
+  const valid = logos.filter((img) => Boolean(img?.file_path));
+  if (valid.length === 0) return null;
+
+  const sortLogos = (pool: TmdbBackdropImage[]) =>
+    [...pool].sort((a, b) => {
+      // Предпочитаем горизонтальные логотипы (aspect_ratio >= 1.2) и разумную ширину
+      const aWide = (a.aspect_ratio ?? ((a.width || 1) / Math.max(a.height || 1, 1))) >= 1.2 ? 1 : 0;
+      const bWide = (b.aspect_ratio ?? ((b.width || 1) / Math.max(b.height || 1, 1))) >= 1.2 ? 1 : 0;
+      if (aWide !== bWide) return bWide - aWide;
+
+      const aVotes = a.vote_count ?? 0;
+      const bVotes = b.vote_count ?? 0;
+      const aScore = (a.vote_average ?? 0) * Math.min(aVotes, 20);
+      const bScore = (b.vote_average ?? 0) * Math.min(bVotes, 20);
+      if (aScore !== bScore) return bScore - aScore;
+
+      return (b.width ?? 0) - (a.width ?? 0);
+    });
+
+  for (const rawLang of preferredLangs) {
+    const lang = rawLang.trim().toLowerCase();
+    if (!lang) continue;
+    const matches = valid.filter((img) => (img.iso_639_1 || '').toLowerCase() === lang);
+    if (matches.length > 0) {
+      const best = sortLogos(matches)[0];
+      if (best?.file_path) {
+        const isSvg = best.file_path.toLowerCase().endsWith('.svg');
+        return {
+          url: `${isSvg ? TMDB_LOGO_ORIG_BASE : TMDB_LOGO_PNG_BASE}${best.file_path}`,
+          lang,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+async function resolveTvdbIdFromTmdb(tmdbId: number): Promise<number | null> {
+  const cacheKey = `tmdb:tvdb_id:${tmdbId}:v1`;
+  const cached = await cacheRead<{ tvdbId: number | null }>(cacheKey);
+  if (cached) return cached.tvdbId;
+
+  const data = await fetchTmdbJson<{ tvdb_id?: number | null }>(`/tv/${tmdbId}/external_ids`);
+  const tvdbId =
+    data?.tvdb_id && Number.isFinite(data.tvdb_id) && data.tvdb_id > 0
+      ? Math.trunc(data.tvdb_id)
+      : null;
+
+  await cacheWrite(cacheKey, { tvdbId }, tvdbId ? TVDB_ID_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS);
+  return tvdbId;
 }
 
 /**
@@ -234,29 +362,123 @@ async function fetchTmdbJson<T>(path: string, params: Record<string, string> = {
   }
 }
 
+/**
+ * Каскадное разрешение backdrop + прозрачного логотипа по точному `tmdbId`:
+ * - Фон: приоритет чистого textless (`iso_639_1 === null`); если нет — fallback с `isCleanBackdrop: false`.
+ * - Логотип (только если `isCleanBackdrop === true`):
+ *   - Фильмы/сериалы: `TMDB (ru)` → `Fanart.tv (ru)` → `TMDB (en)` → `Fanart.tv (en)` → `null`.
+ *   - Аниме: `TMDB (ja/orig)` → `TMDB (en)` → `Fanart.tv (ja/en)` → `null`.
+ */
+export async function resolveMediaVisualsByTmdbId(
+  mediaType: 'movie' | 'tv',
+  tmdbId: number,
+  options?: { isAnime?: boolean; originalLanguage?: string | null },
+): Promise<MediaVisualAssets> {
+  if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
+    return { backdropUrl: null, isCleanBackdrop: true, logoUrl: null, logoLang: null };
+  }
+
+  const isAnime = Boolean(options?.isAnime);
+  const origLang = (options?.originalLanguage || '').trim().toLowerCase() || (isAnime ? 'ja' : '');
+  const cacheKey = `media:visuals:${mediaType}:${Math.trunc(tmdbId)}:${isAnime ? 'anime' : 'std'}:${origLang || 'def'}:v1`;
+  const cached = await cacheRead<MediaVisualAssets>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const includeLangs = Array.from(
+    new Set(['ru', 'en', 'ja', ...(origLang ? [origLang] : []), 'null']),
+  ).join(',');
+
+  const data = await fetchTmdbJson<{
+    backdrops?: TmdbBackdropImage[];
+    logos?: TmdbBackdropImage[];
+  }>(`/${mediaType}/${Math.trunc(tmdbId)}/images`, {
+    include_image_language: includeLangs,
+  });
+
+  const pickedBackdrop = pickBestBackdropWithMeta(data?.backdrops, { isAnime });
+  let logoUrl: string | null = null;
+  let logoLang: string | null = null;
+
+  if (pickedBackdrop.isClean) {
+    const fetchFanartWithLangs = async (langs: string[]) => {
+      if (!env.FANART_TV_API_KEY) return null;
+      if (mediaType === 'movie') {
+        return fetchFanartLogo({ mediaType: 'movie', tmdbId, preferredLangs: langs });
+      }
+      const tvdbId = await resolveTvdbIdFromTmdb(Math.trunc(tmdbId));
+      if (!tvdbId) return null;
+      return fetchFanartLogo({ mediaType: 'tv', tvdbId, preferredLangs: langs });
+    };
+
+    if (isAnime) {
+      const animeLangs = Array.from(new Set([origLang || 'ja', 'ja', 'en'].filter(Boolean)));
+      const tmdbLogo = pickBestTmdbLogo(data?.logos, animeLangs);
+      if (tmdbLogo) {
+        logoUrl = tmdbLogo.url;
+        logoLang = tmdbLogo.lang;
+      } else {
+        const fanartLogo = await fetchFanartWithLangs(animeLangs);
+        if (fanartLogo) {
+          logoUrl = fanartLogo.url;
+          logoLang = fanartLogo.lang;
+        }
+      }
+    } else {
+      // Фильмы и сериалы: сначала RU (TMDB -> Fanart.tv), затем EN (TMDB -> Fanart.tv)
+      const tmdbRu = pickBestTmdbLogo(data?.logos, ['ru']);
+      if (tmdbRu) {
+        logoUrl = tmdbRu.url;
+        logoLang = tmdbRu.lang;
+      } else {
+        const fanartRu = await fetchFanartWithLangs(['ru']);
+        if (fanartRu) {
+          logoUrl = fanartRu.url;
+          logoLang = fanartRu.lang;
+        } else {
+          const tmdbEn = pickBestTmdbLogo(data?.logos, ['en']);
+          if (tmdbEn) {
+            logoUrl = tmdbEn.url;
+            logoLang = tmdbEn.lang;
+          } else {
+            const fanartEn = await fetchFanartWithLangs(['en']);
+            if (fanartEn) {
+              logoUrl = fanartEn.url;
+              logoLang = fanartEn.lang;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const result: MediaVisualAssets = {
+    backdropUrl: pickedBackdrop.url,
+    isCleanBackdrop: pickedBackdrop.isClean,
+    logoUrl,
+    logoLang,
+    tmdbId: Math.trunc(tmdbId),
+    mediaType,
+  };
+
+  await cacheWrite(
+    cacheKey,
+    result,
+    result.backdropUrl || result.logoUrl ? BACKDROP_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS,
+  );
+  return result;
+}
+
 export async function resolveCleanBackdropByTmdbId(
   mediaType: 'movie' | 'tv',
   tmdbId: number,
 ): Promise<string | null> {
-  if (!Number.isFinite(tmdbId) || tmdbId <= 0) return null;
-
-  const cacheKey = `tmdb:clean_backdrop:${mediaType}:${tmdbId}:v2`;
-  const cached = await cacheRead<{ url: string | null }>(cacheKey);
-  if (cached) {
-    return cached.url;
-  }
-
-  const data = await fetchTmdbJson<{ backdrops?: TmdbBackdropImage[] }>(
-    `/${mediaType}/${tmdbId}/images`,
-    { include_image_language: 'null,en' },
-  );
-
-  const url = pickBestCleanBackdrop(data?.backdrops);
-  await cacheWrite(cacheKey, { url }, url ? BACKDROP_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS);
-  return url;
+  const visuals = await resolveMediaVisualsByTmdbId(mediaType, tmdbId);
+  return visuals.backdropUrl;
 }
 
-export async function resolveCleanBackdropByTitle(
+export async function resolveMediaVisualsByTitle(
   title: string,
   options?: {
     altTitles?: Array<string | null | undefined>;
@@ -264,18 +486,20 @@ export async function resolveCleanBackdropByTitle(
     mediaType?: 'tv' | 'movie';
     isAnime?: boolean;
   },
-): Promise<string | null> {
+): Promise<MediaVisualAssets> {
   const queries = buildTmdbSearchQueries([title, ...(options?.altTitles ?? [])]);
-  if (queries.length === 0) return null;
+  if (queries.length === 0) {
+    return { backdropUrl: null, isCleanBackdrop: true, logoUrl: null, logoLang: null };
+  }
 
   const mediaType = options?.mediaType ?? 'tv';
   const year = options?.year && Number.isFinite(options.year) ? Math.floor(options.year) : null;
   const isAnime = Boolean(options?.isAnime);
-  const cacheKey = `tmdb:clean_backdrop:q:${mediaType}:${isAnime ? 'anime' : 'std'}:${queries.join('|').toLowerCase()}:${year ?? 'any'}:v2`;
+  const cacheKey = `media:visuals:q:${mediaType}:${isAnime ? 'anime' : 'std'}:${queries.join('|').toLowerCase()}:${year ?? 'any'}:v1`;
 
-  const cached = await cacheRead<{ url: string | null }>(cacheKey);
+  const cached = await cacheRead<MediaVisualAssets>(cacheKey);
   if (cached) {
-    return cached.url;
+    return cached;
   }
 
   const typesToTry: Array<'tv' | 'movie'> = mediaType === 'movie' ? ['movie', 'tv'] : ['tv', 'movie'];
@@ -293,49 +517,83 @@ export async function resolveCleanBackdropByTitle(
       const best = pickBestSearchCandidate(searchRes?.results, { isAnime, year, query });
       if (!best?.id) continue;
 
-      const cleanUrl =
-        (await resolveCleanBackdropByTmdbId(currentType, best.id)) ??
-        (best.backdrop_path ? `${TMDB_IMAGE_BASE}${best.backdrop_path}` : null);
+      const visuals = await resolveMediaVisualsByTmdbId(currentType, best.id, {
+        isAnime,
+        originalLanguage: best.original_language ?? null,
+      });
 
-      if (cleanUrl) {
-        await cacheWrite(cacheKey, { url: cleanUrl }, BACKDROP_CACHE_TTL_MS);
-        return cleanUrl;
+      const resolvedBackdrop =
+        visuals.backdropUrl ?? (best.backdrop_path ? `${TMDB_IMAGE_BASE}${best.backdrop_path}` : null);
+
+      if (resolvedBackdrop || visuals.logoUrl) {
+        const result: MediaVisualAssets = {
+          ...visuals,
+          backdropUrl: resolvedBackdrop,
+          tmdbId: best.id,
+          mediaType: currentType,
+        };
+        await cacheWrite(cacheKey, result, BACKDROP_CACHE_TTL_MS);
+        return result;
       }
     }
   }
 
-  await cacheWrite(cacheKey, { url: null }, BACKDROP_MISS_TTL_MS);
-  return null;
+  const empty: MediaVisualAssets = {
+    backdropUrl: null,
+    isCleanBackdrop: true,
+    logoUrl: null,
+    logoLang: null,
+  };
+  await cacheWrite(cacheKey, empty, BACKDROP_MISS_TTL_MS);
+  return empty;
+}
+
+export async function resolveCleanBackdropByTitle(
+  title: string,
+  options?: {
+    altTitles?: Array<string | null | undefined>;
+    year?: number | null;
+    mediaType?: 'tv' | 'movie';
+    isAnime?: boolean;
+  },
+): Promise<string | null> {
+  const visuals = await resolveMediaVisualsByTitle(title, options);
+  return visuals.backdropUrl;
 }
 
 /**
- * Каскадное разрешение чистого 16:9 фона для аниме:
- * 1) Taizen по `malId` → точный `tmdbId` (`theMovieDbTv` / `theMovieDbMovie`) → TMDB textless 16:9 backdrop;
- * 2) Taizen `artwork` (`SHOW4KBACKGROUND` / `SHOWBACKGROUND` без текста);
+ * Каскадное разрешение 16:9 фона и оригинального логотипа для аниме:
+ * 1) Taizen по `malId` → точный `tmdbId` → TMDB textless 16:9 backdrop + JA/EN logo (+ Fanart.tv);
+ * 2) Taizen `artwork` (`SHOW4KBACKGROUND` / `SHOWBACKGROUND` без текста) + логотип из TMDB если найден;
  * 3) Taizen `bannerImage`;
  * 4) Fallback: строгий поиск TMDB по названию (с проверкой совпадения токенов названия).
  */
-export async function resolveCleanAnimeBackdrop(options: {
+export async function resolveAnimeMediaVisuals(options: {
   malId?: number | null;
   title?: string | null;
   altTitles?: Array<string | null | undefined>;
   year?: number | null;
   mediaType?: 'tv' | 'movie';
-}): Promise<string | null> {
-  const malId = options.malId && Number.isFinite(options.malId) && options.malId > 0
-    ? Math.trunc(options.malId)
-    : null;
+}): Promise<MediaVisualAssets> {
+  const malId =
+    options.malId && Number.isFinite(options.malId) && options.malId > 0
+      ? Math.trunc(options.malId)
+      : null;
 
   if (malId) {
-    const malCacheKey = `anime:clean_backdrop:mal:${malId}:v1`;
-    const cached = await cacheRead<{ url: string | null }>(malCacheKey);
+    const malCacheKey = `anime:visuals:mal:${malId}:v1`;
+    const cached = await cacheRead<MediaVisualAssets>(malCacheKey);
     if (cached) {
-      return cached.url;
+      return cached;
     }
 
     const taizen = await fetchTaizenAnimeArtwork(malId);
+    let bestLogo: { url: string | null; lang: string | null; tmdbId?: number | null; mediaType?: 'movie' | 'tv' } = {
+      url: null,
+      lang: null,
+    };
+
     if (taizen) {
-      // 1. Точный TMDB ID (приоритет movie если явно movie или нет tv)
       const primaryTmdb: Array<{ type: 'tv' | 'movie'; id: number }> = [];
       if (options.mediaType === 'movie') {
         if (taizen.tmdbMovieId) primaryTmdb.push({ type: 'movie', id: taizen.tmdbMovieId });
@@ -346,50 +604,87 @@ export async function resolveCleanAnimeBackdrop(options: {
       }
 
       for (const ref of primaryTmdb) {
-        const tmdbUrl = await resolveCleanBackdropByTmdbId(ref.type, ref.id);
-        if (tmdbUrl) {
-          await cacheWrite(malCacheKey, { url: tmdbUrl }, BACKDROP_CACHE_TTL_MS);
-          return tmdbUrl;
+        const visuals = await resolveMediaVisualsByTmdbId(ref.type, ref.id, {
+          isAnime: true,
+          originalLanguage: 'ja',
+        });
+        if (!bestLogo.url && visuals.logoUrl) {
+          bestLogo = {
+            url: visuals.logoUrl,
+            lang: visuals.logoLang,
+            tmdbId: ref.id,
+            mediaType: ref.type,
+          };
+        }
+        if (visuals.backdropUrl) {
+          await cacheWrite(malCacheKey, visuals, BACKDROP_CACHE_TTL_MS);
+          return visuals;
         }
       }
 
-      // 2. 4K/HD textless фон из Taizen artwork
       const taizenArt = pickBestTaizenArtworkBackdrop(taizen.artwork);
       if (taizenArt) {
-        await cacheWrite(malCacheKey, { url: taizenArt }, BACKDROP_CACHE_TTL_MS);
-        return taizenArt;
+        const result: MediaVisualAssets = {
+          backdropUrl: taizenArt,
+          isCleanBackdrop: true,
+          logoUrl: bestLogo.url,
+          logoLang: bestLogo.lang,
+          tmdbId: bestLogo.tmdbId,
+          mediaType: bestLogo.mediaType,
+        };
+        await cacheWrite(malCacheKey, result, BACKDROP_CACHE_TTL_MS);
+        return result;
       }
 
-      // 3. Широкий баннер Taizen
       if (taizen.bannerImage) {
-        await cacheWrite(malCacheKey, { url: taizen.bannerImage }, BACKDROP_CACHE_TTL_MS);
-        return taizen.bannerImage;
+        const result: MediaVisualAssets = {
+          backdropUrl: taizen.bannerImage,
+          isCleanBackdrop: true,
+          logoUrl: bestLogo.url,
+          logoLang: bestLogo.lang,
+          tmdbId: bestLogo.tmdbId,
+          mediaType: bestLogo.mediaType,
+        };
+        await cacheWrite(malCacheKey, result, BACKDROP_CACHE_TTL_MS);
+        return result;
       }
     }
 
-    // 4. Fallback по названию со строгой проверкой совпадения
-    const fallbackUrl = options.title
-      ? await resolveCleanBackdropByTitle(options.title, {
+    const fallback = options.title
+      ? await resolveMediaVisualsByTitle(options.title, {
           altTitles: options.altTitles,
           year: options.year,
           mediaType: options.mediaType,
           isAnime: true,
         })
-      : null;
+      : { backdropUrl: null, isCleanBackdrop: true, logoUrl: null, logoLang: null };
 
     await cacheWrite(
       malCacheKey,
-      { url: fallbackUrl },
-      fallbackUrl ? BACKDROP_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS,
+      fallback,
+      fallback.backdropUrl || fallback.logoUrl ? BACKDROP_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS,
     );
-    return fallbackUrl;
+    return fallback;
   }
 
-  if (!options.title) return null;
-  return resolveCleanBackdropByTitle(options.title, {
+  if (!options.title) {
+    return { backdropUrl: null, isCleanBackdrop: true, logoUrl: null, logoLang: null };
+  }
+  return resolveMediaVisualsByTitle(options.title, {
     altTitles: options.altTitles,
     year: options.year,
     mediaType: options.mediaType,
     isAnime: true,
   });
+}
+
+export async function resolveCleanAnimeBackdrop(options: {
+  malId?: number | null;
+  title?: string | null;
+  altTitles?: Array<string | null | undefined>;
+  year?: number | null;
+  mediaType?: 'tv' | 'movie';
+}): Promise<string | null> {
+  const visuals = await resolveAnimeMediaVisuals(options);
+  return visuals.backdropUrl;
 }

@@ -1,4 +1,5 @@
-import { resolveCleanBackdropByTitle } from '@/lib/integrations/tmdb/backdrops';
+import { buildTelegramBackdropBannerUrl } from './backdrop-banner';
+import { resolveMediaVisualsByTitle } from '@/lib/integrations/tmdb/backdrops';
 import {
   getSampleScenario,
   sampleScenarioMessage,
@@ -76,15 +77,24 @@ export async function buildSample(
 // В кеше только URL обложки демо-тайтла (без пользовательских данных).
 let cachedDemoBackdrop: { expires: number; promise: Promise<string | null> } | null = null;
 
-export function resolveDemoBackdrop(): Promise<string | null> {
+export function resolveDemoBackdrop(appBaseUrl?: string | null): Promise<string | null> {
   if (cachedDemoBackdrop && cachedDemoBackdrop.expires > Date.now()) {
     return cachedDemoBackdrop.promise;
   }
-  const promise = resolveCleanBackdropByTitle('Nocturne', {
+  const promise = resolveMediaVisualsByTitle('Nocturne', {
     altTitles: ['Ноктюрн'],
     year: 2026,
     mediaType: 'tv',
-  }).catch(() => null);
+  })
+    .then((visuals) =>
+      buildTelegramBackdropBannerUrl(appBaseUrl, visuals, {
+        mediaType: 'tv',
+        title: 'Nocturne',
+        altTitle: 'Ноктюрн',
+        year: 2026,
+      }),
+    )
+    .catch(() => null);
   cachedDemoBackdrop = { expires: Date.now() + 300_000, promise };
   return promise;
 }
@@ -96,6 +106,6 @@ export async function prepareSample(
 ): Promise<TelegramDelivery> {
   const def = getSampleScenario(options.scenario);
   const backdrop =
-    options.showMedia && def.event !== 'error' ? await resolveDemoBackdrop() : null;
+    options.showMedia && def.event !== 'error' ? await resolveDemoBackdrop(base) : null;
   return buildSample(options, base, backdrop, forRealDelivery);
 }

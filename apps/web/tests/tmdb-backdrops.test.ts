@@ -1,7 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildTmdbSearchQueries, pickBestCleanBackdrop } from '@/lib/integrations/tmdb/backdrops';
+import { pickBestFanartLogo } from '@/lib/integrations/fanart/client';
+import {
+  buildTelegramBackdropBannerUrl,
+  isAllowedBannerImageUrl,
+} from '@/lib/integrations/telegram/backdrop-banner';
+import {
+  buildTmdbSearchQueries,
+  pickBestBackdropWithMeta,
+  pickBestCleanBackdrop,
+  pickBestTmdbLogo,
+} from '@/lib/integrations/tmdb/backdrops';
 
 test('pickBestCleanBackdrop prefers textless HD backdrops with highest weighted score', () => {
   const result = pickBestCleanBackdrop([
@@ -67,4 +77,130 @@ test('buildTmdbSearchQueries strips season suffixes and adds prefix before colon
   assert.ok(queries.includes('Dandadan 3rd Season'));
   assert.ok(queries.includes('Frieren: Beyond Journey’s End'));
   assert.ok(queries.includes('Frieren'));
+});
+
+test('pickBestBackdropWithMeta marks textless as clean and localized fallbacks as non-clean', () => {
+  const clean = pickBestBackdropWithMeta([
+    { file_path: '/ru.jpg', iso_639_1: 'ru', width: 1920, height: 1080 },
+    { file_path: '/clean.jpg', iso_639_1: null, width: 1920, height: 1080 },
+  ]);
+  assert.deepEqual(clean, {
+    url: 'https://image.tmdb.org/t/p/w1280/clean.jpg',
+    isClean: true,
+  });
+
+  const nonCleanRu = pickBestBackdropWithMeta([
+    { file_path: '/en.jpg', iso_639_1: 'en', width: 3840, height: 2160 },
+    { file_path: '/ru.jpg', iso_639_1: 'ru', width: 1920, height: 1080 },
+  ]);
+  assert.deepEqual(nonCleanRu, {
+    url: 'https://image.tmdb.org/t/p/w1280/ru.jpg',
+    isClean: false,
+  });
+
+  const nonCleanAnime = pickBestBackdropWithMeta(
+    [
+      { file_path: '/ru.jpg', iso_639_1: 'ru', width: 1920, height: 1080 },
+      { file_path: '/ja.jpg', iso_639_1: 'ja', width: 1920, height: 1080 },
+    ],
+    { isAnime: true },
+  );
+  assert.deepEqual(nonCleanAnime, {
+    url: 'https://image.tmdb.org/t/p/w1280/ja.jpg',
+    isClean: false,
+  });
+});
+
+test('pickBestTmdbLogo respects language priority and uses original base for SVG', () => {
+  const ruLogo = pickBestTmdbLogo(
+    [
+      { file_path: '/en.png', iso_639_1: 'en', width: 2000, height: 500, aspect_ratio: 4 },
+      { file_path: '/ru.png', iso_639_1: 'ru', width: 1500, height: 400, aspect_ratio: 3.75 },
+    ],
+    ['ru', 'en'],
+  );
+  assert.deepEqual(ruLogo, {
+    url: 'https://image.tmdb.org/t/p/w500/ru.png',
+    lang: 'ru',
+  });
+
+  const svgLogo = pickBestTmdbLogo(
+    [{ file_path: '/ja.svg', iso_639_1: 'ja', width: 800, height: 300, aspect_ratio: 2.66 }],
+    ['ja', 'en'],
+  );
+  assert.deepEqual(svgLogo, {
+    url: 'https://image.tmdb.org/t/p/original/ja.svg',
+    lang: 'ja',
+  });
+});
+
+test('pickBestFanartLogo prioritizes HD group, target language, likes and upgrades http to https', () => {
+  const best = pickBestFanartLogo(
+    [
+      [
+        { url: 'http://assets.fanart.tv/fanart/movies/1/hdmovielogo/ru-low.png', lang: 'ru', likes: '2' },
+        { url: 'http://assets.fanart.tv/fanart/movies/1/hdmovielogo/ru-top.png', lang: 'ru', likes: '12' },
+        { url: 'https://assets.fanart.tv/fanart/movies/1/hdmovielogo/en.png', lang: 'en', likes: '99' },
+      ],
+      [
+        { url: 'https://assets.fanart.tv/fanart/movies/1/movielogo/ru-sd.png', lang: 'ru', likes: '50' },
+      ],
+    ],
+    ['ru', 'en'],
+  );
+  assert.deepEqual(best, {
+    url: 'https://assets.fanart.tv/fanart/movies/1/hdmovielogo/ru-top.png',
+    lang: 'ru',
+  });
+});
+
+test('buildTelegramBackdropBannerUrl builds banner URL only for clean backdrop + logo on public host and blocks SSRF hosts', () => {
+  const url = buildTelegramBackdropBannerUrl(
+    'https://anisync.ru',
+    {
+      backdropUrl: 'https://image.tmdb.org/t/p/w1280/bg.jpg',
+      isCleanBackdrop: true,
+      logoUrl: 'https://image.tmdb.org/t/p/w500/logo.png',
+      logoLang: 'ru',
+      tmdbId: 693134,
+      mediaType: 'movie',
+    },
+    { mediaType: 'movie', tmdbId: 693134 },
+  );
+  assert.equal(url, 'https://anisync.ru/api/media/backdrop-banner?type=movie&tmdbId=693134');
+
+  // Если фон уже с текстом — не накладываем лого, отдаём напрямую
+  const nonClean = buildTelegramBackdropBannerUrl(
+    'https://anisync.ru',
+    {
+      backdropUrl: 'https://image.tmdb.org/t/p/w1280/baked.jpg',
+      isCleanBackdrop: false,
+      logoUrl: 'https://image.tmdb.org/t/p/w500/logo.png',
+      logoLang: 'ru',
+      tmdbId: 693134,
+      mediaType: 'movie',
+    },
+    { mediaType: 'movie', tmdbId: 693134 },
+  );
+  assert.equal(nonClean, 'https://image.tmdb.org/t/p/w1280/baked.jpg');
+
+  // Для localhost не подставляем недоступный Telegram URL
+  const local = buildTelegramBackdropBannerUrl(
+    'http://localhost:3000',
+    {
+      backdropUrl: 'https://image.tmdb.org/t/p/w1280/bg.jpg',
+      isCleanBackdrop: true,
+      logoUrl: 'https://image.tmdb.org/t/p/w500/logo.png',
+      logoLang: 'ru',
+      tmdbId: 693134,
+      mediaType: 'movie',
+    },
+    { mediaType: 'movie', tmdbId: 693134 },
+  );
+  assert.equal(local, 'https://image.tmdb.org/t/p/w1280/bg.jpg');
+
+  assert.equal(isAllowedBannerImageUrl('https://image.tmdb.org/t/p/w1280/a.jpg'), true);
+  assert.equal(isAllowedBannerImageUrl('https://assets.fanart.tv/fanart/a.png'), true);
+  assert.equal(isAllowedBannerImageUrl('http://169.254.169.254/latest/meta-data/'), false);
+  assert.equal(isAllowedBannerImageUrl('https://evil.example.com/a.png'), false);
 });

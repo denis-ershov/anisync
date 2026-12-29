@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import {
-  resolveCleanAnimeBackdrop,
-  resolveCleanBackdropByTitle,
-  resolveCleanBackdropByTmdbId,
+  resolveAnimeMediaVisuals,
+  resolveMediaVisualsByTitle,
+  resolveMediaVisualsByTmdbId,
+  type MediaVisualAssets,
 } from '@/lib/integrations/tmdb/backdrops';
 
 export const dynamic = 'force-dynamic';
@@ -20,15 +21,20 @@ export async function GET(request: NextRequest) {
   const year = yearRaw ? Number.parseInt(yearRaw, 10) : null;
   const malId = malIdRaw ? Number.parseInt(malIdRaw, 10) : null;
 
-  let backdropUrl: string | null = null;
+  let visuals: MediaVisualAssets = {
+    backdropUrl: null,
+    isCleanBackdrop: true,
+    logoUrl: null,
+    logoLang: null,
+  };
 
   if (tmdbIdRaw) {
     const tmdbId = Number.parseInt(tmdbIdRaw, 10);
     if (Number.isFinite(tmdbId) && tmdbId > 0) {
-      backdropUrl = await resolveCleanBackdropByTmdbId(typeParam, tmdbId);
+      visuals = await resolveMediaVisualsByTmdbId(typeParam, tmdbId, { isAnime });
     }
   } else if (isAnime && ((malId && Number.isFinite(malId) && malId > 0) || title || altTitle)) {
-    backdropUrl = await resolveCleanAnimeBackdrop({
+    visuals = await resolveAnimeMediaVisuals({
       malId: malId && Number.isFinite(malId) && malId > 0 ? malId : null,
       title: title || altTitle,
       altTitles: altTitle && altTitle !== title ? [altTitle] : [],
@@ -36,7 +42,7 @@ export async function GET(request: NextRequest) {
       year: Number.isFinite(year) ? year : null,
     });
   } else if (title || altTitle) {
-    backdropUrl = await resolveCleanBackdropByTitle(title || altTitle, {
+    visuals = await resolveMediaVisualsByTitle(title || altTitle, {
       altTitles: altTitle && altTitle !== title ? [altTitle] : [],
       mediaType: typeParam,
       year: Number.isFinite(year) ? year : null,
@@ -45,7 +51,12 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json(
-    { backdropUrl },
+    {
+      backdropUrl: visuals.backdropUrl,
+      logoUrl: visuals.logoUrl,
+      isCleanBackdrop: visuals.isCleanBackdrop,
+      logoLang: visuals.logoLang,
+    },
     {
       headers: {
         'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',

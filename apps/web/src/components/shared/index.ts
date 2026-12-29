@@ -17,4 +17,4 @@ export {
   ViewModeSwitch,
   type CatalogViewMode,
 } from './page-primitives';
-export { useCleanBackdrop } from './use-clean-backdrop';
+export { useCleanBackdrop, useMediaVisuals } from './use-clean-backdrop';

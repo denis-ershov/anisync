@@ -12,13 +12,22 @@ export type UseCleanBackdropInput = {
   altTitle?: string | null;
   year?: number | null;
   isAnime?: boolean;
+  /** Запрашивать ли логотип даже если `existingBackdropUrl` уже передан. */
+  fetchLogo?: boolean;
+};
+
+export type MediaVisualsClientResult = {
+  backdropUrl: string | null;
+  logoUrl: string | null;
+  isCleanBackdrop: boolean;
+  logoLang: string | null;
 };
 
 /**
- * Клиентский хук для ленивой загрузки чистого 16:9 backdrop без текста (TMDB / Taizen).
- * Если `existingBackdropUrl` уже передан, дополнительный сетевой запрос не выполняется.
+ * Клиентский хук для ленивой загрузки чистого 16:9 backdrop и прозрачного логотипа
+ * (TMDB + Fanart.tv + Taizen).
  */
-export function useCleanBackdrop({
+export function useMediaVisuals({
   enabled = true,
   existingBackdropUrl,
   tmdbId,
@@ -28,17 +37,18 @@ export function useCleanBackdrop({
   altTitle,
   year,
   isAnime = false,
-}: UseCleanBackdropInput): string | null {
-  const hasTitle = Boolean((title && title.trim().length >= 2) || (altTitle && altTitle.trim().length >= 2));
+  fetchLogo = true,
+}: UseCleanBackdropInput): MediaVisualsClientResult {
+  const hasTitle = Boolean(
+    (title && title.trim().length >= 2) || (altTitle && altTitle.trim().length >= 2),
+  );
   const hasMalId = malId != null && Number.isFinite(malId) && malId > 0;
-  const canQuery =
-    enabled &&
-    !existingBackdropUrl &&
-    ((tmdbId != null && tmdbId > 0) || hasMalId || hasTitle);
+  const hasIdentifier = (tmdbId != null && tmdbId > 0) || hasMalId || hasTitle;
+  const canQuery = enabled && hasIdentifier && (!existingBackdropUrl || fetchLogo);
 
-  const { data } = useQuery<string | null>({
+  const { data } = useQuery<MediaVisualsClientResult | null>({
     queryKey: [
-      'clean-backdrop',
+      'media-visuals',
       mediaType,
       tmdbId ?? null,
       malId ?? null,
@@ -54,6 +64,7 @@ export function useCleanBackdrop({
       const params = new URLSearchParams({ type: mediaType });
       if (tmdbId != null && tmdbId > 0) {
         params.set('tmdbId', String(tmdbId));
+        if (isAnime) params.set('anime', '1');
       } else {
         if (hasMalId) params.set('malId', String(Math.trunc(malId!)));
         if (title && title.trim().length >= 2) params.set('title', title.trim());
@@ -63,10 +74,32 @@ export function useCleanBackdrop({
       }
       const res = await fetch(`/api/media/backdrop?${params.toString()}`);
       if (!res.ok) return null;
-      const json = (await res.json()) as { backdropUrl?: string | null };
-      return json.backdropUrl ?? null;
+      const json = (await res.json()) as {
+        backdropUrl?: string | null;
+        logoUrl?: string | null;
+        isCleanBackdrop?: boolean;
+        logoLang?: string | null;
+      };
+      return {
+        backdropUrl: json.backdropUrl ?? null,
+        logoUrl: json.logoUrl ?? null,
+        isCleanBackdrop: json.isCleanBackdrop ?? true,
+        logoLang: json.logoLang ?? null,
+      };
     },
   });
 
-  return existingBackdropUrl || data || null;
+  return {
+    backdropUrl: existingBackdropUrl || data?.backdropUrl || null,
+    logoUrl: data?.isCleanBackdrop === false ? null : (data?.logoUrl ?? null),
+    isCleanBackdrop: data?.isCleanBackdrop ?? true,
+    logoLang: data?.logoLang ?? null,
+  };
+}
+
+/**
+ * Обратно совместимая обёртка: возвращает только URL чистого 16:9 backdrop.
+ */
+export function useCleanBackdrop(input: UseCleanBackdropInput): string | null {
+  return useMediaVisuals({ ...input, fetchLogo: false }).backdropUrl;
 }

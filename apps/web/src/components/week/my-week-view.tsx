@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { diffDateKeys, isValidDateKey, parseEnumParam } from '@/lib/ui/url-query';
 import { addDaysToDateKey, resolveTimeZone, zonedDateKey } from '@/lib/timezone';
@@ -20,7 +20,7 @@ import {
   MediaRow,
   PageHeading,
   StateBlock,
-  useCleanBackdrop,
+  useMediaVisuals,
   ViewModeSwitch,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -134,7 +134,8 @@ function HeroFeatureCard({
   marking?: boolean;
 }) {
   const t = useTranslations('MyWeek');
-  const cleanBackdrop = useCleanBackdrop({
+  const [logoFailed, setLogoFailed] = useState(false);
+  const visuals = useMediaVisuals({
     enabled: event.kind !== 'game',
     existingBackdropUrl: event.backdropUrl,
     tmdbId: event.tmdbId,
@@ -144,7 +145,14 @@ function HeroFeatureCard({
     title: event.originalTitle || event.title,
     altTitle: event.title,
     isAnime: event.kind === 'anime',
+    fetchLogo: event.kind !== 'game',
   });
+  const cleanBackdrop = visuals.backdropUrl;
+  const heroLogo = visuals.isCleanBackdrop ? visuals.logoUrl : null;
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [heroLogo]);
+  const showHeroLogo = Boolean(heroLogo && !logoFailed);
 
   const unwatched =
     event.airedEpisodes != null ? Math.max(0, event.airedEpisodes - event.watchedEpisodes) : 0;
@@ -182,20 +190,40 @@ function HeroFeatureCard({
         </div>
 
         <h2 className="group/hero-title relative mt-2.5 sm:mt-3.5">
-          <button
-            type="button"
-            onClick={onOpen}
-            title={event.title}
-            className={cn(
-              'text-left font-extrabold leading-[1.08] tracking-[-0.04em] text-white transition-colors hover:text-[#d6caff]',
-              event.title.length > 48
-                ? 'text-xl sm:text-2xl lg:text-[32px]'
-                : 'text-2xl sm:text-4xl lg:text-[44px]',
-            )}
-          >
-            <span className="line-clamp-3">{event.title}</span>
-          </button>
-          {event.title.length > 48 ? (
+          {showHeroLogo && heroLogo ? (
+            <button
+              type="button"
+              onClick={onOpen}
+              title={event.title}
+              className="group/logo block text-left focus-visible:outline-offset-4"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={heroLogo}
+                alt={event.title}
+                onError={() => setLogoFailed(true)}
+                className="max-h-[58px] max-w-[min(360px,86vw)] w-auto object-contain object-left drop-shadow-[0_4px_16px_rgba(0,0,0,0.88)] transition-transform duration-200 group-hover/logo:scale-[1.02] sm:max-h-[76px]"
+              />
+              <span className="mt-2 block line-clamp-1 text-sm font-semibold text-white/85">
+                {event.title}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpen}
+              title={event.title}
+              className={cn(
+                'text-left font-extrabold leading-[1.08] tracking-[-0.04em] text-white transition-colors hover:text-[#d6caff]',
+                event.title.length > 48
+                  ? 'text-xl sm:text-2xl lg:text-[32px]'
+                  : 'text-2xl sm:text-4xl lg:text-[44px]',
+              )}
+            >
+              <span className="line-clamp-3">{event.title}</span>
+            </button>
+          )}
+          {!showHeroLogo && event.title.length > 48 ? (
             <span
               role="tooltip"
               className="pointer-events-none absolute left-0 top-full z-20 mt-2 max-w-[460px] translate-y-1 rounded-[var(--radius-label)] border border-white/15 bg-[#0e101d]/95 px-3 py-2 text-xs font-bold leading-snug text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-150 group-hover/hero-title:translate-y-0 group-hover/hero-title:opacity-100 group-focus-within/hero-title:translate-y-0 group-focus-within/hero-title:opacity-100"

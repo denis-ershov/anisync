@@ -1,7 +1,11 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { db, torrentReleases, torrentWatchlist } from '@/lib/db';
-import { resolveCleanBackdropByTitle } from '@/lib/integrations/tmdb/backdrops';
+import { buildTelegramBackdropBannerUrl } from '@/lib/integrations/telegram/backdrop-banner';
+import {
+  resolveMediaVisualsByTitle,
+  resolveMediaVisualsByTmdbId,
+} from '@/lib/integrations/tmdb/backdrops';
 import { findContentByImdb, getShowEpisodeProgress } from '@/lib/integrations/tmdb/client';
 import { classifyRelease, episodeInfo } from './episode';
 import type {
@@ -147,12 +151,26 @@ export async function buildLiveWatchlistMessageInput(options: {
     }
   }
 
+  const mediaType: 'movie' | 'tv' = isMovie ? 'movie' : 'tv';
+  const parsedYear = year ? Number.parseInt(String(year), 10) : null;
   const backdropUrl = options.showMedia
-    ? await resolveCleanBackdropByTitle(item.originalTitle || item.title || item.imdbId, {
-        altTitles: item.title ? [item.title] : [],
-        mediaType: isMovie ? 'movie' : 'tv',
-        year: year ? Number.parseInt(String(year), 10) : null,
-      }).catch(() => null)
+    ? await (async () => {
+        const visuals =
+          tmdbId && tmdbId > 0
+            ? await resolveMediaVisualsByTmdbId(mediaType, tmdbId)
+            : await resolveMediaVisualsByTitle(item.originalTitle || item.title || item.imdbId, {
+                altTitles: item.title ? [item.title] : [],
+                mediaType,
+                year: Number.isFinite(parsedYear) ? parsedYear : null,
+              });
+        return buildTelegramBackdropBannerUrl(options.appBaseUrl, visuals, {
+          mediaType,
+          tmdbId,
+          title: item.originalTitle || item.title || item.imdbId,
+          altTitle: item.title,
+          year: Number.isFinite(parsedYear) ? parsedYear : null,
+        });
+      })().catch(() => null)
     : null;
 
   const safeDemoUrl = new URL('/torrents', options.appBaseUrl).href;
