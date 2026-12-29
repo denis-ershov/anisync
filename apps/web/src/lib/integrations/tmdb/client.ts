@@ -328,7 +328,7 @@ export async function getMovieDigitalReleaseDate(movieId: number, from: string, 
 }
 
 export async function getMovieDigitalReleaseDateDisplay(movieId: number): Promise<string | null> {
-  const key = `tmdb:movie:${movieId}:digital_display_v3`;
+  const key = `tmdb:movie:${movieId}:digital_display_v4`;
   const cached = await cacheRead<{ value: string | null }>(key);
   if (cached) {
     return cached.value;

@@ -27,13 +27,18 @@ function earliestCandidate(
     return null;
   }
 
-  // Приоритет US региона (TMDB US, Watchmode US, Trakt US)
-  const usCandidates = candidates.filter((c) => c.region === 'US');
+  // Строгий приоритет подтверждённых digital-источников (TMDB type 4/6 SVOD, Trakt digital)
+  // над нетипизированными источниками (например watchmode release_date = кинотеатральная дата).
+  const typedDigital = candidates.filter((c) => c.source === 'tmdb' || c.source === 'trakt');
+  const pool = typedDigital.length > 0 ? typedDigital : candidates;
+
+  // Приоритет US региона
+  const usCandidates = pool.filter((c) => c.region === 'US');
   if (usCandidates.length > 0) {
     return sortCandidatesByDate(usCandidates)[0] ?? null;
   }
 
-  return sortCandidatesByDate(candidates)[0] ?? null;
+  return sortCandidatesByDate(pool)[0] ?? null;
 }
 
 export function pickEarliestDigitalCandidate(

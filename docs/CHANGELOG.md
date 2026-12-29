@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-29 · fix/movie-digital-release-dates-exclude-watchmode-theatrical · Исправление подмены цифровых релизов театральными датами из Watchmode
+
+- **Изменённые файлы:** `apps/web/src/lib/services/movie-digital-release-date-service.ts`, `apps/web/src/lib/services/movie-digital-release-pick.ts`, `apps/web/src/lib/integrations/tmdb/client.ts`, `apps/web/tests/movie-digital-release-date-service.test.ts`, `docs/modules/MOVIE_DIGITAL_RELEASE_ARCHITECTURE.md`, `docs/CHANGELOG.md`.
+- Исключён нетипизированный `Watchmode /title/movie-{id}/details` (`release_date` — кинотеатральная премьера) из агрегации цифровых релизов фильмов (`MovieDigitalReleaseDateService`), оставлены строго типизированные источники (`TMDB type: 4 / SVOD type: 6` и `Trakt digital`).
+- В `pickEarliestDigitalCandidate` добавлен явный приоритет подтверждённых digital-источников (`tmdb`, `trakt`) над нетипизированными.
+- Версии ключей кеша подняты (`movie:digital:candidates:v4:*` и `tmdb:movie:*:digital_display_v4`) для немедленной инвалидации испорченных дат.
+- Добавлен регрессионный тест на кейс *The Hunger Games: Sunrise on the Reaping* (`2026-12-28` Digital vs `2026-11-18` Theatrical). Миграций БД и breaking changes нет.
+
 ## 2026-12-27 · fix/anime-schedule-dates-today-and-taizen-backdrops · Фикс дат `2027-01-01`, удержание вышедших сегодня серий и точные фоны аниме (Taizen → TMDB)
 
 - **Изменённые и добавленные файлы:** `apps/web/src/lib/integrations/provider-utils.ts`, `apps/web/src/lib/integrations/providers.ts`, `apps/web/src/lib/integrations/schedule-day.ts`, `apps/web/src/lib/integrations/library-schedule-import.ts`, `apps/web/src/lib/integrations/taizen/client.ts`, `apps/web/src/lib/integrations/tmdb/backdrops.ts`, `apps/web/src/app/api/media/backdrop/route.ts`, `apps/web/src/components/shared/use-clean-backdrop.ts`, `apps/web/src/components/schedule-view.tsx`, `apps/web/src/components/week/my-week-view.tsx`, `apps/web/src/components/anime-detail-modal.tsx`, `apps/web/src/components/seasonal-catalog-view.tsx`, `apps/web/src/components/profile/profile-collection-section.tsx`, `apps/web/tests/anime-schedule-and-backdrops.test.ts`, `docs/modules/ANIME_ARCHITECTURE.md`, `docs/CHANGELOG.md`.

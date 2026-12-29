@@ -8,10 +8,6 @@ import {
   getMovieDigitalReleaseDatesByTmdb,
   isTraktEnabled,
 } from '@/lib/integrations/trakt/client';
-import {
-  getMovieReleaseDateByTmdb,
-  isWatchmodeEnabled,
-} from '@/lib/integrations/watchmode/client';
 import { createLogger } from '@/lib/observability/logger';
 import {
   pickEarliestDigitalCandidate,
@@ -84,37 +80,29 @@ export type MovieDigitalResolveResult =
   | { status: 'error'; error: unknown };
 
 export class MovieDigitalReleaseDateService {
-  /** Собирает digital candidates из TMDB + Watchmode + Trakt (US). */
+  /**
+   * Собирает строго типизированных digital-кандидатов из TMDB (type 4 / SVOD type 6) и Trakt (digital).
+   * Watchmode `/title/{id}/details` намеренно исключён: его поле `release_date` содержит
+   * кинотеатральную премьеру, которая подменяла более позднюю дату цифрового релиза.
+   */
   static async collectCandidatesWithStatus(tmdbId: number): Promise<
     | { status: 'ok'; candidates: DigitalReleaseCandidate[] }
     | { status: 'error'; error: unknown }
   > {
-    const cacheKey = `movie:digital:candidates:v3:${tmdbId}`;
+    const cacheKey = `movie:digital:candidates:v4:${tmdbId}`;
     const cached = await cacheRead<{ value: DigitalReleaseCandidate[] }>(cacheKey);
     if (cached) {
       return { status: 'ok', candidates: cached.value };
     }
 
-    const [tmdbResult, watchmodeDate, traktDates] = await Promise.all([
+    const [tmdbResult, traktDates] = await Promise.all([
       loadTmdbCandidates(tmdbId),
-      isWatchmodeEnabled()
-        ? getMovieReleaseDateByTmdb(tmdbId).catch(() => null)
-        : Promise.resolve(null),
       isTraktEnabled()
         ? getMovieDigitalReleaseDatesByTmdb(tmdbId).catch(() => [])
         : Promise.resolve([]),
     ]);
 
     const candidates: DigitalReleaseCandidate[] = [...tmdbResult.candidates];
-
-    if (watchmodeDate) {
-      candidates.push({
-        date: watchmodeDate.slice(0, 10),
-        source: 'watchmode',
-        region: 'US',
-        label: 'watchmode',
-      });
-    }
 
     for (const date of traktDates) {
       candidates.push({
