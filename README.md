@@ -1,17 +1,17 @@
 <p align="center">
-  <img src="apps/web/public/logo.svg" width="110" height="110" alt="AniSync Logo"/>
+  <img src="apps/web/public/logo.svg" width="112" height="112" alt="AniSync Logo"/>
 </p>
 
 <h1 align="center">AniSync</h1>
 
 <p align="center">
-  <strong>Единый self-hosted центр управления вашей медиатекой.</strong><br/>
-  Аниме, сезоны, фильмы, сериалы, игры (IGDB + Steam) и умный мониторинг торрентов с нативными уведомлениями в Telegram — в одном месте.
+  <strong>Единый self-hosted медиацентр для аниме, фильмов, сериалов, игр и умного мониторинга торрентов.</strong><br/>
+  Расписание недели, двусторонняя синхронизация библиотек, локализованные обложки с логотипами и нативные уведомления в Telegram — в одном быстром PWA-приложении.
 </p>
 
 <p align="center">
   <a href="https://anisync.ru">
-    <img src="https://img.shields.io/badge/Live_Instance-anisync.ru-6366f1?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Instance" />
+    <img src="https://img.shields.io/badge/Live-anisync.ru-6366f1?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Instance" />
   </a>
 </p>
 
@@ -20,9 +20,9 @@
   <img alt="React 19" src="https://img.shields.io/badge/React_19-149ECA?style=flat-square&logo=react&logoColor=white" />
   <img alt="TypeScript 5" src="https://img.shields.io/badge/TypeScript_5-3178C6?style=flat-square&logo=typescript&logoColor=white" />
   <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white" />
-  <img alt="Redis / BullMQ" src="https://img.shields.io/badge/Redis_/_BullMQ-DC382D?style=flat-square&logo=redis&logoColor=white" />
-  <img alt="IGDB & Steam" src="https://img.shields.io/badge/IGDB_&_Steam-9146FF?style=flat-square&logo=twitch&logoColor=white" />
-  <img alt="Telegram Bot API 10.5" src="https://img.shields.io/badge/Telegram_Rich_Messages-26A5E4?style=flat-square&logo=telegram&logoColor=white" />
+  <img alt="Redis & BullMQ" src="https://img.shields.io/badge/Redis_%26_BullMQ-DC382D?style=flat-square&logo=redis&logoColor=white" />
+  <img alt="IGDB & Steam" src="https://img.shields.io/badge/IGDB_%26_Steam-9146FF?style=flat-square&logo=twitch&logoColor=white" />
+  <img alt="Telegram Rich Messages 10.5" src="https://img.shields.io/badge/Telegram_Rich_Messages-26A5E4?style=flat-square&logo=telegram&logoColor=white" />
   <img alt="License MIT" src="https://img.shields.io/badge/License-MIT-22c55e?style=flat-square" />
 </p>
 
@@ -30,181 +30,124 @@
 
 ## О проекте
 
-**AniSync** решает проблему «сотни открытых вкладок». Это быстрый адаптивный PWA-сервис для личного или семейного self-hosted запуска, который объединяет в едином интерфейсе:
+**AniSync** объединяет всю личную медиатеку в одном современном интерфейсе — без десятков вкладок, ручной сверки дат выхода и разрозненных трекеров:
 
-- расписание выхода серий аниме, сериалов, фильмов и игровых релизов на неделю;
-- двустороннюю синхронизацию списков аниме и сезонный каталог с историей франшиз;
-- каталог фильмов и сериалов (TMDB) с посезонным и посерийным трекером;
-- игровой каталог, календарь релизов месяца и личную библиотеку игр (IGDB + Steam);
-- автоматический мониторинг торрент-раздач (Prowlarr) с доставкой в Telegram.
-
-### Ключевые возможности
-
-- **Единая дизайн-система (Nocturnal Indigo):** режимы отображения (`Кадры`, `Постеры`, `Список`, календарные режимы), тёмная и светлая темы, выбор шрифта интерфейса (Manrope, Inter, Sofia Sans, Plus Jakarta Sans, Rubik), полная адаптивность от 320 px до 4K.
-- **URL-состояние каталогов:** поиск, фильтры, сортировка, вид карточек, выбранный месяц и пагинация синхронизируются с query-параметрами URL.
-- **Чистая мультиязычность (RU / EN):** cookie-based локализация без префиксов `/ru` и `/en` в URL.
-- **Объединённый профиль:** загрузка собственного аватара, общая статистика по аниме и играм, единая коллекция всех медиа с унифицированными статусами (`В процессе`, `В планах`, `Завершено`, `На паузе`, `Брошено`).
-- **Полноценный PWA:** устанавливается на смартфон или ПК (Serwist).
-- **Фоновые очереди:** синхронизация списков, обновление метаданных и сканирование трекеров вынесены в отдельные процессы `worker` и `scheduler`.
-- **Внешний Read-Only API (`/api/v1/external/*`):** персональные API-ключи с областями доступа для виджетов, скриптов и Home Assistant.
+- **Единое расписание недели:** вышедшие и предстоящие серии аниме, эпизоды сериалов, подтверждённые цифровые релизы фильмов и игровые релизы из вашей библиотеки.
+- **Аниме и сезоны:** двусторонняя синхронизация с Shikimori, MyAnimeList и AniList, сезонные каталоги с дедупликацией и историей просмотренных приквелов.
+- **Фильмы и сериалы:** каталог TMDB с посезонным и посерийным трекером, точными датами цифровых релизов и прямыми переходами на IMDb, TMDB, Trakt и Letterboxd.
+- **Игры:** каталог и календарь релизов месяца на базе IGDB + Steam с личной библиотекой, достижениями и системными требованиями.
+- **Умный мониторинг торрентов:** автоматический поиск раздач через [OpenStream TWS](https://github.com/denis-ershov/openstream-tws) (или Prowlarr) с фильтрацией качества, HDR/DV, озвучек и доставкой нативных уведомлений в Telegram.
 
 ---
 
 ## Модули и разделы
 
-| Раздел | Маршрут | Возможности | Интеграции |
+| Раздел | Маршрут | Возможности | Источники данных |
 | :--- | :--- | :--- | :--- |
-| **Моя неделя** | `/` | Единый 7-дневный календарь выхода серий аниме, сериалов, цифровых релизов фильмов и игр из вашего списка + блок «Продолжить просмотр» (включая игры в статусе «Играю»). | Shikimori · MAL · AniList · TMDB · IGDB |
-| **Аниме** | `/anime` | Двусторонняя синхронизация списков, отображение реально вышедших серий, семантические цветовые прогресс-бары, быстрая отметка эпизодов. | Shikimori · MyAnimeList · AniList |
-| **Сезоны** | `/seasons` | Каталог текущего и будущих сезонов со сбором из всех подключённых источников, дедупликацией и бейджами статусов/оценок предыдущих сезонов. | Shikimori · MyAnimeList · AniList |
-| **Релизы** | `/releases/*` | Каталог и глобальный поиск TMDB, Watchlist со статусами (`Смотрю`, `В планах`, `Просмотрено`, `Отложено`, `Брошено`), посезонный и посерийный трекер сериалов. | TMDB · Trakt · Watchmode |
-| **Игры** | `/games/catalog`, `/games/releases`, `/games/library` | Каталог IGDB с подборкой «В центре внимания», **календарь релизов месяца** с 6 режимами отображения, личная библиотека (статусы, избранное, платформы, оценки, наигранные часы, заметки) и общие оценки AniSync. | IGDB (Twitch) · Steam |
-| **Торренты** | `/torrents` | Умный мониторинг раздач с фильтрацией CAM/TS, качества и озвучек, закрепление релиза в БД, выборочное автообновление метаданных. | Prowlarr · TMDB · Telegram |
-| **Профиль и настройки** | `/profile`, `/settings/*` | Аватар пользователя, статистика по аниме и играм, объединённая коллекция, API-ключи, управление интеграциями, темы/шрифты и конструктор уведомлений Telegram. | PostgreSQL · Telegram Bot API 10.5 |
+| **Моя неделя** | `/` | Единый календарь недели (кнопка «Неделя» + дни), блок «Продолжить просмотр» (аниме, сериалы, фильмы, игры в статусе «Играю»), быстрая отметка серий. | Shikimori · MAL · AniList · TMDB · IGDB |
+| **Аниме** | `/anime` | Двусторонняя синхронизация списков, точный учёт вышедших серий (включая вышедшие сегодня), цветовые шкалы прогресса и мгновенное обновление карточек. | Shikimori · MyAnimeList · AniList · Taizen |
+| **Сезоны** | `/seasons` | Текущие и будущие сезоны из всех подключённых трекеров с умной дедупликацией, точными датами премьер и статусами/оценками предыдущих сезонов. | Shikimori · MyAnimeList · AniList |
+| **Релизы** | `/releases/*` | Каталог и поиск TMDB, персональный Watchlist (`Смотрю`, `В планах`, `Просмотрено`, `Отложено`, `Брошено`), посезонный и посерийный трекер, строгие даты цифровых релизов. | TMDB · Trakt |
+| **Игры** | `/games/*` | Каталог IGDB, блок «В центре внимания», календарь релизов месяца (6 режимов отображения), личная библиотека (платформы, часы, оценки, заметки, избранное). | IGDB (Twitch) · Steam |
+| **Торренты** | `/torrents` | Автоматический мониторинг раздач, фильтрация CAM/TS/HDR/DV и русских студий (включая кириллические метки трекеров), закрепление раздачи, 9-польное автообновление метаданных с защитой ручных правок. | OpenStream TWS · Prowlarr · TMDB · Fanart.tv · Telegram |
+| **Профиль и настройки** | `/profile`, `/settings/*` | Пользовательский аватар, объединённая статистика и коллекция всех медиа, API-ключи, управление интеграциями, темы, шрифты и конструктор уведомлений Telegram. | PostgreSQL · Telegram Bot API 10.5 |
+
+---
+
+## Визуальная система и автономное кеширование медиа
+
+- **Дизайн-система Nocturnal Indigo:** тёмная и светлая темы, выбор шрифта интерфейса (Manrope, Inter, Sofia Sans, Plus Jakarta Sans, Rubik), выровненная пагинация (`24 / 48 / 96`) под сетки `Кадры` (1–4 колонки), `Постеры` (2–6 колонок) и `Список`, полная адаптивность от 320 px до 4K.
+- **Прозрачные логотипы поверх чистых 16:9 фонов:**
+  - Фильмы и сериалы: чистый textless backdrop TMDB + прозрачный логотип по каскаду `TMDB (RU) → Fanart.tv (RU) → TMDB (EN) → Fanart.tv (EN)`.
+  - Аниме: `Taizen 4K/HD artwork → TMDB` + логотип на языке оригинала (`JA → EN`).
+  - Названия тайтлов всегда отображаются под изображением для мгновенной читаемости, а в форме «Редактировать метаданные» торрентов можно вручную переопределить фон и логотип с защитой от затирания при автообновлении.
+- **Автономный 3-уровневый кеш (независимость от внешних CDN):**
+  1. **PostgreSQL (`media_visual_cache` + `media_assets`):** найденные URL и привязки сохраняются в БД и не запрашиваются повторно у внешних API.
+  2. **Локальный WebP-кеш на диске (`/api/media/asset/[hash]`):** сервер однократно оптимизирует изображения через `sharp` в WebP (с лимитом диска 1 ГБ) и раздаёт с `immutable`-кешем.
+  3. **Клиентский кеш (`localStorage` LRU + PWA Service Worker `CacheFirst`):** мгновенная отрисовка после перезагрузки страницы без скачков и лишних запросов.
+- **URL-навигация и мультиязычность:** все фильтры, поиск, выбранная дата, пагинация и открытые модалки синхронизированы с URL; переключение RU / EN работает через cookie без языковых префиксов в путях.
 
 ---
 
 ## Модуль «Игры» (IGDB + Steam)
 
-Модуль поддерживает одно общее серверное приложение Twitch/IGDB (включается переключателем в `/settings/integrations`) и сохраняет персональную библиотеку даже при временном отключении интеграции.
-
-- **Каталог (`/games/catalog`):** свежий блок «В центре внимания» (высокооценённые релизы последних 2–3 месяцев), сортировка по умолчанию «Популярные новинки», чистые широкоформатные арты (`artworks`) без логотипов.
-- **Календарь релизов (`/games/releases`):** значимые релизы выбранного месяца + крупные порты на новые платформы + гарантированное отображение игр из вашей библиотеки. Единый переключатель с иконками объединяет **6 режимов**:
-  - **Мозаичный календарь** — динамические колонки месяца с угловыми датами и схлопыванием пустых дней и недель;
-  - **Бенто-недели** *(по умолчанию)* — независимые по ширине недели, мини-карта дат и раскрываемая витрина плотных дней прямо под неделей;
-  - **Постерные недели** — редакционная витрина с широким флагманом дня и сеткой без пустот;
-  - **Кадры (`16:9`)**, **Постеры (`2:3`)** и **Список** — классические виды AniSync с сортировкой по дате, рейтингу IGDB или вашему списку.
-- **Карточка игры:** русские описания (Steam), локализованные справочники IGDB (жанры, режимы, перспективы, движки, регионы), скриншоты с лайтбоксом, трейлеры, время прохождения (IGDB), системные требования ПК и достижения (Steam), дополнения и похожие игры.
+- **Каталог (`/games/catalog`):** подборка «В центре внимания» (высокооценённые релизы последних 2–3 месяцев), сортировка «Популярные новинки», широкоформатные `artworks` и мульти-фильтры по платформам и жанрам.
+- **Календарь релизов (`/games/releases`):** значимые релизы месяца, крупные порты на новые платформы и игры из вашей библиотеки в **6 режимах отображения**: *Мозаичный календарь*, *Бенто-недели*, *Постерные недели*, *Кадры*, *Постеры* и *Список*.
+- **Карточка игры:** русские описания (Steam), локализованные справочники IGDB, скриншоты с лайтбоксом, трейлеры, время прохождения (IGDB), системные требования ПК и достижения (Steam), дополнения и похожие игры.
 
 ---
 
 ## Нативные уведомления Telegram (NightWatcher)
 
-Модуль торрентов использует нативные **Telegram Bot API 10.5 Rich Messages** (`sendRichMessage`) без рендера картинок — единственное изображение в сообщении это оригинальный широкий backdrop TMDB (или постер):
+Модуль торрентов отправляет нативные **Telegram Bot API 10.5 Rich Messages** (`sendRichMessage`):
 
-- **3 варианта оформления:**
-  - **A · Cinematic** — обложка с подписью события, крупный заголовок, таблица характеристик и цветная шкала прогресса.
-  - **B · Editorial** — акцент на типографике, разделителях и таблицах с границами.
-  - **C · Dense** — компактная сводка с числовым прогрессом для высокого потока уведомлений.
-- **4 стиля шкалы прогресса серий:** цветная (`🟦🟩⬜`), минималистичная (`▰▰▱`), типографическая (`━━┄`) и числовая таблица (автоматически для длинных сезонов > 12 серий).
-- **Безопасные ссылки скачивания:** вместо раскрытия API-ключа Prowlarr генерируются временные зашифрованные ссылки `/api/torrents/dl/[token]`.
-- **Живой предпросмотр в `/settings/notifications`:** рендерится напрямую из того же `sendRichMessage` JSON на реальных записях из мониторинга + TMDB (или на демо-сценариях), с переключением темы Telegram, мобильного режима, просмотром JSON и тестовой отправкой.
+- **Обложка 1280×720 с логотипом (`/api/media/backdrop-banner`):** чистый backdrop с мягким градиентом и наложенным прозрачным русским/оригинальным логотипом; весь текст, описания, таблицы, озвучки, шкалы прогресса и кнопки остаются 100% нативными блоками Telegram.
+- **3 стиля оформления:** `A · Cinematic`, `B · Editorial`, `C · Dense`.
+- **4 варианта шкалы прогресса серий:** цветная (`🟦🟩⬜`), минималистичная (`▰▰▱`), типографическая (`━━┄`) и числовая таблица (автоматически для длинных сезонов).
+- **Безопасные ссылки скачивания:** подписанные временные токены `/api/torrents/dl/[token]` без раскрытия ключей индексатора.
+- **Живой предпросмотр в `/settings/notifications`:** рендерится напрямую из `sendRichMessage` JSON на реальных тайтлах из мониторинга, с переключением темы Telegram и тестовой отправкой.
 
 ---
 
 ## Архитектура
 
-Проект построен как **Modular Monolith** на единой БД PostgreSQL, общей авторизации, центре уведомлений и очередях BullMQ:
+AniSync построен как **Modular Monolith** на единой БД PostgreSQL, общей авторизации, центре уведомлений и очередях BullMQ:
 
 ```mermaid
 flowchart LR
-    U([Пользователь]) <-->|UI & API| W[Next.js Web]
+    U([Пользователь]) <-->|PWA & API| W[Next.js Web]
     W <--> PG[(PostgreSQL)]
     W <--> R[(Redis)]
+    W <--> MC[(WebP Media Cache)]
 
     subgraph Background Services
-        S[Scheduler] -->|Cron-задачи| R
-        WK[Worker] <-->|Очереди BullMQ| R
+        S[Scheduler] -->|Cron| R
+        WK[Worker] <-->|BullMQ| R
         WK <--> PG
     end
 
-    W <-->|Каталоги & Детали| LIVE[IGDB / Steam / TMDB]
-    WK <-->|Синхронизация & Поиск| API[Shikimori / MAL / AniList / TMDB / Prowlarr / Telegram]
+    W <-->|Каталоги & Арты| LIVE[TMDB / Fanart.tv / Taizen / IGDB / Steam]
+    WK <-->|Синхронизация & Раздачи| API[Shikimori / MAL / AniList / OpenStream TWS / Telegram]
 ```
 
-### Процессы
-1. **`web`** — Next.js 15 App Router (UI + API routes). При старте автоматически применяет Drizzle-миграции (`RUN_MIGRATIONS=true`).
-2. **`scheduler`** — периодически ставит задачи в очереди (обновление расписания, метаданных, сканирование торрентов, очистка истории).
-3. **`worker`** — выполняет фоновые задачи BullMQ (синхронизация библиотек, поиск и обновление раздач, отправка уведомлений).
+### Компоненты системы
+- **`web`** — Next.js 15 App Router (UI, публичное и внутреннее API, раздача локальных WebP-ассетов и композитных обложек Telegram).
+- **`scheduler`** — планировщик периодических задач (обновление расписаний, метаданных, сканирование раздач, обслуживание кеша).
+- **`worker`** — исполнитель фоновых очередей BullMQ (синхронизация библиотек, поиск торрентов, доставка уведомлений).
 
 ---
 
 ## Безопасность
 
-- **Регистрация закрыта по умолчанию (`REGISTRATION_OPEN=false`)** — подходит для приватных self-hosted инстансов; первый администратор создаётся через `pnpm admin:bootstrap`.
-- **Сессии и API-ключи:** хранятся в БД в виде SHA-256 хешей; при смене пароля все активные сессии отзываются в одной транзакции.
-- **Шифрование секретов:** персональные ключи интеграций шифруются AES-256-GCM с привязкой к пользователю (AAD) и поддержкой плановой ротации через `IGDB_ENCRYPTION_KEY_PREVIOUS`.
-- **Аватары профиля:** серверная проверка magic bytes (разрешены только PNG, JPEG, WebP ≤ 256 КиБ, SVG/HTML отклоняются), раздача с `X-Content-Type-Options: nosniff`.
+- **Закрытая регистрация по умолчанию** (`REGISTRATION_OPEN=false`) для приватных и семейных инстансов.
+- **Сессии и внешние API-ключи (`/api/v1/external/*`):** хранятся в БД только в виде SHA-256 хешей; при смене пароля все активные сессии отзываются транзакционно.
+- **Шифрование пользовательских секретов:** AES-256-GCM с привязкой к пользователю (AAD) и поддержкой плановой ротации ключей.
+- **Защита медиа-эндпоинтов:** строгая валидация magic bytes для аватаров (PNG/JPEG/WebP ≤ 256 КиБ, `X-Content-Type-Options: nosniff`), хеш-реестр ассетов и защита от SSRF (блокировка приватных и внутренних адресов).
 - **PostgreSQL TLS:** корректная проверка CA и имени хоста для режимов `verify-ca` и `verify-full`.
 
 ---
 
 ## Технологический стек
 
-- **Frontend & Backend:** Next.js 15 (App Router), React 19, TypeScript 5
-- **State & i18n:** TanStack Query v5, `next-intl` (cookie-based RU/EN)
-- **UI & Styling:** Tailwind CSS, Radix UI / shadcn/ui, Lucide Icons
-- **Database & ORM:** PostgreSQL 16+, Drizzle ORM
-- **Queues & Cache:** Redis, BullMQ
-- **PWA:** Serwist
-- **Deployment:** Docker Compose (`web`, `worker`, `scheduler`), Coolify-ready
-
----
-
-## Быстрый старт
-
-### Требования
-- Node.js 20+ и `pnpm` 9+
-- PostgreSQL 16+ и Redis 7+
-
-### Локальная разработка
-```bash
-pnpm install
-cp .env.example .env
-# Заполните DATABASE_URL, REDIS_URL, JWT_SECRET и нужные ключи интеграций
-pnpm db:migrate
-pnpm dev
-```
-
-Для фоновых задач в отдельных терминалах:
-```bash
-pnpm worker
-pnpm scheduler
-```
-
-Создание первого администратора (если `REGISTRATION_OPEN=false`):
-```bash
-pnpm admin:bootstrap
-```
-
-### Основные переменные окружения
-
-Полный шаблон находится в [`.env.example`](.env.example), подробная опись — в [`docs/ENV_INVENTORY.md`](docs/ENV_INVENTORY.md).
-
-| Группа | Переменные | Назначение |
-| :--- | :--- | :--- |
-| **База и кеш** | `DATABASE_URL`, `REDIS_URL`, `BULLMQ_PREFIX` | Подключение к PostgreSQL и Redis |
-| **Безопасность** | `JWT_SECRET`, `CRON_SECRET`, `INTERNAL_SERVICE_SECRET`, `IGDB_ENCRYPTION_KEY` | Сессии, внутренние задачи, шифрование ключей |
-| **Модули и доступ** | `RELEASES_MODULE_ENABLED`, `TORRENTS_MODULE_ENABLED`, `GAMES_MODULE_ENABLED`, `REGISTRATION_OPEN` (+ `NEXT_PUBLIC_*`) | Включение модулей и управление регистрацией |
-| **Аниме** | `SHIKIMORI_*`, `MYANIMELIST_*`, `ANILIST_*` | OAuth-интеграции аниме-трекеров |
-| **Фильмы и сериалы** | `TMDB_API_KEY`, `TRAKT_CLIENT_ID`, `WATCHMODE_API_KEY` | Каталог, даты цифровых релизов и бэкдропы |
-| **Игры** | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | Общий каталог IGDB (Twitch Developer App) |
-| **Торренты и Telegram** | `PROWLARR_URL`, `PROWLARR_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Мониторинг раздач и Rich-уведомления |
-
-### Проверки качества
-```bash
-pnpm test
-pnpm lint
-pnpm typecheck
-pnpm build
-```
-
-### Docker Compose
-```bash
-docker compose up -d --build
-```
+- **Core:** Next.js 15 (App Router), React 19, TypeScript 5
+- **UI & i18n:** Tailwind CSS, Radix UI / shadcn/ui, Lucide Icons, `next-intl` (RU / EN)
+- **Data & Queues:** PostgreSQL, Drizzle ORM, Redis, BullMQ, TanStack Query v5
+- **Media & PWA:** `sharp` (WebP-оптимизация и композит обложек), Serwist PWA
+- **Deployment:** Docker Compose (`web`, `worker`, `scheduler`), Coolify
 
 ---
 
 ## Документация
 
-- [docs/CHANGELOG.md](docs/CHANGELOG.md) — журнал изменений
-- [docs/PLATFORM_ARCHITECTURE.md](docs/PLATFORM_ARCHITECTURE.md) — архитектура платформы
-- [docs/API_ARCHITECTURE.md](docs/API_ARCHITECTURE.md) — архитектура API и [OpenAPI внешнего API](docs/openapi/external-v1.yaml)
-- [docs/DB_ARCHITECTURE.md](docs/DB_ARCHITECTURE.md) — схема БД и миграции
-- [docs/ENV_INVENTORY.md](docs/ENV_INVENTORY.md) — полный справочник переменных окружения
-- [docs/COOLIFY_DEPLOY.md](docs/COOLIFY_DEPLOY.md) — развёртывание в Coolify
-- [docs/modules/TORRENTS_ARCHITECTURE.md](docs/modules/TORRENTS_ARCHITECTURE.md) — архитектура модуля торрентов и Telegram
+- [Журнал изменений](docs/CHANGELOG.md)
+- [Архитектура платформы](docs/PLATFORM_ARCHITECTURE.md)
+- [Архитектура API](docs/API_ARCHITECTURE.md) и [OpenAPI внешнего API](docs/openapi/external-v1.yaml)
+- [Схема БД и миграции](docs/DB_ARCHITECTURE.md)
+- [Архитектура модуля Аниме](docs/modules/ANIME_ARCHITECTURE.md)
+- [Архитектура модуля Торрентов и Telegram](docs/modules/TORRENTS_ARCHITECTURE.md)
+- [Архитектура цифровых релизов фильмов](docs/modules/MOVIE_DIGITAL_RELEASE_ARCHITECTURE.md)
+- [Навигация и URL-состояние](docs/NAVIGATION_ARCHITECTURE.md)
+- [Справочник переменных окружения](docs/ENV_INVENTORY.md)
 
 ---
 

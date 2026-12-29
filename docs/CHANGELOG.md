@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-29 · docs/public-repo-refresh · Актуализация публичного `README.md`, `docs/ENV_INVENTORY.md` и метаданных GitHub
+
+- **Изменённые файлы:** `README.md`, `docs/ENV_INVENTORY.md`, `docs/CHANGELOG.md`.
+- `README.md` переработан в формат публичной витрины проекта: убраны инструкции локальной разработки и деплоя, добавлены актуальные описания OpenStream TWS, локализованных логотипов поверх чистых backdrops (TMDB + Fanart.tv + Taizen), автономного 3-уровневого WebP-кеша медиа, защиты ручных правок метаданных и нативных Telegram Rich Messages с композитными обложками.
+- `docs/ENV_INVENTORY.md` актуализирован под текущие переменные (`TWS_*`, `FANART_TV_API_KEY`, `MEDIA_CACHE_DIR`, `IGDB_*`, `TRAKT_CLIENT_ID`), удалены устаревшие архивные секции.
+- На GitHub (`denis-ershov/anisync`) обновлены описание репозитория, homepage (`https://anisync.ru`) и topics.
+- Изменений кода и миграций БД нет.
+
 ## 2026-12-29 · fix/media-card-title-below-artwork · Отображение названия тайтла под изображением во всех карточках `MediaCard`
 
 - **Изменённые файлы:** `apps/web/src/components/shared/media-card.tsx`, `docs/CHANGELOG.md`.
