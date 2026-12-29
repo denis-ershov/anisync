@@ -547,7 +547,8 @@ export class ReleaseCatalogAggregator {
 
   static async getUpcoming(lang = 'en', options: CatalogOptions = {}): Promise<UpcomingCatalogResult> {
     const page = options.page && options.page > 0 ? Math.floor(options.page) : 1;
-    const pageSize = options.pageSize && options.pageSize > 0 ? Math.min(Math.floor(options.pageSize), 100) : 25;
+    const pageSize =
+      options.pageSize && options.pageSize > 0 ? Math.min(Math.floor(options.pageSize), 100) : 24;
     const type = options.type ?? 'all';
     const sort = options.sort ?? 'popularity';
     const genreIds = normalizePoolGenreIds(options);

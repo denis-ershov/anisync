@@ -31,8 +31,9 @@ test('parsePositiveIntParam and parsePageSizeParam sanitize page and page size',
   assert.equal(parsePositiveIntParam('0', 1), 1);
   assert.equal(parsePositiveIntParam('-5', 1), 1);
   assert.equal(parsePositiveIntParam('abc', 1), 1);
-  assert.equal(parsePageSizeParam('50', 25), 50);
-  assert.equal(parsePageSizeParam('999', 25), 25);
+  assert.equal(parsePageSizeParam('48', 24), 48);
+  assert.equal(parsePageSizeParam('50', 24), 48);
+  assert.equal(parsePageSizeParam('999', 24), 24);
 });
 
 test('parseBoolParam parses 1/true/0/false', () => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-29 · fix/pagination-grid-alignment-24-48-96 · Выравнивание пагинации (`24 / 48 / 96`) под сетки карточек без висящих строк
+
+- **Изменённые файлы:** `apps/web/src/lib/ui/catalog-pagination.ts`, `apps/web/src/lib/services/release-catalog-aggregator.ts`, `apps/web/src/lib/services/releases-precompute-service.ts`, `apps/web/src/components/releases/releases-discover-view.tsx`, `apps/web/src/components/releases/releases-watchlist-view.tsx`, `apps/web/src/components/torrents/torrents-watchlist-view.tsx`, `apps/web/tests/catalog-pagination.test.ts`, `apps/web/tests/url-query.test.ts`, `docs/CHANGELOG.md`.
+- **Единые размеры страниц `[24, 48, 96]` (`DEFAULT_CATALOG_PAGE_SIZE = 24`):** заменены `25 / 50 / 100`, которые оставляли 1–2 «висящие» карточки в последнем ряду 4-колоночной сетки «Кадры» (`frames`). Новые значения кратны `1, 2, 3, 4` и `6` колонкам; старые query-параметры (`?size=25|50|100`) автоматически мапятся в `24|48|96` для обратной совместимости.
+- **Сетка режима «Портреты» (`portraits`):** в каталоге релизов, списке релизов и списке торрентов десктопная сетка выровнена с `lg:grid-cols-5` на `lg:grid-cols-6`, чтобы все полные страницы были ровными в любом режиме просмотра (`frames`, `portraits`, `list`).
+- Миграций БД и breaking changes нет.
+
 ## 2026-12-29 · feat/torrent-metadata-backdrop-logo-override · Ручное переопределение фона (backdrop) и логотипа в метаданных торрентов
 
 - **Изменённые и добавленные файлы:** `apps/web/src/lib/db/schema.ts`, `apps/web/drizzle/0020_torrent_watchlist_backdrop_logo.sql`, `apps/web/drizzle/meta/_journal.json`, `apps/web/src/lib/torrents/types.ts`, `apps/web/src/app/api/torrents/watchlist/[id]/route.ts`, `apps/web/src/lib/services/torrent-local-store.ts`, `apps/web/src/lib/services/torrent-watcher-service.ts`, `apps/web/src/lib/integrations/telegram/live-sample.ts`, `apps/web/src/lib/integrations/telegram/backdrop-banner.ts`, `apps/web/src/app/api/media/backdrop-banner/route.ts`, `apps/web/src/components/torrents/torrent-preferences-dialog.tsx`, `apps/web/src/components/torrents/torrent-watchlist-card.tsx`, `apps/web/src/components/torrents/torrent-watchlist-detail-modal.tsx`, `apps/web/messages/ru.json`, `apps/web/messages/en.json`, `apps/web/tests/tmdb-backdrops.test.ts`, `docs/modules/TORRENTS_ARCHITECTURE.md`, `docs/CHANGELOG.md`.

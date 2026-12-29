@@ -8,17 +8,23 @@ import {
   toCatalogPageSize,
 } from '../src/lib/ui/catalog-pagination';
 
-test('catalog page sizes are 25/50/100 and divisible by 5-column grid', () => {
-  assert.deepEqual([...CATALOG_PAGE_SIZES], [25, 50, 100]);
+test('catalog page sizes are 24/48/96 and divisible by 2, 3, 4, and 6-column grids', () => {
+  assert.deepEqual([...CATALOG_PAGE_SIZES], [24, 48, 96]);
   for (const size of CATALOG_PAGE_SIZES) {
-    assert.equal(size % 5, 0);
+    assert.equal(size % 2, 0);
+    assert.equal(size % 3, 0);
+    assert.equal(size % 4, 0);
+    assert.equal(size % 6, 0);
   }
-  assert.equal(DEFAULT_CATALOG_PAGE_SIZE, 25);
+  assert.equal(DEFAULT_CATALOG_PAGE_SIZE, 24);
 });
 
-test('toCatalogPageSize validates and falls back', () => {
-  assert.equal(isCatalogPageSize(25), true);
-  assert.equal(isCatalogPageSize(24), false);
-  assert.equal(toCatalogPageSize('50'), 50);
+test('toCatalogPageSize validates, maps legacy 25/50/100 values, and falls back', () => {
+  assert.equal(isCatalogPageSize(24), true);
+  assert.equal(isCatalogPageSize(25), false);
+  assert.equal(toCatalogPageSize('48'), 48);
+  assert.equal(toCatalogPageSize('25'), 24);
+  assert.equal(toCatalogPageSize('50'), 48);
+  assert.equal(toCatalogPageSize('100'), 96);
   assert.equal(toCatalogPageSize('7'), DEFAULT_CATALOG_PAGE_SIZE);
 });

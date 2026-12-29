@@ -92,7 +92,7 @@ test('устаревший снимок отдаётся без сети с пр
   await cacheWrite(key, { items, updatedAt: Date.now() - 3_600_000 }, 86_400_000);
   t.mock.method(globalThis, 'fetch', () => { throw new Error('Сеть недоступна'); });
   const result = await ReleaseCatalogAggregator.getUpcoming('en', { type: 'movie', sort: 'rating', page: 2 });
-  assert.deepEqual(result.items, items.slice(25));
+  assert.deepEqual(result.items, items.slice(24));
   assert.equal(result.totalPages, 2);
   assert.equal(result.totalResults, 30);
   assert.equal(result.hasPreviousPage, true);
@@ -163,7 +163,7 @@ test('фоновый прогрев публикует общий пул, пов
   t.mock.method(globalThis, 'fetch', () => { throw new Error('Готовый пул не должен требовать сеть'); });
   await ReleaseCatalogAggregator.refreshUpcoming('en', { type: 'movie', sort: 'releaseDate' });
   const result = await ReleaseCatalogAggregator.getUpcoming('en', { type: 'movie', sort: 'releaseDate', page: 2 });
-  assert.equal(result.items.length, 15);
+  assert.equal(result.items.length, 16);
   assert.equal(result.totalResults, 40);
   assert.equal(result.totalPages, 2);
 });
