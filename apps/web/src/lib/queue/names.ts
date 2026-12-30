@@ -18,6 +18,7 @@ export const JOB_NAMES = {
   processEntrySyncDrain: 'process-entry-sync-drain',
   refreshScheduleSlice: 'refresh-schedule-slice',
   runMaintenanceCleanup: 'run-maintenance-cleanup',
+  syncAnimapDataset: 'sync-animap-dataset',
   precomputeReleasesCatalog: 'precompute-releases-catalog',
   refreshReleaseWatchlist: 'refresh-release-watchlist',
   runTorrentWatcherScan: 'run-torrent-watcher-scan',

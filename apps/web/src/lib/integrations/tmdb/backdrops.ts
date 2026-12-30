@@ -3,6 +3,10 @@ import { and, eq } from 'drizzle-orm';
 import { cacheRead, cacheWrite } from '@/lib/cache/store';
 import { env } from '@/lib/config';
 import { db, mediaVisualCache } from '@/lib/db';
+import {
+  cacheAnimapTmdbTvId,
+  lookupAnimapByMalId,
+} from '@/lib/integrations/animap/client';
 import { fetchFanartLogo } from '@/lib/integrations/fanart/client';
 import {
   fetchTaizenAnimeArtwork,
@@ -683,8 +687,17 @@ export async function resolveCleanBackdropByTitle(
   return visuals.backdropUrl;
 }
 
+async function resolveTmdbTvIdByTvdbId(tvdbId: number): Promise<number | null> {
+  const data = await fetchTmdbJson<{
+    tv_results?: Array<{ id?: number }>;
+  }>(`/find/${Math.trunc(tvdbId)}`, { external_source: 'tvdb_id' });
+  const id = data?.tv_results?.[0]?.id;
+  return id && Number.isFinite(id) && id > 0 ? Math.trunc(id) : null;
+}
+
 /**
  * Каскадное разрешение 16:9 фона и оригинального логотипа для аниме:
+ * 0) Локальный датасет `animap` (`anime_id_mappings`) по `malId` → `tmdbMovieId` / `tmdbTvId` / `tvdbId → TMDB /find`;
  * 1) Taizen по `malId` → точный `tmdbId` → TMDB textless 16:9 backdrop + JA/EN logo (+ Fanart.tv);
  * 2) Taizen `artwork` (`SHOW4KBACKGROUND` / `SHOWBACKGROUND` без текста) + логотип из TMDB если найден;
  * 3) Taizen `bannerImage`;
@@ -720,6 +733,39 @@ export async function resolveAnimeMediaVisuals(options: {
           dbCached.backdropUrl || dbCached.logoUrl ? BACKDROP_CACHE_TTL_MS : BACKDROP_MISS_TTL_MS,
         );
         return dbCached;
+      }
+    }
+
+    // 0. Локальный кросс-ID маппинг из cplieger/animap (быстро, без внешнего Taizen API)
+    const animap = await lookupAnimapByMalId(malId);
+    if (animap) {
+      const animapRefs: Array<{ type: 'tv' | 'movie'; id: number }> = [];
+      const isMovie = options.mediaType === 'movie' || animap.mediaType === 'MOVIE';
+      let resolvedTmdbTvId = animap.tmdbTvId;
+      if (!resolvedTmdbTvId && !isMovie && animap.tvdbId) {
+        resolvedTmdbTvId = await resolveTmdbTvIdByTvdbId(animap.tvdbId);
+        if (resolvedTmdbTvId) {
+          void cacheAnimapTmdbTvId(animap.anilistId, resolvedTmdbTvId);
+        }
+      }
+      if (isMovie) {
+        if (animap.tmdbMovieId) animapRefs.push({ type: 'movie', id: animap.tmdbMovieId });
+        if (resolvedTmdbTvId) animapRefs.push({ type: 'tv', id: resolvedTmdbTvId });
+      } else {
+        if (resolvedTmdbTvId) animapRefs.push({ type: 'tv', id: resolvedTmdbTvId });
+        if (animap.tmdbMovieId) animapRefs.push({ type: 'movie', id: animap.tmdbMovieId });
+      }
+      for (const ref of animapRefs) {
+        const visuals = await resolveMediaVisualsByTmdbId(ref.type, ref.id, {
+          isAnime: true,
+          originalLanguage: 'ja',
+          forceRefresh: options.forceRefresh,
+        });
+        if (visuals.backdropUrl) {
+          await writeVisualCacheToDb(dbType, dbKey, visuals);
+          await cacheWrite(malCacheKey, visuals, BACKDROP_CACHE_TTL_MS);
+          return visuals;
+        }
       }
     }
 

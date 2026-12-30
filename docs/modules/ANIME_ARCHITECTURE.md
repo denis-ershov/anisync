@@ -41,7 +41,7 @@
 6. Schedule: PTW + `currently_airing` импортируется даже без `nextEpisodeDate` (MAL).
 7. Неполные даты анонсов (`YYYY`, `YYYY-MM`) хранятся без синтеза `YYYY-01-01` (`formatFuzzyDate`) и не попадают в слоты конкретных дней расписания (`isExactIsoDateString`).
 8. Еженедельные онгоинги, вышедшие сегодня раньше по времени (когда провайдер уже сдвинул `nextEpisodeDate` на `+7 дней`), удерживаются на сегодняшнем дне (`getAiredEarlierTodayInstant`) с защитой от премьер через 7 дней.
-9. Фоны аниме (`GET /api/media/backdrop?anime=1&malId=...`) разрешаются каскадом: `Taizen GraphQL (idMal → exact tmdbId)` → TMDB textless 16:9 → Taizen 4K/HD `artwork` (`lang: null`) → Taizen `bannerImage` → строгий TMDB title fallback (с проверкой совпадения токенов названия).
+9. Фоны и логотипы аниме (`GET /api/media/backdrop?anime=1&malId=...`) разрешаются каскадом: локальный кросс-ID датасет `cplieger/animap` (`anime_id_mappings`, еженедельная синхронизация BullMQ с проверкой SHA-256 → `tmdbMovieId` / `tmdbTvId` / `tvdbId → TMDB /find`) → `Taizen GraphQL (idMal → exact tmdbId)` → TMDB textless 16:9 + JA/EN логотипы (+ Fanart.tv) → Taizen 4K/HD `artwork` (`lang: null`) → Taizen `bannerImage` → строгий TMDB title fallback (с проверкой совпадения токенов названия). Этот же `anime_id_mappings` ускоряет склейку `AniList ↔ MAL` на `/seasons`.
 
 ## Primary unavailable (Shikimori цензура / удалён каталог)
 

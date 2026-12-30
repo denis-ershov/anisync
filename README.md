@@ -154,3 +154,5 @@ flowchart LR
 ## Лицензия
 
 Распространяется под лицензией **MIT**. © 2025–2026 [Denis Ershov](LICENSE)
+
+Кросс-ID маппинг аниме использует открытый датасет [cplieger/animap](https://github.com/cplieger/animap) (лицензия **ODbL 1.0**).

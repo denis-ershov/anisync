@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-30 · feat/animap-cross-id-sync · Интеграция датасета `cplieger/animap` (AniList ↔ MAL ↔ AniDB ↔ TVDB ↔ TMDB)
+
+- **Изменённые и добавленные файлы:** `apps/web/src/lib/db/schema.ts`, `apps/web/drizzle/0022_anime_id_mappings.sql`, `apps/web/drizzle/meta/_journal.json`, `apps/web/src/lib/integrations/animap/client.ts`, `apps/web/src/lib/integrations/tmdb/backdrops.ts`, `apps/web/src/lib/services/anime-season-service.ts`, `apps/web/src/lib/queue/names.ts`, `apps/web/src/lib/queue/scheduler.ts`, `apps/web/src/lib/queue/workers.ts`, `apps/web/tests/animap.test.ts`, `README.md`, `docs/CHANGELOG.md`.
+- **Миграция БД (`0022_anime_id_mappings.sql`):** добавлена компактная таблица `anime_id_mappings` (`anilist_id`, `mal_id`, `anidb_id`, `tvdb_id`, `tmdb_tv_id`, `tmdb_movie_id`, `media_type`, `source_hash`, `updated_at`) с индексами по `anilist_id`, `mal_id` и `anidb_id`.
+- **Синхронизация `animap.json` (`animap/client.ts`, BullMQ):** добавлена еженедельная фоновая задача (`sync-animap-dataset`, понедельник 04:30 UTC + стартовая проверка) в очереди `maintenance.cleanup`: сначала сверяется 78-байтный `.sha256` с `source_hash` (без скачивания 11.5 МБ JSON при совпадении), затем проверяется SHA-256 и выполняется батч-UPSERT с поддержкой схем v2 и v3.
+- **Фоны, логотипы и сезоны:** `resolveAnimeMediaVisuals` сначала проверяет `anime_id_mappings` по `malId` (прямой `tmdbMovieId` / `tmdbTvId` / `tvdbId → TMDB /find` с сохранением результата в БД), сохраняя прежний каскад `Taizen → TMDB search` как fallback; `anime-season-service.ts` использует `anime_id_mappings` для дозаполнения `malId` до дедупликации и мгновенного восстановления ссылок AniList при 429.
+- **Тесты и атрибуция:** добавлены юнит-тесты `tests/animap.test.ts`; в `README.md` добавлена атрибуция ODbL 1.0. Breaking changes нет.
+
 ## 2026-12-29 · docs/public-repo-refresh · Актуализация публичного `README.md`, `docs/ENV_INVENTORY.md` и метаданных GitHub
 
 - **Изменённые файлы:** `README.md`, `docs/ENV_INVENTORY.md`, `docs/CHANGELOG.md`.

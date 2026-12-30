@@ -12,6 +12,10 @@ import {
   type SeasonalRawAnime,
 } from '@/lib/anime-seasons';
 import { animeCatalog, animeServiceIds, db } from '@/lib/db';
+import {
+  lookupAnimapAniListIdsByMalIds,
+  lookupAnimapMalIdsByAnilistIds,
+} from '@/lib/integrations/animap/client';
 import type { IntegrationServiceName, LibraryStatus } from '@/lib/integrations/provider-types';
 import { createLogger } from '@/lib/observability/logger';
 import { IntegrationService } from '@/lib/services/integration-service';
@@ -1132,19 +1136,43 @@ export class AnimeSeasonService {
       }
     }
 
+    // Дозаполняем отсутствующий malId у AniList-карточек из локального animap до дедупликации
+    const anilistBatch = batchesBySource.find((b) => b.service === 'anilist');
+    if (anilistBatch && anilistBatch.items.length > 0) {
+      const missingMalAlIds = anilistBatch.items
+        .filter((it) => !it.malId)
+        .map((it) => Number.parseInt(it.externalAnimeId, 10))
+        .filter((id) => Number.isInteger(id) && id > 0);
+      if (missingMalAlIds.length > 0) {
+        const animapMalByAl = await lookupAnimapMalIdsByAnilistIds(missingMalAlIds);
+        for (const it of anilistBatch.items) {
+          if (!it.malId) {
+            const alId = Number.parseInt(it.externalAnimeId, 10);
+            const mappedMal = animapMalByAl.get(alId);
+            if (mappedMal) it.malId = mappedMal;
+          }
+        }
+      }
+    }
+
     const rawItems = mergeAndDeduplicateSeasonalAnime(batchesBySource, effectivePrimaryService);
 
-    // Локальный fallback из БД для ссылок AniList (выручает при временном 429 у AniList API)
+    // Локальный fallback из БД + animap для ссылок AniList (выручает при временном 429 у AniList API)
     const missingLocalAlMalIds = rawItems
       .filter((raw) => raw.malId != null && raw.malId > 0 && !raw.urls?.anilist)
       .map((raw) => raw.malId as number);
-    const localAlByMal =
-      missingLocalAlMalIds.length > 0 ? await lookupLocalAniListIdsByMalId(missingLocalAlMalIds) : new Map<number, string>();
+    const [localAlByMal, animapAlByMal] =
+      missingLocalAlMalIds.length > 0
+        ? await Promise.all([
+            lookupLocalAniListIdsByMalId(missingLocalAlMalIds),
+            lookupAnimapAniListIdsByMalIds(missingLocalAlMalIds),
+          ])
+        : [new Map<number, string>(), new Map<number, string>()];
 
-    // Если у тайтла известен malId, всегда сохраняем прямую ссылку на MyAnimeList (+ AniList из локального каталога при наличии)
+    // Если у тайтла известен malId, всегда сохраняем прямую ссылку на MyAnimeList (+ AniList из локального каталога/animap)
     for (const raw of rawItems) {
       if (raw.malId != null && raw.malId > 0) {
-        const localAlId = localAlByMal.get(raw.malId);
+        const localAlId = localAlByMal.get(raw.malId) ?? animapAlByMal.get(raw.malId);
         raw.externalIds = {
           ...(raw.externalIds ?? { [raw.service]: raw.externalAnimeId }),
           myanimelist: raw.externalIds?.myanimelist ?? String(raw.malId),

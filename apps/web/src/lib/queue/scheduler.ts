@@ -37,6 +37,28 @@ export async function registerRepeatableJobs() {
     }
   );
 
+  // Еженедельная синхронизация датасета cplieger/animap (каждый понедельник в 04:30 UTC) + быстрая проверка при старте
+  await cleanupQueue.add(
+    JOB_NAMES.syncAnimapDataset,
+    {},
+    {
+      repeat: {
+        pattern: '30 4 * * 1',
+      },
+      jobId: 'animap-sync-weekly',
+      ...REPEATABLE_JOB_RETENTION,
+    }
+  );
+  await cleanupQueue.add(
+    JOB_NAMES.syncAnimapDataset,
+    {},
+    {
+      jobId: `animap-sync-startup-${new Date().toISOString().slice(0, 10)}`,
+      removeOnComplete: true,
+      removeOnFail: 20,
+    }
+  );
+
   const precomputeQueue = new Queue(QUEUE_NAMES.releasesPrecompute, {
     connection,
     prefix,

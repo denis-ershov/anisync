@@ -903,5 +903,27 @@ export const mediaAssets = pgTable(
   }),
 );
 
+/** Кросс-ID маппинг аниме из датасета cplieger/animap (ODbL 1.0): AniList ↔ MAL ↔ AniDB ↔ TVDB ↔ TMDB. */
+export const animeIdMappings = pgTable(
+  'anime_id_mappings',
+  {
+    id: serial('id').primaryKey(),
+    anilistId: integer('anilist_id').notNull(),
+    malId: integer('mal_id'),
+    anidbId: integer('anidb_id'),
+    tvdbId: integer('tvdb_id'),
+    tmdbTvId: integer('tmdb_tv_id'),
+    tmdbMovieId: integer('tmdb_movie_id'),
+    mediaType: text('media_type'),
+    sourceHash: text('source_hash'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    anilistUniqueIdx: uniqueIndex('anime_id_mappings_anilist_idx').on(table.anilistId),
+    malIdx: index('anime_id_mappings_mal_idx').on(table.malId),
+    anidbIdx: index('anime_id_mappings_anidb_idx').on(table.anidbId),
+  }),
+);
+
 export type TorrentNotificationLog = typeof torrentNotificationLog.$inferSelect;
 export type NewTorrentNotificationLog = typeof torrentNotificationLog.$inferInsert;

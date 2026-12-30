@@ -1,6 +1,7 @@
 import { Worker, type Job } from 'bullmq';
 
 import { createLogger } from '@/lib/observability/logger';
+import { syncAnimapDataset } from '@/lib/integrations/animap/client';
 import { runRetentionCleanup } from '@/lib/maintenance/retention';
 import { closeQueues } from '@/lib/queue/queues';
 import { getBullMqPrefix, getQueueConnectionOptions } from '@/lib/queue/redis';
@@ -56,6 +57,11 @@ async function handleEntrySyncJob(job: Job<{ entryId?: number; changeId?: number
 }
 
 async function handleMaintenanceCleanupJob(job: Job) {
+  if (job.name === JOB_NAMES.syncAnimapDataset) {
+    const result = await syncAnimapDataset();
+    log.info({ jobId: job.id, result }, 'Animap dataset sync finished');
+    return result;
+  }
   const result = await runRetentionCleanup();
   log.info({ jobId: job.id, result }, 'Maintenance cleanup executed');
   return result;
