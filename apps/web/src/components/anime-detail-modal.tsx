@@ -20,9 +20,11 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 
 import {
+  AnimeLicensingSection,
   EpisodeProgressMeter,
   MediaDetailDialog,
   SourceChip,
+  useAnimeLicensing,
   useMediaVisuals,
 } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -209,6 +211,17 @@ export function AnimeDetailModal({
     isAnime: true,
   });
   const cleanBackdrop = visuals.backdropUrl;
+
+  const anilistLink = anime.serviceLinks?.find((link) => link.service === 'anilist');
+  const parsedAnilistId = anilistLink ? Number(anilistLink.externalAnimeId) : null;
+  const { data: licensing } = useAnimeLicensing({
+    enabled: open,
+    malId: anime.malId ?? null,
+    anilistId:
+      parsedAnilistId != null && Number.isInteger(parsedAnilistId) && parsedAnilistId > 0
+        ? parsedAnilistId
+        : null,
+  });
 
   const primaryTitle = anime.titleRussian || anime.titleRomaji;
   const secondaryTitle =
@@ -463,19 +476,28 @@ export function AnimeDetailModal({
               </div>
             </dl>
 
-            {anime.serviceLinks && anime.serviceLinks.length > 0 ? (
+            <AnimeLicensingSection info={licensing} currentTitle={primaryTitle} locale={locale} />
+
+            {(anime.serviceLinks && anime.serviceLinks.length > 0) || licensing?.kinopoiskUrl ? (
               <section className="space-y-2">
                 <h3 className="text-sm font-extrabold tracking-tight">
                   {locale === 'ru' ? 'На сервисах' : 'External links'}
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  {anime.serviceLinks.map((link) => (
+                  {anime.serviceLinks?.map((link) => (
                     <SourceChip
                       key={`${link.service}-${link.externalAnimeId}`}
                       href={link.url}
                       label={serviceLabel(link.service)}
                     />
                   ))}
+                  {licensing?.kinopoiskUrl ? (
+                    <SourceChip
+                      href={licensing.kinopoiskUrl}
+                      label={locale === 'ru' ? 'Кинопоиск' : 'Kinopoisk'}
+                      tone="kinopoisk"
+                    />
+                  ) : null}
                 </div>
               </section>
             ) : null}

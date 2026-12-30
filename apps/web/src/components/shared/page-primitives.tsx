@@ -129,7 +129,7 @@ export function ViewModeSwitch({
   );
 }
 
-export type SourceChipTone = 'iris' | 'imdb' | 'tmdb' | 'trakt' | 'letterboxd';
+export type SourceChipTone = 'iris' | 'imdb' | 'tmdb' | 'trakt' | 'letterboxd' | 'kinopoisk';
 
 const SOURCE_CHIP_TONE_CLASSES: Record<SourceChipTone, string> = {
   iris: 'bg-[var(--iris)]/12 text-[var(--iris)] hover:bg-[var(--iris)]/22',
@@ -137,6 +137,7 @@ const SOURCE_CHIP_TONE_CLASSES: Record<SourceChipTone, string> = {
   tmdb: 'bg-sky-400/15 text-sky-600 hover:bg-sky-400/25 dark:text-sky-300',
   trakt: 'bg-rose-500/15 text-rose-600 hover:bg-rose-500/25 dark:text-rose-300',
   letterboxd: 'bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/25 dark:text-emerald-300',
+  kinopoisk: 'bg-orange-500/14 text-orange-600 hover:bg-orange-500/22 dark:text-orange-300',
 };
 
 export function SourceChip({

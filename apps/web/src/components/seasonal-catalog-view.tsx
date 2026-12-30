@@ -17,6 +17,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 
 import {
+  AnimeLicensingSection,
   EpisodeProgressMeter,
   MediaCard,
   MediaDetailDialog,
@@ -25,6 +26,7 @@ import {
   SourceChip,
   StateBlock,
   SubNav,
+  useAnimeLicensing,
   useMediaVisuals,
   ViewModeSwitch,
   type CatalogViewMode,
@@ -211,6 +213,19 @@ export function SeasonalCatalogView() {
     isAnime: true,
   });
   const detailBackdrop = detailVisuals.backdropUrl;
+
+  const detailRawAnilistId =
+    detailItem?.externalIds?.anilist ??
+    (detailItem?.service === 'anilist' ? detailItem.externalAnimeId : null);
+  const detailAnilistId = detailRawAnilistId ? Number(detailRawAnilistId) : null;
+  const { data: detailLicensing } = useAnimeLicensing({
+    enabled: Boolean(detailItem),
+    malId: detailItem?.malId ?? null,
+    anilistId:
+      detailAnilistId != null && Number.isInteger(detailAnilistId) && detailAnilistId > 0
+        ? detailAnilistId
+        : null,
+  });
 
   const requestId = useRef(0);
   const loadSeason = useCallback(
@@ -847,6 +862,12 @@ export function SeasonalCatalogView() {
                 </p>
               </section>
 
+              <AnimeLicensingSection
+                info={detailLicensing}
+                currentTitle={detailItem.title}
+                locale={locale}
+              />
+
               <section className="space-y-2">
                 <h3 className="text-sm font-extrabold">
                   {locale === 'ru' ? 'На сервисах' : 'Sources'}
@@ -857,6 +878,13 @@ export function SeasonalCatalogView() {
                       <SourceChip key={src} href={href} label={tCard(`source.${src}`)} />
                     ) : null,
                   )}
+                  {detailLicensing?.kinopoiskUrl ? (
+                    <SourceChip
+                      href={detailLicensing.kinopoiskUrl}
+                      label={locale === 'ru' ? 'Кинопоиск' : 'Kinopoisk'}
+                      tone="kinopoisk"
+                    />
+                  ) : null}
                 </div>
               </section>
             </>

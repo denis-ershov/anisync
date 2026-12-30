@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-30 · feat/anime-licensing-and-streaming · Лицензиаты и ссылки на стриминги в модалках аниме
+
+- **Изменённые и добавленные файлы:** `apps/web/src/lib/integrations/anime-licensing.ts`, `apps/web/src/app/api/anime/licensing/route.ts`, `apps/web/src/components/shared/anime-licensing-section.tsx`, `apps/web/src/components/shared/index.ts`, `apps/web/src/components/shared/page-primitives.tsx`, `apps/web/src/components/anime-detail-modal.tsx`, `apps/web/src/components/seasonal-catalog-view.tsx`, `apps/web/tests/anime-licensing.test.ts`, `docs/modules/ANIME_ARCHITECTURE.md`, `docs/CHANGELOG.md`.
+- **Серверный агрегатор и API (`anime-licensing.ts`, `GET /api/anime/licensing`):** добавлена параллельная агрегация данных о лицензиатах и прямых ссылках на просмотр с приоритетом РФ-источников (`Shikimori GraphQL` → `AniList GraphQL` → `Jikan/MAL`) и кросс-резолвом `anilistId → malId` через `anime_id_mappings` (`animap`). Очищаются UTM-параметры, игнорируются не-стриминговые и внутренние ссылки (`kind: "shiki"`), страница Кинопоиска выделяется отдельно, результаты кешируются на 7 дней (hit) / 12 часов (miss).
+- **Адаптивный UI (`AnimeLicensingSection`, обе модалки аниме):** в `anime-detail-modal.tsx` и `seasonal-catalog-view.tsx` добавлен компактный блок «Лицензировано» (с официальным русским названием при расхождении) и «Где смотреть» (чипы платформ: РФ-сервисы первыми, затем международные, touch-цели `min-h-10` на мобильных), а в «На сервисах» добавлен кликабельный чип **Кинопоиск** (`tone="kinopoisk"`). Блок автоматически скрывается, если данных нет.
+- **Тесты:** добавлены юнит-тесты `tests/anime-licensing.test.ts` (санитизация URL, приоритеты, дедупликация, fallback Jikan). Миграций БД и breaking changes нет.
+
 ## 2026-12-30 · feat/animap-cross-id-sync · Интеграция датасета `cplieger/animap` (AniList ↔ MAL ↔ AniDB ↔ TVDB ↔ TMDB)
 
 - **Изменённые и добавленные файлы:** `apps/web/src/lib/db/schema.ts`, `apps/web/drizzle/0022_anime_id_mappings.sql`, `apps/web/drizzle/meta/_journal.json`, `apps/web/src/lib/integrations/animap/client.ts`, `apps/web/src/lib/integrations/tmdb/backdrops.ts`, `apps/web/src/lib/services/anime-season-service.ts`, `apps/web/src/lib/queue/names.ts`, `apps/web/src/lib/queue/scheduler.ts`, `apps/web/src/lib/queue/workers.ts`, `apps/web/tests/animap.test.ts`, `README.md`, `docs/CHANGELOG.md`.

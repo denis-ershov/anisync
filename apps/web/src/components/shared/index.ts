@@ -1,4 +1,5 @@
 export { EpisodeProgressMeter, PROGRESS_STATE_COLORS } from './episode-progress-meter';
+export { AnimeLicensingSection, useAnimeLicensing } from './anime-licensing-section';
 export { MediaArtwork } from './media-artwork';
 export { MediaCard, MediaRow, type MediaCardMode } from './media-card';
 export { MediaDetailDialog } from './media-detail-dialog';
