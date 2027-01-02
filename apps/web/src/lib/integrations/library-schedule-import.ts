@@ -41,14 +41,48 @@ export function isScheduleImportStatus(status: LibraryStatus): boolean {
   return (SCHEDULE_IMPORT_STATUSES as readonly string[]).includes(status);
 }
 
+/** Провайдерный статус «выпуск завершён / отменён» (Shikimori / MAL / AniList). */
+export function isProviderFinishedStatus(status?: string | null): boolean {
+  const normalized = String(status || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  return (
+    normalized === 'released' ||
+    normalized === 'finished' ||
+    normalized === 'finished_airing' ||
+    normalized === 'completed' ||
+    normalized === 'cancelled' ||
+    normalized === 'canceled'
+  );
+}
+
+/**
+ * Отбрасывает синтетический `nextEpisodeDate` у завершённых аниме.
+ * Shikimori GraphQL возвращает `nextEpisodeAt` (проекцию исторического дня/времени эфира)
+ * даже для давно вышедших тайтлов со статусом `released`.
+ */
+export function sanitizeNextEpisodeDate(
+  nextEpisodeDate?: string | null,
+  status?: string | null
+): string | null {
+  if (!nextEpisodeDate || isProviderFinishedStatus(status)) {
+    return null;
+  }
+  const trimmed = nextEpisodeDate.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 /** Дата эфира/старта для фильтра недели. */
 export function getScheduleRelevantDate(entry: {
   nextEpisodeDate?: string | null;
   airedOn?: string | null;
   watchStatus: LibraryStatus;
+  status?: string | null;
 }): Date | null {
-  if (entry.nextEpisodeDate) {
-    const next = new Date(entry.nextEpisodeDate);
+  const effectiveNext = sanitizeNextEpisodeDate(entry.nextEpisodeDate, entry.status);
+  if (effectiveNext) {
+    const next = new Date(effectiveNext);
     if (!Number.isNaN(next.getTime())) {
       return next;
     }
@@ -69,6 +103,7 @@ export function isWithinScheduleImportWindow(
     nextEpisodeDate?: string | null;
     airedOn?: string | null;
     watchStatus: LibraryStatus;
+    status?: string | null;
   },
   now: Date = new Date()
 ): boolean {

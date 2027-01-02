@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { diffDateKeys, isValidDateKey, parseEnumParam } from '@/lib/ui/url-query';
 import { addDaysToDateKey, resolveTimeZone, zonedDateKey } from '@/lib/timezone';
 import { getAiredEarlierTodayInstant } from '@/lib/integrations/schedule-day';
+import { sanitizeNextEpisodeDate } from '@/lib/integrations/library-schedule-import';
 import { useAnimeEntry } from '@/hooks/use-anime-entry';
 import { clearModalParams, updateUrl, useGameUrl } from '@/hooks/use-url-query-sync';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -101,14 +102,15 @@ function getDayOffsetForAnime(
   zone: string,
   now: Date = new Date()
 ): number | null {
-  if (anime.nextEpisodeDate) {
-    const byDate = getDayOffsetForIsoDate(anime.nextEpisodeDate, todayKey, zone);
+  const effectiveNext = sanitizeNextEpisodeDate(anime.nextEpisodeDate, anime.status);
+  if (effectiveNext) {
+    const byDate = getDayOffsetForIsoDate(effectiveNext, todayKey, zone);
     if (byDate !== null) return byDate;
 
     const airedEarlier = getAiredEarlierTodayInstant(
       {
         watchStatus: anime.watchStatus,
-        nextEpisodeDate: anime.nextEpisodeDate,
+        nextEpisodeDate: effectiveNext,
         episodesAired: anime.episodesAired ?? null,
         status: anime.status,
       },

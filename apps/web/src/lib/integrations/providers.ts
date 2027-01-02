@@ -2,6 +2,7 @@ import { env, getProviderCallbackUrl, getShikimoriApiUrl, getShikimoriGraphqlUrl
 import type { UserIntegration } from '@/lib/db/schema';
 import {
   filterLibraryForScheduleImport,
+  sanitizeNextEpisodeDate,
   type FetchLibraryOptions,
 } from '@/lib/integrations/library-schedule-import';
 import type {
@@ -150,7 +151,7 @@ function mapShikimoriRate(rate: ShikimoriRate): ProviderLibraryEntry {
     season: rate.anime.season || null,
     url: rate.anime.url || null,
     coverImage: rate.anime.poster?.originalUrl || rate.anime.poster?.mainUrl || null,
-    nextEpisodeDate: rate.anime.nextEpisodeAt || null,
+    nextEpisodeDate: sanitizeNextEpisodeDate(rate.anime.nextEpisodeAt, rate.anime.status),
     isCensored: Boolean(rate.anime.isCensored),
     genres: (rate.anime.genres || []).map((genre: NonNullable<NonNullable<ShikimoriRate['anime']>['genres']>[number]) => ({
       id: genre.id,
@@ -484,7 +485,7 @@ const shikimoriProvider: ProviderAdapter = {
       season: anime.season || null,
       url: anime.url || null,
       coverImage: anime.poster?.originalUrl || anime.poster?.mainUrl || null,
-      nextEpisodeDate: anime.nextEpisodeAt || null,
+      nextEpisodeDate: sanitizeNextEpisodeDate(anime.nextEpisodeAt, anime.status),
       isCensored: Boolean(anime.isCensored),
       genres: (anime.genres || []).map((genre: any) => ({
         id: genre.id,
@@ -1175,7 +1176,10 @@ const aniListProvider: ProviderAdapter = {
       season: entry.media.season && entry.media.seasonYear ? `${entry.media.season.toLowerCase()}_${entry.media.seasonYear}` : null,
       url: `https://anilist.co/anime/${entry.media.id}`,
       coverImage: entry.media.coverImage?.extraLarge || entry.media.coverImage?.large || entry.media.coverImage?.medium || null,
-      nextEpisodeDate: toIsoOrNull(entry.media.nextAiringEpisode?.airingAt),
+      nextEpisodeDate: sanitizeNextEpisodeDate(
+        toIsoOrNull(entry.media.nextAiringEpisode?.airingAt),
+        entry.media.status
+      ),
       isCensored: Boolean(entry.media.isAdult),
       genres: (entry.media.genres || []).map((genre: string, index: number) => ({
         id: String(index + 1),
@@ -1270,7 +1274,10 @@ const aniListProvider: ProviderAdapter = {
       season: media.season && media.seasonYear ? `${media.season.toLowerCase()}_${media.seasonYear}` : null,
       url: `https://anilist.co/anime/${media.id}`,
       coverImage: media.coverImage?.extraLarge || media.coverImage?.large || media.coverImage?.medium || null,
-      nextEpisodeDate: toIsoOrNull(media.nextAiringEpisode?.airingAt),
+      nextEpisodeDate: sanitizeNextEpisodeDate(
+        toIsoOrNull(media.nextAiringEpisode?.airingAt),
+        media.status
+      ),
       isCensored: Boolean(media.isAdult),
       genres: (media.genres || []).map((genre: string, index: number) => ({
         id: String(index + 1),

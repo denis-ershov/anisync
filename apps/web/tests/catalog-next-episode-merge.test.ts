@@ -45,3 +45,20 @@ test('replace prefers incoming when present', () => {
     '2026-07-31T17:00:00.000Z'
   );
 });
+
+test('finished provider status clears stale nextEpisodeDate in every merge mode', () => {
+  for (const mode of ['replace', 'fill-gaps', 'fill-gaps-next-date'] as const) {
+    assert.equal(
+      resolveNextEpisodeDate('2027-01-02T20:20:00+03:00', '2027-01-02T20:20:00+03:00', mode, 'released'),
+      null
+    );
+    assert.equal(
+      resolveNextEpisodeDate('2027-01-02T20:20:00+03:00', null, mode, 'FINISHED'),
+      null
+    );
+  }
+  assert.equal(
+    resolveNextEpisodeDate(null, '2027-01-03T17:15:00+03:00', 'replace', 'ongoing'),
+    '2027-01-03T17:15:00+03:00'
+  );
+});

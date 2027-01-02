@@ -60,6 +60,7 @@ export function toExternalAnimeItem(
       watchStatus,
       nextEpisodeDate: entry.next_episode_date,
       airedOn: entry.aired_on ?? null,
+      status: entry.status ?? null,
     },
     timeZone
   );

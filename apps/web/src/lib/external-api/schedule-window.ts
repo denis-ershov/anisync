@@ -247,6 +247,7 @@ export function getAnimeExternalScheduleDate(
     watchStatus: LibraryStatus;
     nextEpisodeDate?: string | null;
     airedOn?: string | null;
+    status?: string | null;
   },
   timeZone: string
 ): string | null {
@@ -255,6 +256,7 @@ export function getAnimeExternalScheduleDate(
       watchStatus: item.watchStatus,
       nextEpisodeDate: item.nextEpisodeDate,
       airedOn: item.airedOn,
+      status: item.status,
     },
     { timeZone }
   );

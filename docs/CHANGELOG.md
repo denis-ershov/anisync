@@ -1,5 +1,15 @@
 # Changelog
 
+## 2027-01-02 · fix/anime-schedule-ignore-finished-next-episode · Исключение завершённых аниме с синтетическим `nextEpisodeAt` Shikimori из расписания
+
+- **Изменённые файлы:** `apps/web/src/lib/integrations/library-schedule-import.ts`, `apps/web/src/lib/integrations/providers.ts`, `apps/web/src/lib/integrations/schedule-day.ts`, `apps/web/src/lib/services/catalog-next-episode.ts`, `apps/web/src/lib/services/library-service.ts`, `apps/web/src/lib/external-api/schedule-window.ts`, `apps/web/src/lib/external-api/formatters.ts`, `apps/web/src/components/week/my-week-view.tsx`, `apps/web/src/components/schedule-view.tsx`, `apps/web/tests/schedule-day.test.ts`, `apps/web/tests/library-schedule-import.test.ts`, `apps/web/tests/catalog-next-episode-merge.test.ts`, `docs/modules/ANIME_ARCHITECTURE.md`, `docs/CHANGELOG.md`.
+- **Причина бага:** Shikimori GraphQL API возвращает вычисленный по историческому дню/времени эфира `nextEpisodeAt` даже для давно завершившихся аниме (`status: "released"` — например *Nichijou*, *Owarimonogatari*, *Kingdom 5* и др.), из-за чего сотни `planned`-тайтлов попадали в 7-дневное расписание `/anime` и «Мою неделю».
+- **Исправление на всех уровнях:**
+  - Добавлены `isProviderFinishedStatus` и `sanitizeNextEpisodeDate` (`released`, `finished`, `finished_airing`, `completed`, `cancelled` → `nextEpisodeDate = null`).
+  - Санитизация встроена в провайдеры (Shikimori / AniList), фильтр schedule-импорта (`shouldIncludeInScheduleImport`), слияние каталога (`resolveNextEpisodeDate`, очищающее устаревшие даты в БД при синке), чтение библиотеки (`LibraryService.listUserLibrary` / `getUserLibraryEntry` — мгновенный эффект без миграции БД), расчёт дней (`schedule-day.ts`), внешний API (`schedule-window.ts`) и UI (`my-week-view.tsx`, `schedule-view.tsx`).
+  - В `schedule-view.tsx` бейдж времени на карточке теперь учитывает `getAiredEarlierTodayInstant` и часовой пояс пользователя (для реальных онгоингов, вышедших сегодня утром, отображается сегодняшнее время вместо `+7 дней`).
+- **Тесты:** добавлены регрессионные тесты в `schedule-day.test.ts`, `library-schedule-import.test.ts`, `catalog-next-episode-merge.test.ts`. Миграций БД и breaking changes нет.
+
 ## 2026-12-30 · feat/anime-licensing-and-streaming · Лицензиаты и ссылки на стриминги в модалках аниме
 
 - **Изменённые и добавленные файлы:** `apps/web/src/lib/integrations/anime-licensing.ts`, `apps/web/src/app/api/anime/licensing/route.ts`, `apps/web/src/components/shared/anime-licensing-section.tsx`, `apps/web/src/components/shared/index.ts`, `apps/web/src/components/shared/page-primitives.tsx`, `apps/web/src/components/anime-detail-modal.tsx`, `apps/web/src/components/seasonal-catalog-view.tsx`, `apps/web/tests/anime-licensing.test.ts`, `docs/modules/ANIME_ARCHITECTURE.md`, `docs/CHANGELOG.md`.

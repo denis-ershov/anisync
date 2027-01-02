@@ -34,8 +34,10 @@ import type { IntegrationServiceName, LibraryStatus } from '@/lib/integrations/p
 import {
   belongsToCatchingUp,
   belongsToScheduleDay,
+  getAiredEarlierTodayInstant,
   sortScheduleAnimeByAirTime,
 } from '@/lib/integrations/schedule-day';
+import { sanitizeNextEpisodeDate } from '@/lib/integrations/library-schedule-import';
 import { addDaysToDateKey, resolveTimeZone, zonedDateKey } from '@/lib/timezone';
 
 interface AnimeData {
@@ -874,13 +876,30 @@ export function ScheduleView() {
             status: anime.status,
           });
           const diff = aired != null ? Math.max(0, aired - anime.watched_episodes) : 0;
-          const timeLabel = anime.next_episode_date
+          const effectiveNext = sanitizeNextEpisodeDate(anime.next_episode_date, anime.status);
+          const tz = resolveTimeZone(user?.settings?.timezone);
+          const airedEarlier = effectiveNext
+            ? getAiredEarlierTodayInstant(
+                {
+                  watchStatus: anime.watch_status as LibraryStatus,
+                  nextEpisodeDate: effectiveNext,
+                  airedOn: anime.aired_on,
+                  episodesAired: anime.episodes_aired,
+                  status: anime.status,
+                },
+                new Date(),
+                { timeZone: tz }
+              )
+            : null;
+          const stampDate = airedEarlier ?? (effectiveNext ? new Date(effectiveNext) : null);
+          const timeLabel = stampDate
             ? new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
+                timeZone: tz,
                 day: 'numeric',
                 month: 'short',
                 hour: '2-digit',
                 minute: '2-digit',
-              }).format(new Date(anime.next_episode_date))
+              }).format(stampDate)
             : null;
 
           return (

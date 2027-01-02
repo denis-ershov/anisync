@@ -20,6 +20,7 @@ import {
   matchCatalogByTitle,
 } from '@/lib/services/catalog-match';
 import { resolveNextEpisodeDate } from '@/lib/services/catalog-next-episode';
+import { sanitizeNextEpisodeDate } from '@/lib/integrations/library-schedule-import';
 import type { LibraryEntryView, LibraryFilters } from '@/lib/services/library-types';
 import { removeHtmlTags } from '@/lib/utils/text';
 
@@ -68,6 +69,7 @@ function toCatalogPayload(
   mode: Exclude<CatalogMetadataMode, 'link-only'> = 'replace'
 ) {
   if ((mode === 'fill-gaps' || mode === 'fill-gaps-next-date') && existing) {
+    const resolvedStatus = !isBlank(existing.status) ? existing.status : details.status ?? null;
     return {
       malId: existing.malId ?? details.malId ?? null,
       titleDefault: existing.titleDefault || details.titleDefault || String(details.externalAnimeId),
@@ -79,7 +81,7 @@ function toCatalogPayload(
       kind: !isBlank(existing.kind) ? existing.kind : details.kind ?? null,
       rating: !isBlank(existing.rating) ? existing.rating : details.rating ?? null,
       score: existing.score ?? details.score ?? null,
-      status: !isBlank(existing.status) ? existing.status : details.status ?? null,
+      status: resolvedStatus,
       episodes: existing.episodes ?? details.episodes ?? null,
       episodesAired: existing.episodesAired ?? details.episodesAired ?? null,
       duration: existing.duration ?? details.duration ?? null,
@@ -88,7 +90,7 @@ function toCatalogPayload(
       season: !isBlank(existing.season) ? existing.season : details.season ?? null,
       url: !isBlank(existing.url) ? existing.url : details.url ?? null,
       coverImage: !isBlank(existing.coverImage) ? existing.coverImage : details.coverImage ?? null,
-      nextEpisodeDate: resolveNextEpisodeDate(existing.nextEpisodeDate, details.nextEpisodeDate, mode),
+      nextEpisodeDate: resolveNextEpisodeDate(existing.nextEpisodeDate, details.nextEpisodeDate, mode, resolvedStatus),
       isCensored: existing.isCensored || Boolean(details.isCensored),
       genres: existing.genres?.length ? existing.genres : details.genres || [],
       studios: existing.studios?.length ? existing.studios : details.studios || [],
@@ -98,6 +100,7 @@ function toCatalogPayload(
     };
   }
 
+  const resolvedStatus = details.status ?? existing?.status ?? null;
   return {
     malId: details.malId ?? existing?.malId ?? null,
     titleDefault: details.titleDefault || existing?.titleDefault || String(details.externalAnimeId),
@@ -109,7 +112,7 @@ function toCatalogPayload(
     kind: details.kind ?? existing?.kind ?? null,
     rating: details.rating ?? existing?.rating ?? null,
     score: details.score ?? existing?.score ?? null,
-    status: details.status ?? existing?.status ?? null,
+    status: resolvedStatus,
     episodes: details.episodes ?? existing?.episodes ?? null,
     episodesAired: details.episodesAired ?? existing?.episodesAired ?? null,
     duration: details.duration ?? existing?.duration ?? null,
@@ -118,7 +121,7 @@ function toCatalogPayload(
     season: details.season ?? existing?.season ?? null,
     url: details.url ?? existing?.url ?? null,
     coverImage: details.coverImage ?? existing?.coverImage ?? null,
-    nextEpisodeDate: resolveNextEpisodeDate(existing?.nextEpisodeDate, details.nextEpisodeDate, mode),
+    nextEpisodeDate: resolveNextEpisodeDate(existing?.nextEpisodeDate, details.nextEpisodeDate, mode, resolvedStatus),
     isCensored: details.isCensored !== undefined ? Boolean(details.isCensored) : Boolean(existing?.isCensored),
     genres: details.genres?.length ? details.genres : existing?.genres || [],
     studios: details.studios?.length ? details.studios : existing?.studios || [],
@@ -816,7 +819,7 @@ export class LibraryService {
         season: record.anime.season,
         url: record.anime.url,
         cover_image: record.anime.coverImage || '',
-        next_episode_date: record.anime.nextEpisodeDate || null,
+        next_episode_date: sanitizeNextEpisodeDate(record.anime.nextEpisodeDate, record.anime.status),
         is_censored: record.anime.isCensored,
         genres: record.anime.genres || [],
         studios: record.anime.studios || [],
@@ -905,7 +908,7 @@ export class LibraryService {
         season: record.anime.season,
         url: record.anime.url,
         cover_image: record.anime.coverImage || '',
-        next_episode_date: record.anime.nextEpisodeDate || null,
+        next_episode_date: sanitizeNextEpisodeDate(record.anime.nextEpisodeDate, record.anime.status),
         is_censored: record.anime.isCensored,
         genres: record.anime.genres || [],
         studios: record.anime.studios || [],

@@ -239,3 +239,37 @@ test('sortScheduleAnimeByAirTime tie-breaks identical air time by title', () => 
     ['Апельсин', 'Банан', 'Яблоко']
   );
 });
+
+test('finished anime (released/finished) with synthetic Shikimori nextEpisodeAt never enters weekly schedule', () => {
+  const now = new Date('2027-01-02T15:56:00+03:00');
+  const nichijou = {
+    watchStatus: 'planned' as const,
+    status: 'released',
+    airedOn: '2011-04-03',
+    episodesAired: 26,
+    nextEpisodeDate: '2027-01-02T20:20:00+03:00',
+  };
+  const rinneShifted = {
+    watchStatus: 'planned' as const,
+    status: 'released',
+    airedOn: '2017-04-08',
+    episodesAired: 25,
+    nextEpisodeDate: '2027-01-09T11:35:00+03:00',
+  };
+  const watchingFinished = {
+    watchStatus: 'watching' as const,
+    status: 'finished_airing',
+    airedOn: '2015-10-04',
+    episodesAired: 12,
+    nextEpisodeDate: '2027-01-02T18:00:00+03:00',
+  };
+
+  for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
+    assert.equal(belongsToScheduleDay(nichijou, dayIndex, now, TZ), false);
+    assert.equal(belongsToScheduleDay(rinneShifted, dayIndex, now, TZ), false);
+    assert.equal(belongsToScheduleDay(watchingFinished, dayIndex, now, TZ), false);
+  }
+  assert.equal(isRecentlyAiredForToday(nichijou, now, TZ), false);
+  assert.equal(isRecentlyAiredForToday(rinneShifted, now, TZ), false);
+  assert.equal(belongsToCatchingUp(watchingFinished, now, TZ), true);
+});

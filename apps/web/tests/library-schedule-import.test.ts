@@ -203,3 +203,32 @@ test('filterLibraryForPrimaryAuthoritativeImport keeps known local titles even i
     ['100', '50']
   );
 });
+
+test('planned + released anime with synthetic Shikimori nextEpisodeDate is excluded from schedule import', () => {
+  const now = new Date('2027-01-02T15:56:00+03:00');
+  assert.equal(
+    shouldIncludeInScheduleImport(
+      entry({
+        watchStatus: 'planned',
+        status: 'released',
+        airedOn: '2011-04-03',
+        nextEpisodeDate: '2027-01-02T20:20:00+03:00',
+      }),
+      now
+    ),
+    false
+  );
+  // Премьера фильма сегодня (airedOn в окне 14 дней) при статусе released всё равно попадает по airedOn
+  assert.equal(
+    shouldIncludeInScheduleImport(
+      entry({
+        watchStatus: 'planned',
+        status: 'released',
+        airedOn: '2027-01-02',
+        nextEpisodeDate: null,
+      }),
+      now
+    ),
+    true
+  );
+});

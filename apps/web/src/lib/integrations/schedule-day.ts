@@ -1,5 +1,9 @@
 import type { LibraryStatus } from '@/lib/integrations/provider-types';
-import { isCatchingUpImportStatus, isScheduleImportStatus } from '@/lib/integrations/library-schedule-import';
+import {
+  isCatchingUpImportStatus,
+  isScheduleImportStatus,
+  sanitizeNextEpisodeDate,
+} from '@/lib/integrations/library-schedule-import';
 import { isExactIsoDateString } from '@/lib/integrations/provider-utils';
 import {
   addDaysToDateKey,
@@ -54,10 +58,11 @@ export function getAiredEarlierTodayInstant(
   now: Date = new Date(),
   options?: ScheduleDayOptions
 ): Date | null {
-  if (!anime.nextEpisodeDate) {
+  const effectiveNext = sanitizeNextEpisodeDate(anime.nextEpisodeDate, anime.status);
+  if (!effectiveNext) {
     return null;
   }
-  const next = new Date(anime.nextEpisodeDate);
+  const next = new Date(effectiveNext);
   if (Number.isNaN(next.getTime()) || next.getTime() <= now.getTime()) {
     return null;
   }
@@ -105,8 +110,9 @@ export function getScheduleReleaseDateKey(
   options?: ScheduleDayOptions
 ): string | null {
   const tz = zone(options);
-  if (anime.nextEpisodeDate) {
-    const date = new Date(anime.nextEpisodeDate);
+  const effectiveNext = sanitizeNextEpisodeDate(anime.nextEpisodeDate, anime.status);
+  if (effectiveNext) {
+    const date = new Date(effectiveNext);
     if (!Number.isNaN(date.getTime())) {
       return zonedDateKey(date, tz);
     }
@@ -139,8 +145,9 @@ export function getScheduleReleaseDate(
 }
 
 export function getRawScheduleInstant(anime: ScheduleAnimeDateFields): Date | null {
-  if (anime.nextEpisodeDate) {
-    const date = new Date(anime.nextEpisodeDate);
+  const effectiveNext = sanitizeNextEpisodeDate(anime.nextEpisodeDate, anime.status);
+  if (effectiveNext) {
+    const date = new Date(effectiveNext);
     return Number.isNaN(date.getTime()) ? null : date;
   }
   if (anime.watchStatus === 'planned' && isReliablePlannedAiredDate(anime) && anime.airedOn) {
@@ -240,7 +247,7 @@ export function belongsToCatchingUp(
     }
   }
 
-  if (!anime.nextEpisodeDate) {
+  if (!sanitizeNextEpisodeDate(anime.nextEpisodeDate, anime.status)) {
     return true;
   }
 
@@ -262,6 +269,7 @@ export type ScheduleAnimeSortFields = {
   title_en?: string | null;
   watchStatus?: LibraryStatus | null;
   watch_status?: string | null;
+  status?: string | null;
   nextEpisodeDate?: string | null;
   next_episode_date?: string | null;
   airedOn?: string | null;
@@ -269,7 +277,10 @@ export type ScheduleAnimeSortFields = {
 };
 
 export function getScheduleSortInstant(anime: ScheduleAnimeSortFields): Date | null {
-  const nextRaw = anime.nextEpisodeDate ?? anime.next_episode_date;
+  const nextRaw = sanitizeNextEpisodeDate(
+    anime.nextEpisodeDate ?? anime.next_episode_date,
+    anime.status
+  );
   if (nextRaw) {
     const date = new Date(nextRaw);
     if (!Number.isNaN(date.getTime())) {
